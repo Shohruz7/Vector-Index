@@ -1,0 +1,16 @@
+[project]
+name = "vector-index-bench"
+version = "0.1.0"
+description = "Comparison harness (hnswlib, FAISS), sweeps and plots; results go to bench/results/"
+requires-python = ">=3.12"
+# M1 adds hnswlib, numpy, h5py; M3 adds faiss-cpu and matplotlib.
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff>=0.6"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100

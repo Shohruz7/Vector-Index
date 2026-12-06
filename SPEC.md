@@ -1,0 +1,383 @@
+# SPEC: Vector-Index — HNSW Vector Search Engine from Scratch in Rust
+
+Repo: `github.com/Shohruz7/Vector-Index` · Library crate at repo root · Workspace members: `server/`, `python/`
+
+---
+
+## 1. Pitch
+
+A from-scratch implementation of HNSW (Hierarchical Navigable Small World graphs), the algorithm inside most vector databases. It grows into a small vector search **server** with a write-ahead log, snapshots to S3 and crash recovery. Features:
+- SIMD distance kernels for x86 and ARM
+- int8 quantization with exact re-ranking
+- memory-mapped persistence
+- concurrent inserts and searches
+- deletes, filtered search
+- Python bindings
+
+It's benchmarked against hnswlib and FAISS on standard datasets, on both Intel and Graviton.
+
+**What makes it impressive**
+1. Almost no new grads have built the thing underneath every RAG system, and can show recall/QPS/memory curves against the reference implementations.
+2. **Low-level systems work:** cache-friendly memory layout, SIMD with runtime dispatch, lock design for concurrent graph mutation, a crash-safe on-disk format.
+3. **Database-style infrastructure:** WAL, snapshots, recovery tests that kill the process mid-write, a deterministic performance CI and a reproducible cloud benchmark harness.
+4. **It's shown in an AI application:** a small RAG demo (embed documents → index → answer questions) uses it end to end.
+
+---
+
+## 2. Resume bullet this project must back up
+
+> Implemented HNSW from scratch with SIMD distance kernels and int8 quantization, reaching **[0.95]** recall@10 at **[8K]** QPS on SIFT1M, within **[15%]** of hnswlib while using **[4×]** less memory
+
+| Placeholder | Benchmark | Section |
+|---|---|---|
+| 0.95 recall@10 at 8K QPS | Recall/QPS sweep, SIFT1M, single thread | §12.1 |
+| within 15% of hnswlib | Same sweep; QPS compared **at equal recall** | §12.1 |
+| 4× less memory | Vector storage f32 vs. int8 (also report total index memory) | §12.3 |
+
+**Optional second bullet (Tier 2, only once M8 + M11 are built and measured):**
+
+> Added an mmap'd crash-safe file format and a vector server with a group-commit WAL and S3 snapshots; survived **[200]** randomized `SIGKILL` crash tests with zero lost acknowledged writes, cold-starting a 1M-vector index in **[X] ms**
+
+**Honesty notes (keep them in the README):**
+- int8 vectors are exactly 4× smaller than f32, but graph links add a fixed overhead, so the **total** index shrinks by less. Put whichever you can defend on the resume, and phrase it precisely ("4× smaller vector storage" vs. "N× smaller index").
+- If you end up faster than hnswlib, say so and explain why; if slower, the "within X%" phrasing is the honest one.
+
+---
+
+## 3. Goals and non-goals
+
+**Goals**
+- Recall/QPS curves competitive with hnswlib at the same `M` / `ef_construction`
+- Correctness first: every optimisation proven not to change recall
+- Crash-safe persistence: no corrupt index after a kill at any point
+- Usable from Rust, Python, and over the network (server)
+
+**Non-goals**
+- Distributed sharding/replication, GPU, product quantization (stretch), full-text hybrid search, a query language
+
+---
+
+## 4. Algorithm specification (what the agent must implement exactly)
+
+Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs" (2016/2018). Read Algorithms 1–5 before reviewing any PR.
+
+**Parameters:** `M` (max links per node on layers > 0), `M0 = 2M` (layer 0), `ef_construction`, `ef_search`, `mL = 1/ln(M)`.
+
+**Insert(q):**
+1. `level = floor(-ln(U(0,1)) * mL)` (seeded RNG for reproducible builds).
+2. From the entry point at the top level, greedy-descend (ef=1) to `level+1`.
+3. For each layer from `min(level, top)` down to 0: `SEARCH-LAYER(q, ep, ef_construction)` → candidates; choose neighbours with the **heuristic** (Algorithm 4: keep a candidate only if it's closer to q than to any already-selected neighbour; optional `extendCandidates`, `keepPrunedConnections`); add bidirectional links; for each neighbour whose degree now exceeds `M_max` (or `M0`), shrink its list using the same heuristic.
+4. If `level > top`, update the entry point (atomically).
+
+**Search(q, k, ef):** greedy descend to layer 0, `SEARCH-LAYER(q, ep, max(ef, k))`, return the top k.
+
+**SEARCH-LAYER:** a candidate min-heap plus a result max-heap bounded by `ef`. Stop when the closest candidate is farther than the farthest result. Use a **visited set with a generation counter** (a `Vec<u32>` stamped with a per-query epoch, reused per thread), not a `HashSet`: it's a big constant-factor win and a good interview detail.
+
+**Distance metrics:** L2 (squared, no sqrt), inner product (negated for "smaller is closer"), cosine (normalise on insert, then IP).
+
+---
+
+## 5. Architecture
+
+```
+               ┌──────────────── clients ─────────────────┐
+     Rust API (lib)        Python (PyO3, NumPy)        HTTP/gRPC (server/)
+               └──────────────────────┬───────────────────┘
+                                      │
+                           Index API (lib.rs)
+                 add · add_batch · search · search_filtered · delete
+                 save · load · open_mmap · stats · compact
+                                      │
+ ┌──────────────┬─────────────────────┼────────────────────┬──────────────────┬─────────────────┐
+ │ graph/       │ storage/            │ distance/          │ quant/           │ filter/         │
+ │ levels,      │ aligned contiguous  │ scalar, AVX2,      │ int8 scalar      │ bitset/roaring  │
+ │ neighbour    │ f32 / int8 slabs;   │ AVX-512, NEON;     │ quantizer,       │ pre-filter,     │
+ │ lists, entry │ id ↔ label maps;    │ runtime dispatch   │ asymmetric dist, │ post-filter,    │
+ │ point, locks │ tombstone bitset    │ (once, at init)    │ re-rank          │ brute fallback  │
+ └──────────────┴─────────────────────┴────────────────────┴──────────────────┴─────────────────┘
+                                      │
+                          persist/: file format, mmap, atomic write
+                                      │
+     server/: collections, WAL, snapshots (local + S3), recovery, metrics, auth token
+```
+
+---
+
+## 6. Component design
+
+### 6.1 Memory layout (`graph/`, `storage/`)
+- **Vectors:** one contiguous slab per collection, row-major, each row padded to a 64-byte boundary (cache line and SIMD-friendly). Internal ids are dense `u32`; a separate map holds external `u64` labels and optional metadata.
+- **Layer 0 links:** a flat array of fixed-capacity blocks `[count: u32][M0 × u32]` per node, so neighbour lists are contiguous and indexable by id with no pointer chasing. Upper layers are sparse (few nodes), stored per node in a `Vec<Vec<u32>>` or an arena.
+- **Compare in an ADR:** `Vec<Vec<u32>>` everywhere vs. a flat layer 0. Measure QPS and memory; this is your first optimisation story.
+- **Prefetch:** when scanning a node's neighbours, issue software prefetch for the next neighbour's vector (`_mm_prefetch` / `prfm`). Measure the effect.
+
+### 6.2 Distance kernels (`distance/`, `unsafe` allowed)
+- Kernels: L2² and dot product for f32×f32, and int8×int8 (i32 accumulation) or f32×int8 (asymmetric).
+- Implementations: scalar reference; x86 AVX2+FMA; AVX-512 (if available); aarch64 NEON. **Runtime dispatch:** detect CPU features once at init (`is_x86_feature_detected!` / `std::arch::is_aarch64_feature_detected!`) and store function pointers in a `static` `OnceLock`.
+- Remainder handling for dims not divisible by lane width; alignment assumptions documented and asserted in debug builds.
+- **Property tests:** every kernel equals scalar within a relative 1e-5 (f32) or exactly (int8) on random vectors of dims 1..=1024.
+- criterion micro-benchmarks per kernel and dim (96, 100, 128, 384, 768, 1536).
+
+### 6.3 Quantization (`quant/`)
+- **Scalar int8:** per-dimension `min`/`max` trained on a sample (or the full set), mapping to [-127, 127]. Stored codes plus scale and offset per dimension.
+- **Search modes:**
+  - (a) symmetric int8 distances for the graph traversal
+  - (b) asymmetric (f32 query vs. int8 data)
+  - then **re-rank** the top `rerank_k` candidates with exact f32 distances, read from an mmap'd f32 file so it doesn't have to be resident
+- Report recall loss vs. f32 at each `ef`, and how `rerank_k` recovers it.
+- Stretch: product quantization (PQ) with ADC lookup tables.
+
+### 6.4 Concurrency
+- **Reads:** lock-free with respect to other reads. The vector slab is append-only (pre-allocated capacity, growth by chunked segments so existing references stay valid); `len` is an `AtomicU32` published with Release/Acquire ordering after a vector and its links are fully written.
+- **Writes:** per-node `parking_lot::RwLock` (or a striped lock table to save memory: lock = `id % N_STRIPES`) guarding each neighbour list. Inserts lock one neighbour list at a time, never two simultaneously, which avoids deadlock (document the lock-ordering argument). The entry point is an `AtomicU64` packing (id, level), updated with CAS.
+- **Parallel build:** rayon over batches, which is safe because of the above. Report the speedup curve.
+- **Testing:**
+  - a stress test (N writer threads + M reader threads + deletes for 10 minutes; recall stays within tolerance; no panics)
+  - `loom` model tests for the publish/entry-point protocol on a tiny graph
+  - Miri on the unsafe-free parts in CI (nightly job)
+
+### 6.5 Deletes and compaction
+- **Delete** marks a tombstone bit. Search traverses tombstoned nodes (to keep the graph connected) but never returns them, and over-fetches proportionally to the tombstone ratio.
+- **Compaction** (when tombstones exceed a threshold, default 20%) rebuilds affected neighbour lists by re-running neighbour selection for nodes that linked to deleted nodes (repair), or does a full rebuild into a new segment and swaps it atomically. Measure recall before/after heavy deletes.
+
+### 6.6 Filtered search (`filter/`)
+- Metadata: a small typed key/value per vector (u64 tags, strings via an interned dictionary); predicates compile to a **Roaring bitmap** of allowed ids.
+- **Strategies:**
+  - **Pre-filter in traversal:** only add allowed nodes to results, but still traverse disallowed nodes for connectivity, up to a hop budget.
+  - **Post-filter:** search with `ef × 1/selectivity` (capped) and drop disallowed results.
+  - **Brute-force fallback:** when allowed count < threshold (e.g. 2% or < 10K ids), scan allowed ids exactly with SIMD.
+- An adaptive planner picks the strategy from the estimated selectivity. Benchmark all three across selectivities (§12.5); the crossover plot is the deliverable.
+
+### 6.7 On-disk format (`persist/`)
+```
+[Header 4 KiB]
+  magic "VIDX" · format_version u32 · dims u32 · metric u8 · element_type u8 (f32|i8)
+  M u32 · M0 u32 · ef_construction u32 · count u64 · capacity u64 · max_level u8
+  entry_point u32 · quant params offset/len · section table (offset, len, crc32c) × N
+  header_crc32c
+[Section: vectors]      64-byte aligned rows (mmap-able directly)
+[Section: quant codes]  optional
+[Section: layer0 links] fixed-size blocks
+[Section: upper layers] (node, level, count, ids...)
+[Section: labels]       u64 per internal id
+[Section: tombstones]   bitset
+[Section: metadata]     serialized tags + dictionary
+```
+- **Atomic save:** write to `index.vidx.tmp`, `fsync` the file, `rename` over the target, then `fsync` the directory.
+- **Load:** verify magic, version and all CRCs; refuse to load partial or corrupt files with a precise error.
+- **mmap mode:** vectors (and optionally links) are served directly from the mmap'd file, so a 1M-vector index starts in milliseconds. Measure cold vs. warm start.
+- **Version policy:** a newer reader reads older formats; a writer always writes the current format.
+
+### 6.8 Server mode (`server/`)
+- **API:** HTTP/JSON (axum) first; gRPC (tonic) is a stretch goal. Endpoints:
+  - `PUT /collections/{name}` (dims, metric, M, ef_construction, quantization)
+  - `POST /collections/{name}/points` (upsert batch: id, vector, tags)
+  - `POST /collections/{name}/search` (vector, k, ef, filter)
+  - `DELETE /collections/{name}/points` (ids)
+  - `POST /collections/{name}/snapshot`, `GET /collections/{name}/stats`
+  - `GET /health`, `GET /metrics`
+- **Durability:**
+  - **WAL:** an append-only log of upserts/deletes (length-prefixed records + crc32c), with group commit (fsync every N ms or N records, configurable). The ack is returned after fsync in `durable` mode, or immediately in `fast` mode (documented trade-off).
+  - **Snapshots:** periodic `save` of the index file, then WAL truncation to the snapshot's LSN. Optional upload to **S3** (multipart, with a checksum).
+  - **Recovery:** load the latest valid snapshot, then replay WAL records after its LSN, skipping a torn final record (CRC fail).
+- **Crash tests:** a harness spawns the server, drives writes, sends `SIGKILL` at random points (including mid-snapshot and mid-WAL-append), restarts, and verifies every acknowledged write is present (durable mode) and the index loads and passes recall checks. 200 iterations in a nightly CI job.
+- **Auth:** a static bearer token from env; read-only and read-write tokens.
+- **Metrics:** `vindex_search_seconds` (histogram), `vindex_search_visited_nodes`, `vindex_upsert_total`, `vindex_wal_fsync_seconds`, `vindex_snapshot_seconds`, `vindex_points`, `vindex_tombstone_ratio`, `vindex_memory_bytes{kind}`.
+
+### 6.9 Python bindings (`python/`)
+- PyO3 + maturin; `Index(dims, metric, M=16, ef_construction=200, quant=None)`, `.add(np.ndarray[float32], ids)`, `.search(queries, k, ef) -> (ids, distances)` (batch, **releases the GIL**, parallel over queries), `.save(path)`, `Index.load(path, mmap=True)`.
+- Zero-copy input from contiguous float32 NumPy arrays; clear errors on wrong dtype or shape.
+- Wheels built in CI for linux x86_64 and aarch64 and macOS arm64 (maturin-action), published as GitHub release artifacts (PyPI is optional).
+
+---
+
+## 7. Datasets
+
+| Dataset | Dims | Metric | Size | Source |
+|---|---|---|---|---|
+| siftsmall | 128 | L2 | 10K base, 100 queries | TEXMEX corpus (tests) |
+| SIFT1M | 128 | L2 | 1M base, 10K queries, GT | TEXMEX corpus / ann-benchmarks HDF5 |
+| GloVe-100 | 100 | angular | ~1.18M | ann-benchmarks HDF5 |
+| Recommended: an LLM-embedding set (e.g. a public 1M × 1536 OpenAI-embedding set such as the DBpedia entities set on Hugging Face) | 768–1536 | cosine | 1M | verify license; shows behaviour at the dims RAG systems actually use, where SIMD and int8 matter most |
+
+`make data` downloads into `data/` with checksums and is idempotent. Ground truth is used as provided; for derived subsets it's computed with brute force and cached.
+
+---
+
+## 8. Infrastructure
+
+### 8.1 Benchmark infrastructure (`infra/`, CDK TypeScript)
+```
+BenchStack (ephemeral; `make bench-up` / `make bench-down`)
+├─ VPC: 1 public subnet, no NAT; S3 gateway endpoint
+├─ EC2 c7i.2xlarge  (Intel Sapphire Rapids: AVX2 + AVX-512 path)
+├─ EC2 c7g.2xlarge  (Graviton3: NEON path)
+│    user data: install Rust toolchain + uv, clone repo at a given commit, fetch datasets from S3 cache
+├─ S3 bucket: dataset cache (avoid re-downloading from origin) + results upload
+├─ SSM Run Command documents: run-bench (commit, dataset, config) → results JSON to S3
+└─ IAM: instance role limited to the bucket + SSM; tags project=Vector-Index env=bench; Budget alarm
+```
+- A runner script (`bench/cloud.py`) starts the stack, runs the matrix on both instances via SSM, pulls the results JSON into `bench/results/`, and destroys the stack. One command, fully reproducible, typically under $3 per full run.
+- **Host hygiene:** a dedicated instance type (no burstable t-class), CPU model and governor recorded, `taskset` pinning for single-thread runs, and an idle system otherwise. Disable turbo where possible, or report that it's on.
+
+### 8.2 Server deployment (demo, optional)
+- A single t4g.small running the server container, with an EBS gp3 volume for WAL and snapshots and nightly snapshot upload to S3 (lifecycle: keep 7).
+- CDK `ServerStack`; SSM-only access; CloudWatch alarms on disk, memory and 5xx.
+
+### 8.3 CI/CD
+- `ci.yml` (PR): fmt, clippy `-D warnings`, tests on **ubuntu x86 and ubuntu arm64 runners** (exercises both SIMD paths), recall regression on siftsmall (min recall@10 at fixed ef), `cargo deny`.
+- `perf.yml` (PR): **deterministic performance gate** with `iai-callgrind` (instruction counts, not wall time, so CI noise doesn't matter) on search and insert over a fixed 10K dataset. Fails on a >5% instruction-count regression vs. the `main` baseline.
+- `nightly.yml`: Miri on unsafe-free modules, the 10-minute concurrency stress test, and 200-iteration crash-recovery tests for the server.
+- `release.yml` (tag): Python wheels (maturin-action matrix), server image to GHCR/ECR (OIDC), GitHub release with checksums.
+
+---
+
+## 9. Observability (library + server)
+- Library: an optional `stats()` per search (visited nodes, distance computations, hops per layer) behind a feature flag, so production builds pay nothing. The benchmarks use it to explain *why* one config is faster.
+- Server: Prometheus metrics (§6.8), structured logs, a `/collections/{name}/stats` endpoint with memory breakdown, level histogram, average degree and tombstone ratio.
+
+---
+
+## 10. Security (server)
+- Bearer tokens; request size limits; a limit on `k` and `ef` per request (prevents expensive queries); collection name validation (no path traversal into the data dir); snapshot paths are never user-controlled.
+
+---
+
+## 11. Reliability and failure modes (server)
+
+| Failure | Behaviour | Recovery |
+|---|---|---|
+| Crash mid-WAL-append | torn tail record | detected by CRC on replay, truncated |
+| Crash mid-snapshot | `.tmp` file left behind | ignored on boot; previous snapshot + WAL used |
+| Disk full | WAL append fails | reject writes with 507, keep serving reads, alarm |
+| Corrupt index file | CRC mismatch on load | refuse to load, fall back to the previous snapshot, log loudly |
+| S3 upload failure | snapshot kept locally | retry with backoff; metric + alarm |
+| Memory pressure | — | mmap mode for vectors; int8 quantization; documented sizing formula |
+
+---
+
+## 12. Benchmarks
+
+Fixed instances (§8.1), single-thread unless noted, warm cache, 3 runs, report the median. CPU model is in every results file.
+
+### 12.1 Recall vs. QPS (produces "0.95 @ 8K QPS" and "within 15% of hnswlib")
+- Build grid: `M ∈ {12, 16, 32}`, `ef_construction ∈ {100, 200, 400}`
+- Sweep `ef_search ∈ {10, 16, 24, 32, 48, 64, 96, 128, 192, 256, 400}`; measure recall@10 and QPS for each
+- Same grid for **hnswlib** and **FAISS (IndexHNSWFlat)**, same threads and same machine
+- **How each side is driven (keep it fair):** this index runs through the `vindex-bench` Rust binary (`src/bin/vindex-bench.rs`), which loads the dataset, builds, sweeps `ef` and writes JSON; hnswlib and FAISS run from the Python harness through their native batch search with threads pinned to 1. Both sides exclude load and build time from QPS, use the same query set in the same order, and are pinned to the same core. Per-query latency (p50/p99) is recorded on both sides as well as QPS. The Python harness merges both JSON files into one results file.
+- Plot recall (x) vs. QPS (y, log) per library and Pareto frontiers. Headline: QPS at recall 0.95 (interpolated along each frontier) for your index vs. hnswlib
+- Repeat on c7i (AVX2 / AVX-512) and c7g (NEON); report both
+
+### 12.2 Build
+- Build time single-thread and 2/4/8 threads; speedup curve; recall of parallel builds vs. single-thread builds (should match within noise)
+
+### 12.3 Memory (produces "4×")
+- RSS and file size for f32 vs. int8; vector bytes vs. link bytes broken down
+- Recall@10 at fixed ef: f32 vs. int8 (no re-rank) vs. int8 + re-rank (k_rerank ∈ {20, 50, 100})
+
+### 12.4 Optimisation ablations (your best interview material)
+- Flat layer-0 layout vs. `Vec<Vec<u32>>`
+- Visited set: generation-stamped array vs. `HashSet` vs. bitset
+- SIMD on/off per kernel; prefetch on/off
+- Allocator (system vs. mimalloc)
+- Each row: QPS at fixed recall, and the explanation from `stats()` (distance computations per query, cache misses via `perf stat` on Linux)
+
+### 12.5 Filtered search
+- Random tag with selectivity 50%, 10%, 2%, 0.5%; recall and QPS for pre-filter, post-filter, brute-force, and the adaptive planner. Plot the crossovers.
+
+### 12.6 Server (supporting)
+- Upsert throughput in `durable` vs. `fast` WAL mode (group-commit window sweep)
+- Search QPS and p99 over HTTP with 64 concurrent clients
+- Recovery time vs. WAL length; cold start with mmap vs. full load
+
+---
+
+## 13. Testing strategy
+
+| Layer | What | Tooling |
+|---|---|---|
+| Unit | heaps, level generation distribution, neighbour heuristic on hand-made 2-D point sets, file header encode/decode | cargo test |
+| Property | SIMD == scalar; graph invariants after random insert/delete sequences: no self-loops, degree ≤ max, bidirectionality where expected, every live node reachable from the entry point | proptest |
+| Recall regression | siftsmall: recall@10 ≥ threshold at fixed ef (CI) | cargo test |
+| Concurrency | stress test; loom models | nightly |
+| Persistence | round-trip save/load equality; corruption tests (flip random bytes → load must fail cleanly) | cargo test |
+| Crash recovery | SIGKILL harness against the server | nightly |
+| Python | pytest on bindings: dtype/shape errors, results match the Rust API | pytest |
+| Perf | iai-callgrind gate; criterion locally | CI |
+
+---
+
+## 14. Milestones
+
+**Tiers.** The spec is deliberately bigger than what the resume bullet needs. Build in tier order and stop whenever the tier you're in is done.
+
+| Tier | Milestones | Unlocks |
+|---|---|---|
+| **1: resume-ready (cut line)** | M1–M7 | Bullet A: recall/QPS vs. hnswlib (§12.1) and memory (§12.3) on a local machine |
+| 2: database depth | M8, M11 | Optional bullet B: crash-safe format, WAL, recovery tests |
+| 3: breadth and polish | M9, M10, M12, M13 | Filtered search, Python + RAG demo, cloud x86 vs. Graviton runs, polish |
+
+Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. The cloud matrix (M12) adds the x86 vs. ARM comparison; it isn't needed for the headline.
+
+| # | Milestone | Acceptance criteria |
+|---|---|---|
+| M1 | Loaders + brute force + recall harness | See `docs/tasks/M1.md` |
+| M2 | Single-thread HNSW (scalar) | Insert/search per §4; recall@10 ≥ 0.95 on siftsmall at some ef; graph invariants property test |
+| M3 | Comparison harness | `vindex-bench` sweep mode; full §12.1 sweep vs. hnswlib + FAISS on SIFT1M (local machine is fine), Pareto plots, QPS at recall 0.95 interpolated |
+| M4 | Layout + visited-set optimisations | Flat layer 0, generation visited set; §12.4 rows for both; recall unchanged |
+| M5 | SIMD kernels | AVX2, AVX-512, NEON + dispatch; property tests; CI on both arches; iai-callgrind gate |
+| M6 | Concurrency | Parallel build, concurrent search during insert, stress + loom tests |
+| M7 | Quantization + re-rank | int8 modes; §12.3 results |
+| M8 | Persistence | File format, atomic save, CRCs, mmap load, corruption tests |
+| M9 | Deletes + filtered search | Tombstones, compaction, Roaring filters, adaptive planner; §12.5 |
+| M10 | Python bindings + wheels + RAG demo | maturin build matrix; NumPy API; harness can use the bindings; `examples/rag_demo.py` (embed a small document set with a local embedding model, index, answer questions) |
+| M11 | Server + WAL + snapshots | HTTP API, WAL with group commit, snapshots (local + S3), recovery, crash harness |
+| M12 | Cloud bench infra + final runs | CDK BenchStack, `bench/cloud.py`, full matrix on c7i + c7g, results committed |
+| M13 | Polish | README with curves; ADRs; write-up |
+
+---
+
+## 15. ADRs to write
+1. Memory layout for links (flat layer 0 vs. nested vectors)
+2. SIMD strategy: raw `std::arch` intrinsics + runtime dispatch vs. portable SIMD crates
+3. Concurrency model and lock ordering
+4. Quantization approach and re-rank depth
+5. Delete strategy (tombstones + repair vs. full rebuild)
+6. Filtered search planner and thresholds
+7. On-disk format and versioning policy
+8. WAL durability modes and group commit
+9. Server protocol: HTTP/JSON first vs. gRPC
+10. Benchmark methodology: why equal-recall comparison, why single-thread headline
+
+---
+
+## 16. Stretch goals
+- Product quantization; DiskANN-style on-disk graph for datasets larger than RAM
+- gRPC API; replication by WAL shipping to a follower
+- Hybrid search (BM25 + vector) with reciprocal-rank fusion
+
+---
+
+## 17. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Subtle recall bugs hidden by "good enough" numbers | Always compare against hnswlib's curve at the same params; graph invariant tests |
+| SIMD bugs on one architecture only | CI on x86 and ARM; property tests vs. scalar |
+| Concurrency bugs that appear rarely | loom, nightly stress, keep the lock protocol simple and documented |
+| Spending all the time on micro-optimisation | Milestones gate it; ship M10 (bindings) before deep tuning |
+| Cloud bench costs | Ephemeral stack, one-command teardown, budget alarm |
+
+---
+
+## 18. Interview prep (answer out loud)
+1. Explain HNSW from first principles on a whiteboard. Why layers? Why that level distribution?
+2. What do `M`, `ef_construction` and `ef_search` trade off? Show it on your plots.
+3. Why does the neighbour-selection heuristic beat "closest M"?
+4. Why is your QPS higher or lower than hnswlib's? What did profiling show?
+5. How do concurrent inserts and searches stay safe? What's the lock order and why can't it deadlock?
+6. How does your WAL guarantee acknowledged writes survive `kill -9`? What's a torn write?
+7. When does filtered search fall over, and what does your planner do about it?
+8. Why re-rank after int8 search? How did you pick the depth?
+9. IVF-PQ vs. HNSW vs. DiskANN: when would you use each?
+10. How do you keep performance CI stable when wall-clock benchmarks are noisy?
