@@ -3,11 +3,12 @@
 **Current task:** `docs/tasks/M1.md` (status: not started)
 
 ## Done
-- Starter kit committed (agent setup, SPEC, CI skeleton)
+- Starter kit committed (agent setup, SPEC, CI, compiling C++20/CMake scaffold)
 
 ## Next
-1. M1 needs no ADRs: run `/task M1` to review the pre-written task, then `/milestone M1`
-2. Before M3: write ADR 0010 (benchmark methodology)
+1. M1 needs no ADRs: read `docs/tasks/M1.md`, then `/milestone M1`
+2. During or right after M1: write ADR 0011 (C++ conventions: error handling, ownership, raw-pointer rules)
+3. Before M3: write ADR 0010 (benchmark methodology)
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 

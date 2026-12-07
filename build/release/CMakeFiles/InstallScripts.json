@@ -1,0 +1,9 @@
+{
+	"InstallScripts" : 
+	[
+		"/Users/shohruz/dev/Vector-Index/build/release/cmake_install.cmake",
+		"/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/cmake_install.cmake",
+		"/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

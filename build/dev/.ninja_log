@@ -1,0 +1,11 @@
+# ninja log v7
+2	531	1796687685643908357	CMakeFiles/vindex.dir/src/version.cpp.o	84a4b701b5e0d63c
+534	729	1796687686175852786	libvindex.a	7ae92594f83884fb
+3	920	1796687685644683856	CMakeFiles/vindex-bench.dir/tools/vindex_bench.cpp.o	4a6a9460c1b229b2
+920	1000	1796687686562314613	vindex-bench	72e1a4998e329053
+2	1163	1796687685644264190	_deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/src/gtest_main.cc.o	be2d500e79f9d7b
+3	1213	1796687685645165605	CMakeFiles/vindex_tests.dir/tests/version_test.cpp.o	c7c667fbfb57c870
+1	2491	1796687685643358400	_deps/googletest-build/googletest/CMakeFiles/gtest.dir/src/gtest-all.cc.o	70b1bde9bcc6f5dc
+2491	2567	1796687688133098578	lib/libgtest.a	38aefa2c5f83310
+2567	2634	1796687688208842872	lib/libgtest_main.a	2fc6f460164925a8
+2634	2695	1796687688276461892	vindex_tests	171276cec8075e8

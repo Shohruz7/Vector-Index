@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.24)
+project(vindex VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+set(VINDEX_SANITIZE "" CACHE STRING "Sanitizers to enable: empty, address,undefined or thread")
+option(VINDEX_WERROR "Treat warnings as errors" ON)
+option(VINDEX_BUILD_TESTS "Build tests" ON)
+
+# Warnings and sanitizers apply to our targets only, never to fetched dependencies.
+add_library(vindex_options INTERFACE)
+target_compile_options(vindex_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion)
+if(VINDEX_WERROR)
+  target_compile_options(vindex_options INTERFACE -Werror)
+endif()
+if(VINDEX_SANITIZE)
+  target_compile_options(vindex_options INTERFACE -fsanitize=${VINDEX_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  target_link_options(vindex_options INTERFACE -fsanitize=${VINDEX_SANITIZE})
+endif()
+
+# ---- library -------------------------------------------------------------
+add_library(vindex
+  src/version.cpp
+)
+target_include_directories(vindex PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_definitions(vindex PUBLIC VINDEX_VERSION="${PROJECT_VERSION}")
+target_link_libraries(vindex PRIVATE vindex_options)
+
+# ---- tools ---------------------------------------------------------------
+add_executable(vindex-bench tools/vindex_bench.cpp)
+target_link_libraries(vindex-bench PRIVATE vindex vindex_options)
+
+# ---- tests ---------------------------------------------------------------
+if(VINDEX_BUILD_TESTS)
+  include(cmake/Dependencies.cmake)
+  enable_testing()
+  add_executable(vindex_tests
+    tests/version_test.cpp
+  )
+  target_link_libraries(vindex_tests PRIVATE vindex vindex_options GTest::gtest_main)
+  include(GoogleTest)
+  gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
+endif()

@@ -8,7 +8,7 @@ This file lives in every repo as `docs/CONVENTIONS.md`. AGENTS.md has the per-re
 |---|---|---|---|
 | Data-Analyzer | AI data analyst with eval suite and sandbox | Python + React | AI, Data |
 | Agent-Sandbox | Sandboxed multi-agent coding pipeline: Rust sandbox daemon, durable orchestrator, SWE-bench eval harness | Rust + Python | AI, Infra |
-| Vector-Index | HNSW engine + server with WAL/snapshots | Rust + PyO3 | AI, Infra |
+| Vector-Index | HNSW engine + server with WAL/snapshots | C++20 + nanobind | AI, Infra |
 | Data-Platform | NYC data platform + `linkkit` entity resolution | Python + dbt | Data |
 
 The projects are independent. None depends on, calls or references another; only these shared conventions are common to all four.
@@ -91,6 +91,7 @@ Use the template in `docs/adr/0000-template.md`. Write ADRs **before** the agent
 ## Engineering standards
 
 - Rust: `cargo fmt`, `clippy -D warnings`, `cargo deny`; no `unwrap()` in non-test code without a justified invariant.
+- C++: C++20, CMake + Ninja, clang-format, clang-tidy as errors, `-Wall -Wextra -Wpedantic -Werror`; tests under ASan + UBSan (and TSan for concurrency); dependencies pinned to exact versions via FetchContent; no `-march=native`.
 - Python: `ruff` (lint + format), `mypy` strict on core packages, `pytest`; `uv` for environments.
 - TypeScript (web, CDK): eslint + prettier; CDK snapshot tests.
 - Coverage target 80%+ on core logic.

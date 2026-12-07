@@ -1,6 +1,6 @@
-# SPEC: Vector-Index — HNSW Vector Search Engine from Scratch in Rust
+# SPEC: Vector-Index — HNSW Vector Search Engine from Scratch in C++
 
-Repo: `github.com/Shohruz7/Vector-Index` · Library crate at repo root · Workspace members: `server/`, `python/`
+Repo: `github.com/Shohruz7/Vector-Index` · C++20 library `vindex` at repo root (CMake) · Later subprojects: `server/`, `python/`
 
 ---
 
@@ -18,7 +18,8 @@ It's benchmarked against hnswlib and FAISS on standard datasets, on both Intel a
 
 **What makes it impressive**
 1. Almost no new grads have built the thing underneath every RAG system, and can show recall/QPS/memory curves against the reference implementations.
-2. **Low-level systems work:** cache-friendly memory layout, SIMD with runtime dispatch, lock design for concurrent graph mutation, a crash-safe on-disk format.
+2. **Low-level systems work in C++:** cache-friendly memory layout, SIMD intrinsics with runtime dispatch, lock design for concurrent graph mutation, a crash-safe on-disk format, all proven clean under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer.
+5. **Like-for-like comparison:** hnswlib and FAISS are C++, so the benchmark compares C++ against C++. A gap can't be blamed on the language, only on design choices you can explain.
 3. **Database-style infrastructure:** WAL, snapshots, recovery tests that kill the process mid-write, a deterministic performance CI and a reproducible cloud benchmark harness.
 4. **It's shown in an AI application:** a small RAG demo (embed documents → index → answer questions) uses it end to end.
 
@@ -50,7 +51,8 @@ It's benchmarked against hnswlib and FAISS on standard datasets, on both Intel a
 - Recall/QPS curves competitive with hnswlib at the same `M` / `ef_construction`
 - Correctness first: every optimisation proven not to change recall
 - Crash-safe persistence: no corrupt index after a kill at any point
-- Usable from Rust, Python, and over the network (server)
+- Usable from C++, Python, and over the network (server)
+- Sanitizer-clean: every test runs under ASan + UBSan in CI, and concurrency tests under TSan
 
 **Non-goals**
 - Distributed sharding/replication, GPU, product quantization (stretch), full-text hybrid search, a query language
@@ -71,7 +73,7 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 
 **Search(q, k, ef):** greedy descend to layer 0, `SEARCH-LAYER(q, ep, max(ef, k))`, return the top k.
 
-**SEARCH-LAYER:** a candidate min-heap plus a result max-heap bounded by `ef`. Stop when the closest candidate is farther than the farthest result. Use a **visited set with a generation counter** (a `Vec<u32>` stamped with a per-query epoch, reused per thread), not a `HashSet`: it's a big constant-factor win and a good interview detail.
+**SEARCH-LAYER:** a candidate min-heap plus a result max-heap bounded by `ef`. Stop when the closest candidate is farther than the farthest result. Use a **visited set with a generation counter** (a `std::vector<uint32_t>` stamped with a per-query epoch, reused per thread), not a `std::unordered_set`: it's a big constant-factor win and a good interview detail.
 
 **Distance metrics:** L2 (squared, no sqrt), inner product (negated for "smaller is closer"), cosine (normalise on insert, then IP).
 
@@ -81,10 +83,10 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 
 ```
                ┌──────────────── clients ─────────────────┐
-     Rust API (lib)        Python (PyO3, NumPy)        HTTP/gRPC (server/)
+     C++ API (lib)       Python (nanobind, NumPy)      HTTP/gRPC (server/)
                └──────────────────────┬───────────────────┘
                                       │
-                           Index API (lib.rs)
+                     Index API (include/vindex/index.hpp)
                  add · add_batch · search · search_filtered · delete
                  save · load · open_mmap · stats · compact
                                       │
@@ -106,17 +108,18 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 ## 6. Component design
 
 ### 6.1 Memory layout (`graph/`, `storage/`)
-- **Vectors:** one contiguous slab per collection, row-major, each row padded to a 64-byte boundary (cache line and SIMD-friendly). Internal ids are dense `u32`; a separate map holds external `u64` labels and optional metadata.
-- **Layer 0 links:** a flat array of fixed-capacity blocks `[count: u32][M0 × u32]` per node, so neighbour lists are contiguous and indexable by id with no pointer chasing. Upper layers are sparse (few nodes), stored per node in a `Vec<Vec<u32>>` or an arena.
-- **Compare in an ADR:** `Vec<Vec<u32>>` everywhere vs. a flat layer 0. Measure QPS and memory; this is your first optimisation story.
-- **Prefetch:** when scanning a node's neighbours, issue software prefetch for the next neighbour's vector (`_mm_prefetch` / `prfm`). Measure the effect.
+- **Vectors:** one contiguous slab per collection, row-major, each row padded to a 64-byte boundary (cache line and SIMD-friendly). Internal ids are dense `uint32_t`; a separate map holds external `uint64_t` labels and optional metadata.
+- **Layer 0 links:** a flat array of fixed-capacity blocks `[count: uint32_t][M0 × uint32_t]` per node, so neighbour lists are contiguous and indexable by id with no pointer chasing. Upper layers are sparse (few nodes), stored per node in a `std::vector<std::vector<uint32_t>>` or an arena.
+- **Compare in an ADR:** nested `std::vector`s everywhere vs. a flat layer 0. Measure QPS and memory; this is your first optimisation story.
+- **Prefetch:** when scanning a node's neighbours, issue software prefetch for the next neighbour's vector (`__builtin_prefetch`, which maps to `prefetcht0` / `prfm`). Measure the effect.
 
-### 6.2 Distance kernels (`distance/`, `unsafe` allowed)
+### 6.2 Distance kernels (`src/distance/`, raw pointers and intrinsics allowed)
 - Kernels: L2² and dot product for f32×f32, and int8×int8 (i32 accumulation) or f32×int8 (asymmetric).
-- Implementations: scalar reference; x86 AVX2+FMA; AVX-512 (if available); aarch64 NEON. **Runtime dispatch:** detect CPU features once at init (`is_x86_feature_detected!` / `std::arch::is_aarch64_feature_detected!`) and store function pointers in a `static` `OnceLock`.
+- Implementations: scalar reference; x86 AVX2+FMA; AVX-512 (if available); aarch64 NEON. Each x86 kernel lives in its own translation unit compiled with its own target flags (`-mavx2 -mfma`, `-mavx512f`), so **the binary never assumes a CPU it may not run on** (no `-march=native`).
+- **Runtime dispatch:** detect CPU features once (`__builtin_cpu_supports("avx2")` on x86; NEON is baseline on aarch64) and store function pointers in a function-local `static` (thread-safe initialisation in C++11+). A `VINDEX_FORCE_SCALAR` environment variable forces the scalar path for tests and ablations.
 - Remainder handling for dims not divisible by lane width; alignment assumptions documented and asserted in debug builds.
 - **Property tests:** every kernel equals scalar within a relative 1e-5 (f32) or exactly (int8) on random vectors of dims 1..=1024.
-- criterion micro-benchmarks per kernel and dim (96, 100, 128, 384, 768, 1536).
+- Google Benchmark micro-benchmarks per kernel and dim (96, 100, 128, 384, 768, 1536).
 
 ### 6.3 Quantization (`quant/`)
 - **Scalar int8:** per-dimension `min`/`max` trained on a sample (or the full set), mapping to [-127, 127]. Stored codes plus scale and offset per dimension.
@@ -128,20 +131,20 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 - Stretch: product quantization (PQ) with ADC lookup tables.
 
 ### 6.4 Concurrency
-- **Reads:** lock-free with respect to other reads. The vector slab is append-only (pre-allocated capacity, growth by chunked segments so existing references stay valid); `len` is an `AtomicU32` published with Release/Acquire ordering after a vector and its links are fully written.
-- **Writes:** per-node `parking_lot::RwLock` (or a striped lock table to save memory: lock = `id % N_STRIPES`) guarding each neighbour list. Inserts lock one neighbour list at a time, never two simultaneously, which avoids deadlock (document the lock-ordering argument). The entry point is an `AtomicU64` packing (id, level), updated with CAS.
-- **Parallel build:** rayon over batches, which is safe because of the above. Report the speedup curve.
+- **Reads:** lock-free with respect to other reads. The vector slab is append-only (pre-allocated capacity, growth by chunked segments so existing pointers stay valid); `len` is a `std::atomic<uint32_t>` published with `memory_order_release` / `acquire` after a vector and its links are fully written.
+- **Writes:** a striped lock table (`std::shared_mutex` or a spinlock per stripe; lock = `id % N_STRIPES`) guarding neighbour lists. Inserts lock one neighbour list at a time, never two simultaneously, which avoids deadlock (document the lock-ordering argument). The entry point is a `std::atomic<uint64_t>` packing (id, level), updated with `compare_exchange`.
+- **Parallel build:** a small fixed thread pool (`std::jthread` workers pulling batches from an atomic counter), which is safe because of the above. Report the speedup curve.
 - **Testing:**
   - a stress test (N writer threads + M reader threads + deletes for 10 minutes; recall stays within tolerance; no panics)
-  - `loom` model tests for the publish/entry-point protocol on a tiny graph
-  - Miri on the unsafe-free parts in CI (nightly job)
+  - every concurrency test also runs under **ThreadSanitizer** (`make test-tsan`), which must report zero races
+  - a focused test that hammers the publish/entry-point protocol on a tiny graph under TSan
 
 ### 6.5 Deletes and compaction
 - **Delete** marks a tombstone bit. Search traverses tombstoned nodes (to keep the graph connected) but never returns them, and over-fetches proportionally to the tombstone ratio.
 - **Compaction** (when tombstones exceed a threshold, default 20%) rebuilds affected neighbour lists by re-running neighbour selection for nodes that linked to deleted nodes (repair), or does a full rebuild into a new segment and swaps it atomically. Measure recall before/after heavy deletes.
 
 ### 6.6 Filtered search (`filter/`)
-- Metadata: a small typed key/value per vector (u64 tags, strings via an interned dictionary); predicates compile to a **Roaring bitmap** of allowed ids.
+- Metadata: a small typed key/value per vector (`uint64_t` tags, strings via an interned dictionary); predicates compile to a **Roaring bitmap** of allowed ids.
 - **Strategies:**
   - **Pre-filter in traversal:** only add allowed nodes to results, but still traverse disallowed nodes for connectivity, up to a hop budget.
   - **Post-filter:** search with `ef × 1/selectivity` (capped) and drop disallowed results.
@@ -163,13 +166,14 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 [Section: tombstones]   bitset
 [Section: metadata]     serialized tags + dictionary
 ```
+- **Encoding:** all integers fixed-width little-endian, written field by field. Never `memcpy` a struct with padding to disk.
 - **Atomic save:** write to `index.vidx.tmp`, `fsync` the file, `rename` over the target, then `fsync` the directory.
-- **Load:** verify magic, version and all CRCs; refuse to load partial or corrupt files with a precise error.
+- **Load:** verify magic, version and all CRCs; refuse to load partial or corrupt files with a precise error. A fuzz target (libFuzzer) feeds random bytes to the loader under ASan.
 - **mmap mode:** vectors (and optionally links) are served directly from the mmap'd file, so a 1M-vector index starts in milliseconds. Measure cold vs. warm start.
 - **Version policy:** a newer reader reads older formats; a writer always writes the current format.
 
 ### 6.8 Server mode (`server/`)
-- **API:** HTTP/JSON (axum) first; gRPC (tonic) is a stretch goal. Endpoints:
+- **API:** HTTP/JSON first (cpp-httplib or Drogon; ADR 0009 decides); gRPC (grpc++) is a stretch goal. Endpoints:
   - `PUT /collections/{name}` (dims, metric, M, ef_construction, quantization)
   - `POST /collections/{name}/points` (upsert batch: id, vector, tags)
   - `POST /collections/{name}/search` (vector, k, ef, filter)
@@ -185,9 +189,9 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 - **Metrics:** `vindex_search_seconds` (histogram), `vindex_search_visited_nodes`, `vindex_upsert_total`, `vindex_wal_fsync_seconds`, `vindex_snapshot_seconds`, `vindex_points`, `vindex_tombstone_ratio`, `vindex_memory_bytes{kind}`.
 
 ### 6.9 Python bindings (`python/`)
-- PyO3 + maturin; `Index(dims, metric, M=16, ef_construction=200, quant=None)`, `.add(np.ndarray[float32], ids)`, `.search(queries, k, ef) -> (ids, distances)` (batch, **releases the GIL**, parallel over queries), `.save(path)`, `Index.load(path, mmap=True)`.
+- nanobind + scikit-build-core; `Index(dims, metric, M=16, ef_construction=200, quant=None)`, `.add(np.ndarray[float32], ids)`, `.search(queries, k, ef) -> (ids, distances)` (batch, **releases the GIL** with `nb::gil_scoped_release`, parallel over queries), `.save(path)`, `Index.load(path, mmap=True)`.
 - Zero-copy input from contiguous float32 NumPy arrays; clear errors on wrong dtype or shape.
-- Wheels built in CI for linux x86_64 and aarch64 and macOS arm64 (maturin-action), published as GitHub release artifacts (PyPI is optional).
+- Wheels built in CI for linux x86_64 and aarch64 and macOS arm64 (cibuildwheel), published as GitHub release artifacts (PyPI is optional).
 
 ---
 
@@ -212,7 +216,7 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 ├─ VPC: 1 public subnet, no NAT; S3 gateway endpoint
 ├─ EC2 c7i.2xlarge  (Intel Sapphire Rapids: AVX2 + AVX-512 path)
 ├─ EC2 c7g.2xlarge  (Graviton3: NEON path)
-│    user data: install Rust toolchain + uv, clone repo at a given commit, fetch datasets from S3 cache
+│    user data: install clang, CMake, Ninja + uv, clone repo at a given commit, fetch datasets from S3 cache
 ├─ S3 bucket: dataset cache (avoid re-downloading from origin) + results upload
 ├─ SSM Run Command documents: run-bench (commit, dataset, config) → results JSON to S3
 └─ IAM: instance role limited to the bucket + SSM; tags project=Vector-Index env=bench; Budget alarm
@@ -225,15 +229,15 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 - CDK `ServerStack`; SSM-only access; CloudWatch alarms on disk, memory and 5xx.
 
 ### 8.3 CI/CD
-- `ci.yml` (PR): fmt, clippy `-D warnings`, tests on **ubuntu x86 and ubuntu arm64 runners** (exercises both SIMD paths), recall regression on siftsmall (min recall@10 at fixed ef), `cargo deny`.
-- `perf.yml` (PR): **deterministic performance gate** with `iai-callgrind` (instruction counts, not wall time, so CI noise doesn't matter) on search and insert over a fixed 10K dataset. Fails on a >5% instruction-count regression vs. the `main` baseline.
-- `nightly.yml`: Miri on unsafe-free modules, the 10-minute concurrency stress test, and 200-iteration crash-recovery tests for the server.
-- `release.yml` (tag): Python wheels (maturin-action matrix), server image to GHCR/ECR (OIDC), GitHub release with checksums.
+- `ci.yml` (PR): clang-format check, clang-tidy (warnings as errors), build with `-Wall -Wextra -Wpedantic -Werror`, tests under **ASan + UBSan** on **ubuntu x86 and ubuntu arm64 runners** (exercises both SIMD paths), a Release build + tests (catches optimiser-only bugs), recall regression on siftsmall (min recall@10 at fixed ef).
+- `perf.yml` (PR): **deterministic performance gate** with Valgrind `callgrind` (instruction counts, not wall time, so CI noise doesn't matter) on search and insert over a fixed 10K dataset. Fails on a >5% instruction-count regression vs. the `main` baseline.
+- `nightly.yml`: the 10-minute concurrency stress test under TSan, loader fuzzing (libFuzzer + ASan, 10 minutes), and 200-iteration crash-recovery tests for the server.
+- `release.yml` (tag): Python wheels (cibuildwheel matrix), server image to GHCR/ECR (OIDC), GitHub release with checksums.
 
 ---
 
 ## 9. Observability (library + server)
-- Library: an optional `stats()` per search (visited nodes, distance computations, hops per layer) behind a feature flag, so production builds pay nothing. The benchmarks use it to explain *why* one config is faster.
+- Library: an optional `stats()` per search (visited nodes, distance computations, hops per layer) behind a compile-time option (`VINDEX_STATS`), so production builds pay nothing. The benchmarks use it to explain *why* one config is faster.
 - Server: Prometheus metrics (§6.8), structured logs, a `/collections/{name}/stats` endpoint with memory breakdown, level histogram, average degree and tombstone ratio.
 
 ---
@@ -264,7 +268,7 @@ Fixed instances (§8.1), single-thread unless noted, warm cache, 3 runs, report 
 - Build grid: `M ∈ {12, 16, 32}`, `ef_construction ∈ {100, 200, 400}`
 - Sweep `ef_search ∈ {10, 16, 24, 32, 48, 64, 96, 128, 192, 256, 400}`; measure recall@10 and QPS for each
 - Same grid for **hnswlib** and **FAISS (IndexHNSWFlat)**, same threads and same machine
-- **How each side is driven (keep it fair):** this index runs through the `vindex-bench` Rust binary (`src/bin/vindex-bench.rs`), which loads the dataset, builds, sweeps `ef` and writes JSON; hnswlib and FAISS run from the Python harness through their native batch search with threads pinned to 1. Both sides exclude load and build time from QPS, use the same query set in the same order, and are pinned to the same core. Per-query latency (p50/p99) is recorded on both sides as well as QPS. The Python harness merges both JSON files into one results file.
+- **How each side is driven (keep it fair):** this index runs through the `vindex-bench` C++ binary (`tools/vindex_bench.cpp`), which loads the dataset, builds, sweeps `ef` and writes JSON; hnswlib and FAISS run from the Python harness through their native batch search with threads pinned to 1. Both sides exclude load and build time from QPS, use the same query set in the same order, and are pinned to the same core. Per-query latency (p50/p99) is recorded on both sides as well as QPS. The Python harness merges both JSON files into one results file.
 - Plot recall (x) vs. QPS (y, log) per library and Pareto frontiers. Headline: QPS at recall 0.95 (interpolated along each frontier) for your index vs. hnswlib
 - Repeat on c7i (AVX2 / AVX-512) and c7g (NEON); report both
 
@@ -276,10 +280,10 @@ Fixed instances (§8.1), single-thread unless noted, warm cache, 3 runs, report 
 - Recall@10 at fixed ef: f32 vs. int8 (no re-rank) vs. int8 + re-rank (k_rerank ∈ {20, 50, 100})
 
 ### 12.4 Optimisation ablations (your best interview material)
-- Flat layer-0 layout vs. `Vec<Vec<u32>>`
-- Visited set: generation-stamped array vs. `HashSet` vs. bitset
+- Flat layer-0 layout vs. nested `std::vector`s
+- Visited set: generation-stamped array vs. `std::unordered_set` vs. bitset
 - SIMD on/off per kernel; prefetch on/off
-- Allocator (system vs. mimalloc)
+- Allocator (system vs. mimalloc) and `std::vector` growth vs. pre-reserved capacity
 - Each row: QPS at fixed recall, and the explanation from `stats()` (distance computations per query, cache misses via `perf stat` on Linux)
 
 ### 12.5 Filtered search
@@ -296,14 +300,15 @@ Fixed instances (§8.1), single-thread unless noted, warm cache, 3 runs, report 
 
 | Layer | What | Tooling |
 |---|---|---|
-| Unit | heaps, level generation distribution, neighbour heuristic on hand-made 2-D point sets, file header encode/decode | cargo test |
-| Property | SIMD == scalar; graph invariants after random insert/delete sequences: no self-loops, degree ≤ max, bidirectionality where expected, every live node reachable from the entry point | proptest |
-| Recall regression | siftsmall: recall@10 ≥ threshold at fixed ef (CI) | cargo test |
-| Concurrency | stress test; loom models | nightly |
-| Persistence | round-trip save/load equality; corruption tests (flip random bytes → load must fail cleanly) | cargo test |
+| Unit | heaps, level generation distribution, neighbour heuristic on hand-made 2-D point sets, file header encode/decode | GoogleTest |
+| Property | SIMD == scalar; graph invariants after random insert/delete sequences: no self-loops, degree ≤ max, bidirectionality where expected, every live node reachable from the entry point | RapidCheck (GoogleTest integration) |
+| Memory safety | the whole test suite under ASan + UBSan | CI, every PR |
+| Recall regression | siftsmall: recall@10 ≥ threshold at fixed ef (CI) | GoogleTest |
+| Concurrency | stress test under TSan | `make test-tsan`, nightly |
+| Persistence | round-trip save/load equality; corruption tests (flip random bytes → load must fail cleanly); loader fuzzing | GoogleTest, libFuzzer |
 | Crash recovery | SIGKILL harness against the server | nightly |
-| Python | pytest on bindings: dtype/shape errors, results match the Rust API | pytest |
-| Perf | iai-callgrind gate; criterion locally | CI |
+| Python | pytest on bindings: dtype/shape errors, results match the C++ API | pytest |
+| Perf | callgrind instruction-count gate; Google Benchmark locally | CI |
 
 ---
 
@@ -325,12 +330,12 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 | M2 | Single-thread HNSW (scalar) | Insert/search per §4; recall@10 ≥ 0.95 on siftsmall at some ef; graph invariants property test |
 | M3 | Comparison harness | `vindex-bench` sweep mode; full §12.1 sweep vs. hnswlib + FAISS on SIFT1M (local machine is fine), Pareto plots, QPS at recall 0.95 interpolated |
 | M4 | Layout + visited-set optimisations | Flat layer 0, generation visited set; §12.4 rows for both; recall unchanged |
-| M5 | SIMD kernels | AVX2, AVX-512, NEON + dispatch; property tests; CI on both arches; iai-callgrind gate |
-| M6 | Concurrency | Parallel build, concurrent search during insert, stress + loom tests |
+| M5 | SIMD kernels | AVX2, AVX-512, NEON + dispatch; property tests vs. scalar; CI on both arches; callgrind gate |
+| M6 | Concurrency | Parallel build, concurrent search during insert, stress tests clean under TSan |
 | M7 | Quantization + re-rank | int8 modes; §12.3 results |
-| M8 | Persistence | File format, atomic save, CRCs, mmap load, corruption tests |
+| M8 | Persistence | File format, atomic save, CRCs, mmap load, corruption tests, loader fuzz target |
 | M9 | Deletes + filtered search | Tombstones, compaction, Roaring filters, adaptive planner; §12.5 |
-| M10 | Python bindings + wheels + RAG demo | maturin build matrix; NumPy API; harness can use the bindings; `examples/rag_demo.py` (embed a small document set with a local embedding model, index, answer questions) |
+| M10 | Python bindings + wheels + RAG demo | nanobind + cibuildwheel matrix; NumPy API; harness can use the bindings; `examples/rag_demo.py` (embed a small document set with a local embedding model, index, answer questions) |
 | M11 | Server + WAL + snapshots | HTTP API, WAL with group commit, snapshots (local + S3), recovery, crash harness |
 | M12 | Cloud bench infra + final runs | CDK BenchStack, `bench/cloud.py`, full matrix on c7i + c7g, results committed |
 | M13 | Polish | README with curves; ADRs; write-up |
@@ -339,7 +344,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 
 ## 15. ADRs to write
 1. Memory layout for links (flat layer 0 vs. nested vectors)
-2. SIMD strategy: raw `std::arch` intrinsics + runtime dispatch vs. portable SIMD crates
+2. SIMD strategy: raw intrinsics in per-target translation units + runtime dispatch vs. a portable SIMD library (Highway, xsimd) vs. `std::experimental::simd`
 3. Concurrency model and lock ordering
 4. Quantization approach and re-rank depth
 5. Delete strategy (tombstones + repair vs. full rebuild)
@@ -348,6 +353,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 8. WAL durability modes and group commit
 9. Server protocol: HTTP/JSON first vs. gRPC
 10. Benchmark methodology: why equal-recall comparison, why single-thread headline
+11. C++ conventions: error handling (exceptions vs. `std::expected`-style results at API boundaries), ownership (no raw `new`/`delete`; RAII everywhere), and where raw pointers are allowed
 
 ---
 
@@ -364,7 +370,9 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 |---|---|
 | Subtle recall bugs hidden by "good enough" numbers | Always compare against hnswlib's curve at the same params; graph invariant tests |
 | SIMD bugs on one architecture only | CI on x86 and ARM; property tests vs. scalar |
-| Concurrency bugs that appear rarely | loom, nightly stress, keep the lock protocol simple and documented |
+| Concurrency bugs that appear rarely | TSan on every concurrency test, nightly stress, keep the lock protocol simple and documented |
+| Memory bugs (use-after-free, overflow) that only show up later | ASan + UBSan on every test run in CI; fuzz the loader; raw pointers only in two directories |
+| Undefined behaviour the optimiser exploits | Release-mode test job in CI; UBSan; `-Werror` |
 | Spending all the time on micro-optimisation | Milestones gate it; ship M10 (bindings) before deep tuning |
 | Cloud bench costs | Ephemeral stack, one-command teardown, budget alarm |
 
@@ -381,3 +389,5 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 8. Why re-rank after int8 search? How did you pick the depth?
 9. IVF-PQ vs. HNSW vs. DiskANN: when would you use each?
 10. How do you keep performance CI stable when wall-clock benchmarks are noisy?
+11. How do you keep a C++ codebase memory-safe? What have ASan, UBSan and TSan caught for you?
+12. How does runtime SIMD dispatch work, and why not just compile with `-march=native`?

@@ -1,0 +1,7 @@
+# Raw pointers, pointer arithmetic, reinterpret_cast and intrinsics are allowed in src/persist/ only.
+# Every such block needs a "// SAFETY:" comment stating its invariant (length, alignment, lifetime).
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay

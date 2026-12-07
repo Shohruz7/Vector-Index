@@ -1,46 +1,81 @@
-.PHONY: setup build dev data fmt lint test test-fast py bench perf bench-up bench-down
+.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench perf bench-up bench-down clean
+
+SOURCES := $(shell git ls-files '*.cpp' '*.hpp' 2>/dev/null || find include src tools tests -name '*.cpp' -o -name '*.hpp')
+
+# clang-format and clang-tidy are pinned to one LLVM version and run through uv, so the
+# Mac and CI format and lint identically (no Homebrew LLVM needed).
+LLVM_VERSION := 18.1.8
+CLANG_FORMAT := uvx --quiet --from clang-format==$(LLVM_VERSION) clang-format
+CLANG_TIDY := uvx --quiet --from clang-tidy==$(LLVM_VERSION) clang-tidy
+TIDY_EXTRA :=
+ifeq ($(shell uname),Darwin)
+  TIDY_EXTRA := --extra-arg=-isysroot --extra-arg=$(shell xcrun --show-sdk-path 2>/dev/null)
+endif
 
 setup:
-	rustup component add rustfmt clippy
+	@for t in cmake ninja uv; do command -v $$t >/dev/null || { echo "missing: $$t (see README: Setup)"; exit 1; }; done
+	cmake --preset dev
+	cmake --preset release
 	cd bench && uv sync
 
+# Debug + ASan/UBSan: the default development build.
 build:
-	cargo build --release
+	cmake --build --preset dev
 
-# Quick local loop: build + sweep on the 10K subset (works once M1/M2 are in).
-dev:
-	cargo run --release --bin vindex-bench -- --dataset siftsmall
+# Optimised build used for every benchmark number.
+release:
+	cmake --preset release >/dev/null
+	cmake --build --preset release
+
+# Quick local loop: Release build + sweep on the 10K subset (works once M1/M2 are in).
+dev: release
+	build/release/vindex-bench --dataset siftsmall
 
 data:
 	./scripts/fetch_data.sh
 
 fmt:
-	cargo fmt --all
+	$(CLANG_FORMAT) -i $(SOURCES)
 	cd bench && uv run ruff format .
 
-lint:
-	cargo fmt --all -- --check
-	cargo clippy --all-targets -- -D warnings
+lint: tidy
+	$(CLANG_FORMAT) --dry-run -Werror $(SOURCES)
+	cd bench && uv run ruff format --check .
 	cd bench && uv run ruff check .
 
-test:
-	cargo test --all-targets
+tidy: build
+	$(CLANG_TIDY) -p build/dev --quiet $(TIDY_EXTRA) $(filter %.cpp,$(SOURCES))
 
-test-fast:
-	cargo test --lib -q
+# Full suite: sanitizer build, then the Release build (catches optimiser-only bugs).
+test: build release
+	ctest --preset dev
+	ctest --preset release
+
+# Sanitizer build only. Used by the Claude Stop hook.
+test-fast: build
+	ctest --preset dev
+
+# ThreadSanitizer. Required for any change touching threads, atomics or locks.
+test-tsan:
+	cmake --preset tsan >/dev/null
+	cmake --build --preset tsan
+	ctest --preset tsan
 
 py:
-	cd python && uv run maturin develop --release
+	cd python && uv run pip install -e .
 
-bench:
+bench: release
 	cd bench && uv run python run.py --dataset $(DATASET)
 
-# Deterministic instruction-count gate (added in M5).
+# Deterministic instruction-count gate with callgrind (Linux only; added in M5).
 perf:
-	cargo bench --bench iai
+	@echo "make perf: available from M5 (callgrind gate; Linux/CI only)"; exit 1
 
 bench-up:
 	cd infra && npx cdk deploy BenchStack
 
 bench-down:
 	cd infra && npx cdk destroy BenchStack
+
+clean:
+	rm -rf build

@@ -1,6 +1,6 @@
 # AGENTS.md: Vector-Index
 
-You are working on **Vector-Index**: HNSW vector search built from scratch in Rust, with SIMD distance kernels, int8 quantization, mmap persistence, concurrent and filtered search and Python bindings, benchmarked against hnswlib and FAISS.
+You are working on **Vector-Index**: HNSW vector search built from scratch in C++20, with SIMD distance kernels, int8 quantization, mmap persistence, concurrent and filtered search and Python bindings, benchmarked against hnswlib and FAISS.
 
 This file is the single source of truth for any coding agent (Claude Code, Codex, Gemini, DeepSeek, Cursor). Tool-specific files only point here.
 
@@ -16,37 +16,41 @@ Do not write code until you have read these three.
 
 | Task | Command |
 |---|---|
-| Install | `make setup` (rust components; uv sync in `bench/`) |
-| Build | `make build` |
+| Install | `make setup` (checks the C++ toolchain, configures CMake, `uv sync` in `bench/`) |
+| Build | `make build` (debug + ASan/UBSan, in `build/dev`) · `make release` (optimised, in `build/release`) |
 | Download datasets | `make data` (SIFT1M, siftsmall, GloVe-100 into `data/`, gitignored) |
 | Format | `make fmt` |
-| Lint | `make lint` (rustfmt check + clippy `-D warnings`) |
-| All tests | `make test` (includes recall regression on the 10K subset) |
-| Fast tests | `make test-fast` |
-| Python bindings | `make py` (maturin develop in `python/`) |
+| Lint | `make lint` (clang-format check, clang-tidy with warnings as errors, ruff in `bench/`) |
+| All tests | `make test` (ASan + UBSan build, then the Release build; includes recall regression on the 10K subset) |
+| Fast tests | `make test-fast` (ASan + UBSan build only) |
+| Race check | `make test-tsan` (ThreadSanitizer build; required for any concurrency change) |
+| Python bindings | `make py` (nanobind; editable install in `python/`) |
 | Benchmark (local) | `make bench DATASET=sift1m` (**ask first; long-running**) |
 | Benchmark (cloud, c7i + c7g) | `uv run python bench/cloud.py` → creates, runs, collects, destroys (**always ask; costs money**) |
-| Perf gate | `cargo bench --bench iai` (instruction counts; used in CI) |
-| Sweep one config | `cargo run --release --bin vindex-bench -- --dataset siftsmall --m 16 --ef-construction 200` |
+| Perf gate | `make perf` (callgrind instruction counts; Linux only, runs in CI) |
+| Sweep one config | `make release && build/release/vindex-bench --dataset siftsmall --m 16 --ef-construction 200` |
 
 Infrastructure standards (OIDC, no NAT, SSM-only access, budgets, tagging) are in `docs/CONVENTIONS.md` → Infrastructure baseline. Follow them for anything under `infra/`.
 
 ## Repo map
 
 ```
+include/vindex/   public headers (index.hpp is the public API)
 src/
   graph/      layers, neighbour lists, insert, search, selection heuristic
   storage/    contiguous aligned vector storage (f32, int8)
-  distance/   scalar, AVX2, AVX-512, NEON kernels + runtime dispatch (unsafe allowed here)
+  distance/   scalar, AVX2, AVX-512, NEON kernels (one .cpp per target) + runtime dispatch (raw pointers + intrinsics allowed)
   quant/      int8 scalar quantizer, re-rank
-  persist/    save/load, mmap (unsafe allowed here)
+  persist/    save/load, mmap (raw pointers allowed)
   filter/     pre-filter and post-filter strategies
   data/       fvecs/ivecs/HDF5 loaders, ground truth, recall@k
-  bin/vindex-bench.rs   CLI: load dataset, build, sweep ef, write JSON (used by bench/)
-  lib.rs      public Index API
-benches/      criterion micro-benchmarks
-python/       PyO3 crate (maturin), workspace member
-server/       HTTP server: collections, WAL, snapshots (local + S3), recovery; workspace member
+tools/vindex_bench.cpp   CLI: load dataset, build, sweep ef, write JSON (used by bench/)
+tests/        GoogleTest + RapidCheck tests
+benchmarks/   Google Benchmark micro-benchmarks
+fuzz/         libFuzzer targets (from M8)
+cmake/        dependency pins (FetchContent)
+python/       nanobind bindings (from M10)
+server/       HTTP server: collections, WAL, snapshots (local + S3), recovery (from M11)
 scripts/      fetch_data.sh and helpers
 infra/        AWS CDK (TypeScript): BenchStack (c7i + c7g), optional ServerStack
 bench/        Python harness: hnswlib + FAISS comparison, sweeps, plots; bench/results/ written by scripts only
@@ -77,8 +81,11 @@ docs/         SPEC, ADRs, tasks, progress, prompts
 
 ## Project-specific rules
 
-- **Correctness before speed.** Every optimisation shows recall unchanged on the 10K test subset and includes a criterion or harness before/after.
-- **`unsafe` only in `distance/` and `persist/`**, every block with a `// SAFETY:` comment (clippy `undocumented_unsafe_blocks` enforces this). Every SIMD kernel has a property test against the scalar version.
+- **Correctness before speed.** Every optimisation shows recall unchanged on the 10K test subset and includes a Google Benchmark or harness before/after.
+- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics only in `src/distance/` and `src/persist/`.** Every such block has a `// SAFETY:` comment stating the invariant it relies on (length, alignment, lifetime). clang-tidy enforces the restriction everywhere else; those two directories have their own `.clang-tidy` that relaxes it. Every SIMD kernel has a property test against the scalar version.
+- **Modern C++ only.** C++20. No raw `new`/`delete` (RAII and `std::unique_ptr`); `std::span` for views over buffers; no C-style casts; `const` by default. Follow the accepted C++ conventions ADR (0011) for error handling.
+- **Sanitizers are not optional.** `make test` runs everything under ASan + UBSan. Any change touching threads, atomics or locks must also pass `make test-tsan`. Never silence a sanitizer report; fix the cause.
+- **No `-march=native`.** SIMD targets are chosen per translation unit and dispatched at runtime, so binaries run on any CPU of the architecture.
 - **Recall is never reported without ground truth.** Brute-force search is the oracle in tests.
 - **Benchmarks are single-threaded unless stated**, and always record the CPU model.
 - **Datasets are never committed.** `make data` fetches them.

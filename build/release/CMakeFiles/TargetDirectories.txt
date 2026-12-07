@@ -1,0 +1,14 @@
+/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/vindex.dir
+/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/vindex-bench.dir
+/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/vindex_tests.dir
+/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/test.dir
+/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/edit_cache.dir
+/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/rebuild_cache.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/CMakeFiles/test.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/CMakeFiles/edit_cache.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/CMakeFiles/rebuild_cache.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/gtest.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/gtest_main.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/test.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/edit_cache.dir
+/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/rebuild_cache.dir

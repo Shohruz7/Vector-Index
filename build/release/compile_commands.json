@@ -1,0 +1,32 @@
+[
+{
+  "directory": "/Users/shohruz/dev/Vector-Index/build/release",
+  "command": "/usr/bin/c++ -DVINDEX_VERSION=\\\"0.1.0\\\" -I/Users/shohruz/dev/Vector-Index/include -O3 -g -DNDEBUG -std=c++20 -arch arm64 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -o CMakeFiles/vindex.dir/src/version.cpp.o -c /Users/shohruz/dev/Vector-Index/src/version.cpp",
+  "file": "/Users/shohruz/dev/Vector-Index/src/version.cpp",
+  "output": "/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/vindex.dir/src/version.cpp.o"
+},
+{
+  "directory": "/Users/shohruz/dev/Vector-Index/build/release",
+  "command": "/usr/bin/c++ -DVINDEX_VERSION=\\\"0.1.0\\\" -I/Users/shohruz/dev/Vector-Index/include -O3 -g -DNDEBUG -std=c++20 -arch arm64 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -o CMakeFiles/vindex-bench.dir/tools/vindex_bench.cpp.o -c /Users/shohruz/dev/Vector-Index/tools/vindex_bench.cpp",
+  "file": "/Users/shohruz/dev/Vector-Index/tools/vindex_bench.cpp",
+  "output": "/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/vindex-bench.dir/tools/vindex_bench.cpp.o"
+},
+{
+  "directory": "/Users/shohruz/dev/Vector-Index/build/release",
+  "command": "/usr/bin/c++ -DVINDEX_VERSION=\\\"0.1.0\\\" -I/Users/shohruz/dev/Vector-Index/include -isystem /Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/include -isystem /Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest -O3 -g -DNDEBUG -std=c++20 -arch arm64 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -o CMakeFiles/vindex_tests.dir/tests/version_test.cpp.o -c /Users/shohruz/dev/Vector-Index/tests/version_test.cpp",
+  "file": "/Users/shohruz/dev/Vector-Index/tests/version_test.cpp",
+  "output": "/Users/shohruz/dev/Vector-Index/build/release/CMakeFiles/vindex_tests.dir/tests/version_test.cpp.o"
+},
+{
+  "directory": "/Users/shohruz/dev/Vector-Index/build/release",
+  "command": "/usr/bin/c++ -I/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/include -I/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest -O3 -g -DNDEBUG -std=c++20 -arch arm64  -DGTEST_HAS_PTHREAD=1   -o _deps/googletest-build/googletest/CMakeFiles/gtest.dir/src/gtest-all.cc.o -c /Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/src/gtest-all.cc",
+  "file": "/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/src/gtest-all.cc",
+  "output": "/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/gtest.dir/src/gtest-all.cc.o"
+},
+{
+  "directory": "/Users/shohruz/dev/Vector-Index/build/release",
+  "command": "/usr/bin/c++ -isystem /Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/include -isystem /Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest -O3 -g -DNDEBUG -std=c++20 -arch arm64  -DGTEST_HAS_PTHREAD=1   -o _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/src/gtest_main.cc.o -c /Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/src/gtest_main.cc",
+  "file": "/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-src/googletest/src/gtest_main.cc",
+  "output": "/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/src/gtest_main.cc.o"
+}
+]
