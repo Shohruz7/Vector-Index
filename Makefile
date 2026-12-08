@@ -1,10 +1,10 @@
 .PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench perf bench-up bench-down clean
 
-SOURCES := $(shell git ls-files '*.cpp' '*.hpp' 2>/dev/null || find include src tools tests -name '*.cpp' -o -name '*.hpp')
+SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 
 # clang-format and clang-tidy are pinned to one LLVM version and run through uv, so the
 # Mac and CI format and lint identically (no Homebrew LLVM needed).
-LLVM_VERSION := 18.1.8
+LLVM_VERSION := 21.1.6
 CLANG_FORMAT := uvx --quiet --from clang-format==$(LLVM_VERSION) clang-format
 CLANG_TIDY := uvx --quiet --from clang-tidy==$(LLVM_VERSION) clang-tidy
 TIDY_EXTRA :=

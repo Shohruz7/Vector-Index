@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"/Users/shohruz/dev/Vector-Index/build/release/_deps/googletest-subbuild/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

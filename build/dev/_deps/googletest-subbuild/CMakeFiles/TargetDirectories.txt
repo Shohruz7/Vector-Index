@@ -1,3 +1,0 @@
-/Users/shohruz/dev/Vector-Index/build/dev/_deps/googletest-subbuild/CMakeFiles/googletest-populate.dir
-/Users/shohruz/dev/Vector-Index/build/dev/_deps/googletest-subbuild/CMakeFiles/edit_cache.dir
-/Users/shohruz/dev/Vector-Index/build/dev/_deps/googletest-subbuild/CMakeFiles/rebuild_cache.dir
