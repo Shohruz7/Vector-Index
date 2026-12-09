@@ -77,6 +77,7 @@ if(VINDEX_BUILD_TESTS)
     tests/recall_test.cpp
     tests/recall_siftsmall_test.cpp
     tests/bench_cli_test.cpp
+    tests/graph_parts_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
