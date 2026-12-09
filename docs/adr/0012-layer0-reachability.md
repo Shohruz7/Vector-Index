@@ -1,7 +1,7 @@
 # 0012. Guaranteed reachability on layer 0
 
-Status: proposed
-Date: 2026-12-09
+Status: accepted
+Date: 2026-12-09 (accepted 2026-12-09)
 
 ## Context
 HNSW's neighbour-selection heuristic (Algorithm 4) prunes a neighbour's list when a new link overflows it. Pruning can remove the only path to a node, and then that node is **unreachable**: no search can ever return it, whatever `ef` is. hnswlib accepts this. It's rare on real data, but more likely with duplicate vectors, small `M` and adversarial insert orders, which are exactly what RapidCheck generates. The human decided (2026-12-09) that reachability is a hard invariant of this index.

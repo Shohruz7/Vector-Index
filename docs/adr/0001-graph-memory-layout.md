@@ -1,7 +1,7 @@
 # 0001. Graph memory layout and visited set
 
-Status: proposed
-Date: 2026-12-09
+Status: accepted
+Date: 2026-12-09 (accepted 2026-12-09)
 
 ## Context
 HNSW search time is dominated by memory access: for each node popped from the candidate heap, read its neighbour list, test each neighbour against the visited set, then fetch the neighbour's vector. Two structures sit on that path in every hop:

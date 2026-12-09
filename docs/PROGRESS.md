@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** `docs/tasks/M2.md` (status: task drafted; ADRs 0001 + 0012 proposed, awaiting acceptance)
+**Current task:** `docs/tasks/M2.md` (status: ADRs accepted; M2a plan next)
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -8,8 +8,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 
 ## Next
-1. Human: accept (or edit) ADR 0001 (graph layout) and ADR 0012 (reachability)
-2. `/milestone M2`: plan, then implement M2a, then M2b
+1. `/milestone M2`: plan M2a (human approves), implement, then M2b
 3. Before M3: ADR 0010 (benchmark methodology). Before M5: ADR 0002.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -21,8 +20,8 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-08 | nlohmann/json (tools only), RapidCheck for property tests | — ([M1 decisions](progress/M1-loaders-bruteforce/decisions.md)) |
 | 2026-12-08 | dot/cosine tolerance relative to Σ\|aᵢbᵢ\|; brute-force ties broken by smaller id | — |
 | 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (`HNSWLIB_NO_NATIVE=1`) | — (goes into ADR 0010) |
-| 2026-12-09 | Milestones reordered: optimised layout + visited set built in M2; M4 measures the kept variants | [0001](adr/0001-graph-memory-layout.md) (proposed) |
-| 2026-12-09 | Layer 0 guaranteed strongly connected via a protected spanning tree (deviation from SPEC §4) | [0012](adr/0012-layer0-reachability.md) (proposed) |
+| 2026-12-09 | Milestones reordered: optimised layout + visited set built in M2; M4 measures the kept variants | [0001](adr/0001-graph-memory-layout.md) (accepted) |
+| 2026-12-09 | Layer 0 guaranteed strongly connected via a protected spanning tree (deviation from SPEC §4) | [0012](adr/0012-layer0-reachability.md) (accepted) |
 | 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | — (goes into ADR 0010) |
 
 ## Open questions for the human

@@ -11,4 +11,4 @@ The live dashboard (current task, next steps, resume numbers) is `docs/PROGRESS.
 | Milestone | Status | Folder |
 |---|---|---|
 | M1: loaders, brute force, recall harness | ✅ merged (PRs #1, #2) | [M1-loaders-bruteforce/](M1-loaders-bruteforce/) |
-| M2: single-thread HNSW (scalar) | task drafted; ADRs 0001 + 0012 proposed | — |
+| M2: single-thread HNSW (scalar) | in progress (ADRs 0001 + 0012 accepted) | — |
