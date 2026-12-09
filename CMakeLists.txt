@@ -9,6 +9,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(VINDEX_SANITIZE "" CACHE STRING "Sanitizers to enable: empty, address,undefined or thread")
 option(VINDEX_WERROR "Treat warnings as errors" ON)
 option(VINDEX_BUILD_TESTS "Build tests" ON)
+option(VINDEX_HDF5 "Build the C++ HDF5 dataset reader" OFF)
+if(VINDEX_HDF5)
+  # M1 ships the switch only; GloVe (HDF5) is read by the Python harness for now.
+  message(FATAL_ERROR "VINDEX_HDF5=ON: the C++ HDF5 reader is not implemented yet (see docs/PROGRESS.md, Later)")
+endif()
 
 # Warnings and sanitizers apply to our targets only, never to fetched dependencies.
 add_library(vindex_options INTERFACE)
@@ -27,6 +32,8 @@ add_library(vindex
   src/storage/aligned_alloc.cpp
   src/distance/scalar.cpp
   src/data/metric.cpp
+  src/data/vecs.cpp
+  src/data/hdf5.cpp
 )
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -47,6 +54,7 @@ if(VINDEX_BUILD_TESTS)
     tests/version_test.cpp
     tests/matrix_test.cpp
     tests/distance_property_test.cpp
+    tests/loader_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
