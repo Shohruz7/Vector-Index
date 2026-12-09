@@ -4,7 +4,9 @@
 // equivalents; they differ only in cost.
 //  - GenerationVisited (default): stamp array; reset is O(1).
 //  - BitsetVisited (ablation): one bit per node; reset clears capacity / 64 words.
-//  - UnorderedSetVisited (ablation): a hash set of visited ids; reset is O(visited).
+//  - UnorderedSetVisited (ablation): a hash set of visited ids; reset clears every bucket, so it
+//    costs O(largest bucket count so far), not O(visited) (buckets never shrink).
+// Capacity is fixed at construction (ids must be < capacity).
 
 #include <algorithm>
 #include <cassert>
@@ -20,8 +22,6 @@ namespace vindex::graph {
 class GenerationVisited {
  public:
   explicit GenerationVisited(std::size_t capacity = 0) : stamp_(capacity, 0) {}
-
-  void resize(std::size_t capacity) { stamp_.resize(capacity, 0); }
 
   /// Starts a new traversal: forgets every visited id.
   void reset() noexcept {
@@ -56,14 +56,13 @@ class GenerationVisited {
 
 class BitsetVisited {
  public:
-  explicit BitsetVisited(std::size_t capacity = 0) : words_(word_count(capacity), 0) {}
-
-  void resize(std::size_t capacity) { words_.resize(word_count(capacity), 0); }
+  explicit BitsetVisited(std::size_t capacity = 0)
+      : capacity_(capacity), words_(word_count(capacity), 0) {}
 
   void reset() noexcept { std::ranges::fill(words_, std::uint64_t{0}); }
 
   bool insert(std::uint32_t id) noexcept {
-    assert(id / 64 < words_.size());
+    assert(id < capacity_);
     std::uint64_t& word = words_[id / 64];
     const std::uint64_t bit = std::uint64_t{1} << (id % 64);
     if ((word & bit) != 0) {
@@ -73,22 +72,23 @@ class BitsetVisited {
     return true;
   }
 
+  [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
+
   [[nodiscard]] bool contains(std::uint32_t id) const noexcept {
-    assert(id / 64 < words_.size());
+    assert(id < capacity_);
     return (words_[id / 64] & (std::uint64_t{1} << (id % 64))) != 0;
   }
 
  private:
   static std::size_t word_count(std::size_t capacity) { return (capacity + 63) / 64; }
 
+  std::size_t capacity_;  // exact bound; the last word may have spare bits
   std::vector<std::uint64_t> words_;
 };
 
 class UnorderedSetVisited {
  public:
   explicit UnorderedSetVisited(std::size_t /*capacity*/ = 0) {}
-
-  void resize(std::size_t /*capacity*/) {}
 
   void reset() noexcept { seen_.clear(); }
 

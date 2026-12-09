@@ -1,6 +1,6 @@
 // ADR 0001: every (link store, visited set) combination must be an exact equivalent of the
 // default. Same inputs, same seed -> same levels, same tree, same neighbour lists in the same
-// order, and bit-identical search results at every ef. M4 then measures only their cost.
+// order, and identical (==) search results at every ef. M4 then measures only their cost.
 #include <gtest/gtest.h>
 // rapidcheck/gtest.h requires gtest.h first.
 #include <rapidcheck/gtest.h>
@@ -11,11 +11,12 @@
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "distance/distance.hpp"
 #include "graph/hnsw.hpp"
-#include "graph_invariants.hpp"
+#include "graph_compare.hpp"
 #include "hnsw_case.hpp"
 
 namespace {
@@ -30,59 +31,18 @@ using vindex::graph::HnswGraph;
 using vindex::graph::NestedLinkStore;
 using vindex::graph::UnorderedSetVisited;
 using Reference = HnswGraph<FlatLinkStore, GenerationVisited>;
+using vindex::test::Probe;
 
-struct Probe {
-  std::vector<float> query;
-  std::size_t k = 0;
-  std::size_t ef = 0;
-};
-
-template <class G>
-G build(const GraphParams& p, const Matrix<float>& data) {
-  G g(p);
-  for (std::uint32_t id = 0; id < data.rows(); ++id) {
-    g.insert(id, data);
-  }
-  return g;
-}
-
-// First difference between `ref` and `g` (structure, then searches), or "" if identical.
-template <class G>
-std::string compare(const Reference& ref, const G& g, const Matrix<float>& data,
-                    const std::vector<Probe>& probes) {
-  if (const std::string err = vindex::test::check_invariants(g); !err.empty()) {
-    return "invariants: " + err;
-  }
-  if (g.size() != ref.size() || g.entry_point() != ref.entry_point() ||
-      g.top_level() != ref.top_level()) {
-    return "size, entry point or top level differ";
-  }
-  for (std::uint32_t id = 0; id < ref.size(); ++id) {
-    if (g.level(id) != ref.level(id) || g.parent(id) != ref.parent(id)) {
-      return std::format("node {}: level or parent differs", id);
-    }
-    for (std::size_t lc = 0; lc <= ref.level(id); ++lc) {
-      if (!std::ranges::equal(g.neighbors(id, lc), ref.neighbors(id, lc))) {
-        return std::format("node {} layer {}: neighbour lists differ", id, lc);
-      }
-    }
-  }
-  for (const Probe& p : probes) {
-    if (g.search(p.query, p.k, p.ef, data) != ref.search(p.query, p.k, p.ef, data)) {
-      return std::format("search k={} ef={} differs", p.k, p.ef);
-    }
-  }
-  return {};
-}
-
-// Runs compare() for the five non-default combinations; returns the first failure, or "".
+// Builds the five non-default combinations and diffs each against the default; returns the first
+// failure, or "".
 std::string compare_all_variants(const GraphParams& params, const Matrix<float>& data,
                                  const std::vector<Probe>& probes) {
-  const auto ref = build<Reference>(params, data);
+  const auto ref = vindex::test::build_graph<Reference>(params, data);
   std::string err;
   auto check = [&]<class L, class V>(const char* name) {
     if (err.empty()) {
-      const std::string e = compare(ref, build<HnswGraph<L, V>>(params, data), data, probes);
+      const std::string e = vindex::test::graph_diff(
+          ref, vindex::test::build_graph<HnswGraph<L, V>>(params, data), data, probes);
       if (!e.empty()) {
         err = std::format("{}: {}", name, e);
       }
@@ -110,11 +70,17 @@ RC_GTEST_PROP(HnswVariants, AllCombinationsAreIdentical, ()) {
       extra};
   std::vector<Probe> probes;
   for (const auto& q : queries) {
-    for (const std::size_t ef : {std::size_t{1}, k, 2 * k, c.n}) {  // small ef: order matters
-      probes.push_back({q, k, ef});
+    // k = 1 with ef 1 and 2: a really narrow beam, where traversal order matters most.
+    // (search uses max(ef, k), so ef < k would just be ef = k.)
+    const std::size_t one = 1;
+    for (const auto& [kk, ef] : {std::pair{one, one}, std::pair{one, std::size_t{2}},
+                                 std::pair{k, k}, std::pair{k, 2 * k}, std::pair{k, c.n}}) {
+      probes.push_back({.query = q, .k = kk, .ef = ef});
     }
   }
-  const std::string err = compare_all_variants(vindex::test::graph_params(c), c.data, probes);
+  GraphParams params = vindex::test::graph_params(c);
+  params.capacity = c.n + *rc::gen::inRange<std::size_t>(0, 70);  // spare capacity, as in Index
+  const std::string err = compare_all_variants(params, c.data, probes);
   if (!err.empty()) {
     RC_FAIL(err);
   }

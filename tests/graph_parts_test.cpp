@@ -98,13 +98,25 @@ TYPED_TEST(VisitedSetTest, ManyResetsAndWordBoundaries) {
   }
 }
 
-TYPED_TEST(VisitedSetTest, ResizeKeepsExistingMarks) {
-  TypeParam v(2);
-  EXPECT_TRUE(v.insert(1));
-  v.resize(130);
-  EXPECT_TRUE(v.contains(1));
-  EXPECT_TRUE(v.insert(129));
-  EXPECT_FALSE(v.contains(64));
+TYPED_TEST(VisitedSetTest, ExactCapacityAndWordEdges) {
+  // Capacity 65: ids 63 and 64 straddle a 64-bit word edge; 64 is the last valid id.
+  TypeParam v(65);
+  for (const std::uint32_t id : {0U, 63U, 64U}) {
+    EXPECT_TRUE(v.insert(id)) << id;
+    EXPECT_FALSE(v.insert(id)) << id;
+  }
+  EXPECT_FALSE(v.contains(1));
+  EXPECT_FALSE(v.contains(62));
+  v.reset();
+  for (const std::uint32_t id : {0U, 63U, 64U}) {
+    EXPECT_FALSE(v.contains(id)) << id;
+  }
+}
+
+TEST(BitsetVisited, KeepsTheExactCapacity) {
+  // Words round up to 64 bits, but the valid id range (asserted) is exactly [0, capacity).
+  EXPECT_EQ(BitsetVisited(65).capacity(), 65U);
+  EXPECT_EQ(BitsetVisited(0).capacity(), 0U);
 }
 
 static_assert(vindex::graph::VisitedSet<GenerationVisited>);
@@ -177,7 +189,7 @@ TYPED_TEST(LinkStoreTest, UpperLayersPerNode) {
 
 TYPED_TEST(LinkStoreTest, AddNodeAgainResetsLists) {
   // After a failed insert the graph calls add_node for the same id again, maybe at a different
-  // level; nothing from the first attempt may survive.
+  // level; no list from the first attempt may survive at the levels the node now has.
   TypeParam s(2, 2, 4);
   s.add_node(0, 0);
   s.add_node(1, 2);

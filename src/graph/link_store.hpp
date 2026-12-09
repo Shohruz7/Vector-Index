@@ -32,12 +32,15 @@ class FlatLinkStore {
         layer0_(capacity * (1 + m0), 0U),
         upper_slot_(capacity, no_slot) {}
 
-  /// Registers node id with empty lists on levels 0..level. May allocate (and throw); calling it
-  /// again for the same id (after a failed insert) resets that node's lists.
+  /// Registers node id with empty lists on levels 0..level and none above. May allocate (and
+  /// throw); calling it again for the same id (after a failed insert) resets that node's lists.
   void add_node(std::uint32_t id, std::size_t level) {
     assert(id < upper_slot_.size());
     layer0_[id * block_] = 0;
     if (level == 0) {
+      if (upper_slot_[id] != no_slot) {
+        upper_[upper_slot_[id]].clear();  // re-added after a failed insert at a higher level
+      }
       return;
     }
     if (upper_slot_[id] == no_slot) {

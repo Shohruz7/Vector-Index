@@ -1,8 +1,8 @@
 #pragma once
 
 // Single-threaded HNSW graph (SPEC §4, Malkov & Yashunin Algorithms 1-4), with two project rules:
-//  - ADR 0001: the link store and visited set are policies (the defaults are a flat layer 0 and a
-//    generation-stamped array; M2b adds the simple variants for the M4 ablations).
+//  - ADR 0001: the link store and visited set are policies (src/graph/policies.hpp); the defaults
+//    are a flat layer 0 and a generation-stamped array, the simple variants serve M4's ablations.
 //  - ADR 0012: layer 0 keeps a protected bidirectional spanning tree, so it is strongly connected
 //    after every insert and no node can become unreachable.
 //
