@@ -14,7 +14,7 @@ _(diagram goes here; see SPEC.md §4 for the draft)_
 _(table of headline numbers, each linked to `docs/benchmarks.md`; filled only from `bench/results/`)_
 
 ## Setup
-Requires a C++20 compiler (Xcode command line tools on macOS, or GCC 12+ / Clang 16+ on Linux), CMake 3.24+, Ninja and uv. clang-format and clang-tidy are fetched automatically, pinned, through uv.
+Requires a C++20 compiler (Xcode command line tools on macOS, or GCC 12+ / Clang 16+ on Linux), CMake 3.25+, Ninja and uv. clang-format and clang-tidy are fetched automatically, pinned, through uv.
 
 macOS:
 ```

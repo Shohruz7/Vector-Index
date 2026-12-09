@@ -1,29 +1,37 @@
 # Progress: Vector-Index
 
-**Current task:** `docs/tasks/M1.md` (status: not started)
+**Current task:** M1 done: PR #1 (CI green), awaiting merge. Next: M2.
+Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
-- Starter kit committed (agent setup, SPEC, CI, compiling C++20/CMake scaffold)
+- Starter kit (agent setup, SPEC, CI, C++20/CMake scaffold)
+- **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 
 ## Next
-1. M1 needs no ADRs: read `docs/tasks/M1.md`, then `/milestone M1`
-2. During or right after M1: write ADR 0011 (C++ conventions: error handling, ownership, raw-pointer rules)
-3. Before M3: write ADR 0010 (benchmark methodology)
+1. Human: review and merge PR #1 (CI green on x86 + ARM)
+2. `/task M2` → `/milestone M2` (single-thread HNSW; target curve: `progress/M1-loaders-bruteforce/results.md`)
+3. Before M3: ADR 0010 (benchmark methodology). Before M4: ADR 0001. Before M5: ADR 0002.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
 ## Decisions log
 | Date | Decision | ADR |
 |---|---|---|
+| 2026-12-08 | Exceptions at the API boundary; `noexcept` + `assert` in hot kernels | [0011](adr/0011-cpp-conventions.md) (accepted 2026-12-09) |
+| 2026-12-08 | nlohmann/json (tools only), RapidCheck for property tests | — ([M1 decisions](progress/M1-loaders-bruteforce/decisions.md)) |
+| 2026-12-08 | dot/cosine tolerance relative to Σ\|aᵢbᵢ\|; brute-force ties broken by smaller id | — |
+| 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (no `-march=native`) | — (goes into ADR 0010) |
+| 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | — (goes into ADR 0010) |
 
 ## Open questions for the human
--
+See [`progress/M1-loaders-bruteforce/review.md`](progress/M1-loaders-bruteforce/review.md#open-questions).
 
 ## Later / ideas (not in scope yet)
--
+- C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
+- Brute-force MT scaling: 10 threads ≈ 1.43× one thread on SIFT1M. Measure whether that's bandwidth or P/E-core imbalance (thread sweep), then consider query-blocked scanning or work stealing
 
 ## Resume numbers
-Placeholders on the resume until measured. Fill from results files only.
+Placeholders on the resume until measured. Fill from results files only. (M1 measures baselines, not resume claims.)
 
 | Resume claim (placeholder) | SPEC | Real value | Results file | Date |
 |---|---|---|---|---|

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)  # 3.25: FetchContent SYSTEM
 project(vindex VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -9,6 +9,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(VINDEX_SANITIZE "" CACHE STRING "Sanitizers to enable: empty, address,undefined or thread")
 option(VINDEX_WERROR "Treat warnings as errors" ON)
 option(VINDEX_BUILD_TESTS "Build tests" ON)
+option(VINDEX_HDF5 "Build the C++ HDF5 dataset reader" OFF)
+if(VINDEX_HDF5)
+  # M1 ships the switch only; GloVe (HDF5) is read by the Python harness for now.
+  message(FATAL_ERROR "VINDEX_HDF5=ON: the C++ HDF5 reader is not implemented yet (see docs/PROGRESS.md, Later)")
+endif()
 
 # Warnings and sanitizers apply to our targets only, never to fetched dependencies.
 add_library(vindex_options INTERFACE)
@@ -21,26 +26,64 @@ if(VINDEX_SANITIZE)
   target_link_options(vindex_options INTERFACE -fsanitize=${VINDEX_SANITIZE})
 endif()
 
+include(cmake/Dependencies.cmake)
+
 # ---- library -------------------------------------------------------------
 add_library(vindex
   src/version.cpp
+  src/storage/aligned_alloc.cpp
+  src/distance/scalar.cpp
+  src/data/metric.cpp
+  src/data/vecs.cpp
+  src/data/hdf5.cpp
+  src/data/brute_force.cpp
+  src/data/recall.cpp
 )
-target_include_directories(vindex PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(vindex
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
 target_compile_definitions(vindex PUBLIC VINDEX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(vindex PRIVATE vindex_options)
 
 # ---- tools ---------------------------------------------------------------
+# vindex_bench_lib: argument parsing, environment metadata and the brute-force run, as a library
+# so the tests can drive it without spawning a process.
+add_library(vindex_bench_lib STATIC
+  tools/bench_args.cpp
+  tools/bench_env.cpp
+  tools/bench_run.cpp
+)
+target_include_directories(vindex_bench_lib
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/tools
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(vindex_bench_lib PRIVATE
+  VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  VINDEX_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+target_link_libraries(vindex_bench_lib PUBLIC vindex nlohmann_json::nlohmann_json PRIVATE vindex_options)
+
 add_executable(vindex-bench tools/vindex_bench.cpp)
-target_link_libraries(vindex-bench PRIVATE vindex vindex_options)
+target_link_libraries(vindex-bench PRIVATE vindex_bench_lib vindex_options)
 
 # ---- tests ---------------------------------------------------------------
 if(VINDEX_BUILD_TESTS)
-  include(cmake/Dependencies.cmake)
   enable_testing()
   add_executable(vindex_tests
     tests/version_test.cpp
+    tests/matrix_test.cpp
+    tests/distance_property_test.cpp
+    tests/loader_test.cpp
+    tests/brute_force_test.cpp
+    tests/recall_test.cpp
+    tests/recall_siftsmall_test.cpp
+    tests/bench_cli_test.cpp
   )
-  target_link_libraries(vindex_tests PRIVATE vindex vindex_options GTest::gtest_main)
+  # Tests may include internal headers (src/), e.g. the distance kernels.
+  target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
+  target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_options GTest::gtest_main
+    rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
 endif()
