@@ -1,0 +1,57 @@
+{
+  "algorithm": "bruteforce",
+  "build_seconds": null,
+  "config": {
+    "k": 10,
+    "max_queries": null,
+    "runs": 3,
+    "threads": 1,
+    "timing": "per-query",
+    "warmup": 1
+  },
+  "dataset": {
+    "dims": 128,
+    "metric": "l2",
+    "n_base": 1000000,
+    "n_queries": 10000,
+    "name": "sift1m"
+  },
+  "env": {
+    "arch": "arm64",
+    "build_type": "RelWithDebInfo",
+    "compiler": "Apple clang 21.0.0 (clang-2100.1.1.101)",
+    "cpu_model": "Apple M5",
+    "git_commit": "1461ad9c5728dd588a0d399880cd62242ea895db",
+    "git_dirty": false,
+    "hardware_threads": 10,
+    "library_version": "0.1.0",
+    "os": "Darwin 25.6.0",
+    "timestamp_utc": "2026-12-09T04:21:12Z"
+  },
+  "library": {
+    "name": "vindex",
+    "version": "0.1.0"
+  },
+  "name": "bruteforce-sift1m-t1",
+  "points": [
+    {
+      "latency_us": {
+        "n": 30000,
+        "p50": 15754.457999999999,
+        "p99": 34508.667,
+        "pooled_over_runs": 3
+      },
+      "params": {},
+      "qps": {
+        "median": 58.952471876324566,
+        "samples": [
+          63.28457201421951,
+          58.952471876324566,
+          55.27129547484266
+        ]
+      },
+      "recall_at_k": 0.9994399999999991
+    }
+  ],
+  "schema_version": 1
+}
