@@ -98,9 +98,9 @@ Matrix<T> load_vecs(const fs::path& path, std::optional<std::size_t> expected_di
     buf.resize(n * row_bytes);
     in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
     if (static_cast<std::size_t>(in.gcount()) != buf.size()) {
-      throw FormatError(
-          std::format("{}: unexpected end of file at byte {} (file changed while "
-                      "reading?)",
+      throw IoError(
+          std::format("{}: read stopped early at byte {} (I/O error, or the file changed while "
+                      "reading)",
                       name, (first * row_bytes) + static_cast<std::size_t>(in.gcount())));
     }
     for (std::size_t r = 0; r < n; ++r) {
@@ -122,9 +122,9 @@ Matrix<T> load_vecs(const fs::path& path, std::optional<std::size_t> expected_di
 
   if (tail != 0) {
     throw FormatError(std::format(
-        "{}: truncated: {} trailing bytes after row {} (file size {} is not a multiple of the "
-        "row size {} = 4 + 4 x {})",
-        name, tail, full_rows == 0 ? 0 : full_rows - 1, size, row_bytes, dims));
+        "{}: truncated: {} trailing bytes after {} complete rows (file size {} is not a multiple "
+        "of the row size {} = 4 + 4 x {})",
+        name, tail, full_rows, size, row_bytes, dims));
   }
   return out;
 }

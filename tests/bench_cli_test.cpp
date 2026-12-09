@@ -61,6 +61,7 @@ TEST(BenchArgs, Rejects) {
   EXPECT_THROW((void)parse({"--dataset", "s", "--threads", ""}), InvalidArgument);
   EXPECT_THROW((void)parse({"--dataset", "s", "--bogus", "1"}), InvalidArgument);
   EXPECT_THROW((void)parse({"--dataset"}), InvalidArgument);  // missing value
+  EXPECT_THROW((void)parse({"--dataset", "s", "--threads", "1025"}), InvalidArgument);
 }
 
 TEST(BenchArgs, ThreadsZeroMessageNamesFlag) {
@@ -136,7 +137,7 @@ TEST_F(BenchRunTest, SingleThreadDocumentHasSchemaFields) {
   EXPECT_EQ(doc["env"], env);
   EXPECT_EQ(doc["config"]["k"], 10);
   EXPECT_EQ(doc["config"]["threads"], 1);
-  EXPECT_EQ(doc["config"]["timing"], "per-query");
+  EXPECT_EQ(doc["config"]["timing"], "batch QPS; per-query latency");
   ASSERT_EQ(doc["points"].size(), 1U);
   const auto& p = doc["points"][0];
   EXPECT_EQ(p["recall_at_k"], 1.0);
@@ -149,7 +150,7 @@ TEST_F(BenchRunTest, SingleThreadDocumentHasSchemaFields) {
 
 TEST_F(BenchRunTest, MultiThreadIsBatchTimedWithSameRecall) {
   const auto doc = vindex::bench::run_bruteforce(args("3"), vindex::bench::collect_env());
-  EXPECT_EQ(doc["config"]["timing"], "batch");
+  EXPECT_EQ(doc["config"]["timing"], "batch QPS");
   EXPECT_TRUE(doc["points"][0]["latency_us"].is_null());
   EXPECT_EQ(doc["points"][0]["recall_at_k"], 1.0);
 }
@@ -160,6 +161,13 @@ TEST_F(BenchRunTest, MaxQueriesTruncates) {
   const auto doc = vindex::bench::run_bruteforce(a, vindex::bench::collect_env());
   EXPECT_EQ(doc["dataset"]["n_queries"], 2);
   EXPECT_EQ(doc["config"]["max_queries"], 2);
+}
+
+TEST_F(BenchRunTest, KWiderThanGroundTruthFailsUpFront) {
+  auto a = args("1");
+  a.k = 21;  // the fixture's ground truth is 20 wide
+  EXPECT_THROW((void)vindex::bench::run_bruteforce(a, vindex::bench::collect_env()),
+               InvalidArgument);
 }
 
 TEST_F(BenchRunTest, MissingDataIsIoError) {

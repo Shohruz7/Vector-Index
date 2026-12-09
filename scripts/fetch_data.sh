@@ -8,7 +8,8 @@
 #   an extracted dataset that is already complete is not extracted again.
 # - Checksums: sha256 of each download, pinned in scripts/checksums.txt. A mismatch is a hard
 #   failure. A file with no pinned checksum yet is recorded there (trust on first use) with a
-#   loud note: commit scripts/checksums.txt afterwards.
+#   loud note: commit scripts/checksums.txt afterwards. Under CI (CI=true, set by GitHub
+#   Actions) or VINDEX_STRICT_CHECKSUMS=1, a missing checksum is a failure instead.
 set -euo pipefail
 
 # ---- sources ------------------------------------------------------------------------------------
@@ -44,6 +45,10 @@ verify_or_pin() {  # verify_or_pin <file>: returns 1 on mismatch
   actual="$(sha256 "$file")"
   expected="$(pinned_sha "$name")"
   if [[ -z "$expected" ]]; then
+    if [[ "${CI:-}" == "true" || "${VINDEX_STRICT_CHECKSUMS:-}" == "1" ]]; then
+      log "no pinned checksum for $name in scripts/checksums.txt (strict mode); got $actual"
+      return 1
+    fi
     printf '%s  %s\n' "$actual" "$name" >>"$CHECKSUMS"
     log "NOTE: no pinned checksum for $name; recorded $actual in scripts/checksums.txt."
     log "NOTE: commit scripts/checksums.txt so future downloads are verified."
@@ -84,11 +89,13 @@ extract_texmex() {  # extract_texmex <archive> <dir inside tar> <target dir> <pr
     return
   fi
   tmpdir="$(mktemp -d "$DATA/.extract.XXXXXX")"
-  tar -xzf "$archive" -C "$tmpdir"
-  [[ -d "$tmpdir/$inner" ]] || { rm -rf "$tmpdir"; die "unexpected archive layout: $archive"; }
+  trap 'rm -rf "$tmpdir"' EXIT  # also on a failed tar under set -e
+  tar -xzf "$archive" -C "$tmpdir" || die "cannot extract $archive"
+  [[ -d "$tmpdir/$inner" ]] || die "unexpected archive layout: $archive"
   rm -rf "$target"
   mv "$tmpdir/$inner" "$target"
   rmdir "$tmpdir"
+  trap - EXIT
   log "$(basename "$target"): extracted to $target"
 }
 

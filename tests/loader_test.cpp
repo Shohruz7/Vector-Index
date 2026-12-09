@@ -143,7 +143,8 @@ TEST_F(LoaderTest, TruncatedInsideFirstHeader) {
 
 TEST_F(LoaderTest, TruncatedMidRow) {
   const auto p = write("t.fvecs", Bytes{}.frow({1, 2, 3}).frow({4, 5, 6}).drop_last(5));
-  expect_error<FormatError>([&] { (void)vindex::load_fvecs(p); }, "11 trailing bytes after row 0");
+  expect_error<FormatError>([&] { (void)vindex::load_fvecs(p); },
+                            "11 trailing bytes after 1 complete rows");
 }
 
 TEST_F(LoaderTest, TruncatedInsideLaterHeader) {

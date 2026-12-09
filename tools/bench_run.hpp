@@ -28,8 +28,9 @@ struct DatasetFiles {
                                            const std::filesystem::path& data_dir);
 
 /// Loads the dataset, runs `warmup` + `runs` brute-force passes and returns the results document.
-/// threads == 1: queries are timed one by one (QPS and p50/p99 latency).
-/// threads > 1: one batch call per pass (QPS only; latency is null).
+/// QPS comes from one batch call per run (load and setup excluded). With threads == 1, a separate
+/// per-query pass per run also records p50/p99 latency; with threads > 1 latency is null.
+/// Throws InvalidArgument if k exceeds the ground-truth width (before any timed pass).
 /// Throws vindex::Error subclasses on bad data or arguments.
 [[nodiscard]] nlohmann::json run_bruteforce(const BenchArgs& args, const nlohmann::json& env);
 

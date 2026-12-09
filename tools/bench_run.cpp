@@ -47,36 +47,33 @@ double median(std::vector<double> v) {
   return n % 2 == 1 ? v[n / 2] : (v[(n / 2) - 1] + v[n / 2]) / 2.0;
 }
 
-struct Pass {
+// One batch pass over all queries: its time gives QPS (same method as bench/run_hnswlib.py).
+struct BatchPass {
   double seconds = 0.0;
-  std::vector<double> latencies_us;  // empty for batch passes
   Matrix<std::uint32_t> ids;
 };
 
-// One timed pass over all queries.
-Pass run_pass(const Matrix<float>& base, const Matrix<float>& queries, std::size_t k, Metric metric,
-              std::size_t threads) {
-  Pass pass;
-  if (threads > 1) {
-    const auto start = Clock::now();
-    KnnResult r = brute_force_knn(base, queries, k, metric, threads);
-    pass.seconds = seconds_since(start);
-    pass.ids = std::move(r.ids);
-    return pass;
-  }
-  pass.ids = Matrix<std::uint32_t>(queries.rows(), k);
-  pass.latencies_us.reserve(queries.rows());
-  Matrix<float> one(1, queries.dims());
+BatchPass batch_pass(const Matrix<float>& base, const Matrix<float>& queries, std::size_t k,
+                     Metric metric, std::size_t threads) {
   const auto start = Clock::now();
+  KnnResult r = brute_force_knn(base, queries, k, metric, threads);
+  return {.seconds = seconds_since(start), .ids = std::move(r.ids)};
+}
+
+// A separate single-threaded pass timing each query on its own (for p50/p99). Kept out of the
+// QPS pass so per-query timer and setup overhead never inflates QPS.
+std::vector<double> latency_pass(const Matrix<float>& base, const Matrix<float>& queries,
+                                 std::size_t k, Metric metric) {
+  std::vector<double> latencies_us;
+  latencies_us.reserve(queries.rows());
+  Matrix<float> one(1, queries.dims());
   for (std::size_t q = 0; q < queries.rows(); ++q) {
+    std::ranges::copy(queries.row(q), one.row(0).begin());
     const auto t0 = Clock::now();
-    std::ranges::copy(queries.row(q), one.row(0).begin());  // 128 floats: negligible vs. n·d
-    const KnnResult r = brute_force_knn(base, one, k, metric, 1);
-    std::ranges::copy(r.ids.row(0), pass.ids.row(q).begin());
-    pass.latencies_us.push_back(seconds_since(t0) * 1e6);
+    (void)brute_force_knn(base, one, k, metric, 1);
+    latencies_us.push_back(seconds_since(t0) * 1e6);
   }
-  pass.seconds = seconds_since(start);
-  return pass;
+  return latencies_us;
 }
 
 }  // namespace
@@ -123,6 +120,10 @@ nlohmann::json run_bruteforce(const BenchArgs& args, const nlohmann::json& env) 
     throw FormatError(std::format("{}: {} rows but the query file has {}",
                                   files.groundtruth.string(), gt.rows(), queries.rows()));
   }
+  if (args.k > gt.dims()) {  // fail before any (possibly minutes-long) pass
+    throw InvalidArgument(std::format("--k {} exceeds the ground-truth width {} of {}", args.k,
+                                      gt.dims(), files.groundtruth.string()));
+  }
   if (args.max_queries && *args.max_queries < queries.rows()) {
     queries = head(queries, *args.max_queries);
     gt = head(gt, *args.max_queries);
@@ -145,20 +146,23 @@ nlohmann::json run_bruteforce(const BenchArgs& args, const nlohmann::json& env) 
   const Matrix<float>& b = files.metric == Metric::cosine ? base_n : base;
 
   for (std::size_t w = 0; w < args.warmup; ++w) {
-    (void)run_pass(b, queries, args.k, metric, args.threads);
+    (void)batch_pass(b, queries, args.k, metric, args.threads);
   }
   std::vector<double> qps;
   std::vector<double> latencies;
   double recall = -1.0;
   for (std::size_t r = 0; r < args.runs; ++r) {
-    const Pass pass = run_pass(b, queries, args.k, metric, args.threads);
+    const BatchPass pass = batch_pass(b, queries, args.k, metric, args.threads);
     qps.push_back(static_cast<double>(queries.rows()) / pass.seconds);
-    latencies.insert(latencies.end(), pass.latencies_us.begin(), pass.latencies_us.end());
     const double this_recall = recall_at_k(pass.ids, gt, args.k);
     if (recall >= 0.0 && this_recall != recall) {
       throw Error("brute force is not deterministic across runs (recall changed)");
     }
     recall = this_recall;
+    if (args.threads == 1) {
+      const std::vector<double> l = latency_pass(b, queries, args.k, metric);
+      latencies.insert(latencies.end(), l.begin(), l.end());
+    }
   }
 
   nlohmann::json latency = nullptr;
@@ -188,7 +192,7 @@ nlohmann::json run_bruteforce(const BenchArgs& args, const nlohmann::json& env) 
         {"runs", args.runs},
         {"warmup", args.warmup},
         {"max_queries", args.max_queries ? nlohmann::json(*args.max_queries) : nullptr},
-        {"timing", args.threads == 1 ? "per-query" : "batch"}}},
+        {"timing", args.threads == 1 ? "batch QPS; per-query latency" : "batch QPS"}}},
       {"build_seconds", nullptr},
       {"points",
        {{{"params", nlohmann::json::object()},

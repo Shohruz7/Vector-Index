@@ -25,9 +25,12 @@ def _read_vecs(path: Path, dtype: str) -> np.ndarray:
     """Reads .fvecs ('<f4') or .ivecs ('<i4'): each row is an int32 dim, then dim values."""
     if not path.is_file():
         raise DatasetError(f"{path}: no such file")
-    raw = np.fromfile(path, dtype="<i4")
-    if raw.size == 0:
+    size = path.stat().st_size
+    if size == 0:
         raise DatasetError(f"{path}: empty file")
+    if size % 4 != 0:  # np.fromfile would silently drop 1-3 trailing bytes
+        raise DatasetError(f"{path}: truncated ({size} bytes is not a multiple of 4)")
+    raw = np.fromfile(path, dtype="<i4")
     dims = int(raw[0])
     if dims <= 0 or dims > 65536:
         raise DatasetError(f"{path}: invalid dim {dims}")

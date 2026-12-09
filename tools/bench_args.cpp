@@ -9,6 +9,8 @@ namespace vindex::bench {
 
 namespace {
 
+constexpr std::size_t max_threads = 1024;  // one std::jthread each; guards against typos
+
 std::size_t parse_count(std::string_view flag, std::string_view value, std::size_t min) {
   // Digits only: rejects signs ("-1" would wrap with stoull), whitespace and trailing junk.
   constexpr std::size_t max = std::numeric_limits<std::size_t>::max();
@@ -40,7 +42,7 @@ std::string usage() {
   return "usage: vindex-bench --dataset {siftsmall,sift1m,glove100} [options]\n"
          "  --data-dir DIR      datasets directory (default: data)\n"
          "  --k N               neighbours per query (default: 10)\n"
-         "  --threads N         worker threads, >= 1 (default: 1)\n"
+         "  --threads N         worker threads, 1..1024 (default: 1)\n"
          "  --runs N            measured repetitions, median reported (default: 3)\n"
          "  --warmup N          unmeasured repetitions first (default: 1)\n"
          "  --max-queries N     use only the first N queries\n"
@@ -68,6 +70,9 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
       a.k = parse_count(flag, value, 1);
     } else if (flag == "--threads") {
       a.threads = parse_count(flag, value, 1);
+      if (a.threads > max_threads) {
+        throw InvalidArgument(std::format("--threads: at most {}, got {}", max_threads, a.threads));
+      }
     } else if (flag == "--runs") {
       a.runs = parse_count(flag, value, 1);
     } else if (flag == "--warmup") {

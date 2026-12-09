@@ -28,6 +28,7 @@ def test_ivecs_round_trip(tmp_path: Path) -> None:
         (np.array([0, 0], dtype="<i4").tobytes(), "invalid dim 0"),
         (np.array([2, 0, 0, 2, 0], dtype="<i4").tobytes(), "truncated"),
         (np.array([2, 0, 0, 1, 0, 0], dtype="<i4").tobytes(), "row 1 has dim 1"),
+        (np.array([1, 0], dtype="<i4").tobytes() + b"\x00", "not a multiple of 4"),
     ],
 )
 def test_rejects_malformed(tmp_path: Path, payload: bytes, message: str) -> None:
