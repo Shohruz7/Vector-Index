@@ -28,6 +28,7 @@
 #include "distance/distance.hpp"
 #include "graph/level.hpp"
 #include "graph/link_store.hpp"
+#include "graph/policies.hpp"
 #include "graph/visited.hpp"
 #include "vindex/matrix.hpp"
 #include "vindex/metric.hpp"
@@ -90,7 +91,7 @@ std::vector<std::uint32_t> select_neighbors(std::span<const Candidate> candidate
   return out;
 }
 
-template <class Links, class Visited>
+template <LinkStore Links, VisitedSet Visited>
 class HnswGraph {
  public:
   explicit HnswGraph(const GraphParams& p)
@@ -370,6 +371,12 @@ class HnswGraph {
   std::size_t parent_fallbacks_ = 0;
 };
 
+// Every combination is compiled once, in hnsw.cpp (ADR 0001: the default plus the M4 ablations).
 extern template class HnswGraph<FlatLinkStore, GenerationVisited>;
+extern template class HnswGraph<FlatLinkStore, BitsetVisited>;
+extern template class HnswGraph<FlatLinkStore, UnorderedSetVisited>;
+extern template class HnswGraph<NestedLinkStore, GenerationVisited>;
+extern template class HnswGraph<NestedLinkStore, BitsetVisited>;
+extern template class HnswGraph<NestedLinkStore, UnorderedSetVisited>;
 
 }  // namespace vindex::graph

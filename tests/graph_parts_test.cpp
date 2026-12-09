@@ -1,20 +1,25 @@
-// Unit tests for the HNSW building blocks: level generator, visited set, flat link store.
+// Unit tests for the HNSW building blocks: level generator, the visited sets, the link stores.
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <vector>
 
 #include "graph/level.hpp"
 #include "graph/link_store.hpp"
+#include "graph/policies.hpp"
 #include "graph/visited.hpp"
 
 namespace {
 
+using vindex::graph::BitsetVisited;
 using vindex::graph::FlatLinkStore;
 using vindex::graph::GenerationVisited;
 using vindex::graph::LevelGenerator;
+using vindex::graph::NestedLinkStore;
+using vindex::graph::UnorderedSetVisited;
 
 TEST(LevelGenerator, MatchesGeometricDistribution) {
   // P(level >= L) = M^-L, so P(level >= 1) = 1/M and E[level] = 1/(M - 1).
@@ -53,8 +58,15 @@ TEST(LevelGenerator, SameSeedSameSequence) {
   EXPECT_NE(va, vc);
 }
 
-TEST(GenerationVisited, InsertResetContains) {
-  GenerationVisited v(10);
+// ---- visited sets: every implementation must behave identically (ADR 0001) ----
+
+template <class V>
+class VisitedSetTest : public ::testing::Test {};
+using VisitedSets = ::testing::Types<GenerationVisited, BitsetVisited, UnorderedSetVisited>;
+TYPED_TEST_SUITE(VisitedSetTest, VisitedSets);
+
+TYPED_TEST(VisitedSetTest, InsertResetContains) {
+  TypeParam v(10);
   EXPECT_FALSE(v.contains(3));
   EXPECT_TRUE(v.insert(3));
   EXPECT_FALSE(v.insert(3));
@@ -64,6 +76,40 @@ TEST(GenerationVisited, InsertResetContains) {
   EXPECT_FALSE(v.contains(3));
   EXPECT_TRUE(v.insert(3));
 }
+
+TYPED_TEST(VisitedSetTest, ManyResetsAndWordBoundaries) {
+  // 200 ids span several 64-bit words (bitset) and the ids on either side of each boundary.
+  constexpr std::uint32_t n = 200;
+  TypeParam v(n);
+  for (int round = 0; round < 50; ++round) {
+    v.reset();
+    for (std::uint32_t id = 0; id < n; ++id) {
+      ASSERT_FALSE(v.contains(id)) << "round " << round << " id " << id;
+    }
+    // Mark a round-dependent subset, then check exactly that subset is visited.
+    for (std::uint32_t id = static_cast<std::uint32_t>(round) % 3; id < n; id += 3) {
+      ASSERT_TRUE(v.insert(id));
+    }
+    for (std::uint32_t id = 0; id < n; ++id) {
+      const bool marked = id % 3 == static_cast<std::uint32_t>(round) % 3;
+      ASSERT_EQ(v.contains(id), marked) << "round " << round << " id " << id;
+      ASSERT_EQ(v.insert(id), !marked);
+    }
+  }
+}
+
+TYPED_TEST(VisitedSetTest, ResizeKeepsExistingMarks) {
+  TypeParam v(2);
+  EXPECT_TRUE(v.insert(1));
+  v.resize(130);
+  EXPECT_TRUE(v.contains(1));
+  EXPECT_TRUE(v.insert(129));
+  EXPECT_FALSE(v.contains(64));
+}
+
+static_assert(vindex::graph::VisitedSet<GenerationVisited>);
+static_assert(vindex::graph::VisitedSet<BitsetVisited>);
+static_assert(vindex::graph::VisitedSet<UnorderedSetVisited>);
 
 TEST(GenerationVisited, EpochWrapClearsStaleStamps) {
   GenerationVisited v(4);
@@ -84,16 +130,19 @@ TEST(GenerationVisited, EpochWrapClearsStaleStamps) {
   }
 }
 
-TEST(GenerationVisited, ResizeKeepsExistingStamps) {
-  GenerationVisited v(2);
-  EXPECT_TRUE(v.insert(1));
-  v.resize(8);
-  EXPECT_TRUE(v.contains(1));
-  EXPECT_TRUE(v.insert(7));
+// ---- link stores: both layouts must behave identically (ADR 0001) ----
+
+template <class S>
+class LinkStoreTest : public ::testing::Test {};
+using LinkStores = ::testing::Types<FlatLinkStore, NestedLinkStore>;
+TYPED_TEST_SUITE(LinkStoreTest, LinkStores);
+
+std::vector<std::uint32_t> as_vector(std::span<const std::uint32_t> s) {
+  return {s.begin(), s.end()};
 }
 
-TEST(FlatLinkStore, Layer0BlocksAreIsolated) {
-  FlatLinkStore s(4, 2, 4);
+TYPED_TEST(LinkStoreTest, Layer0ListsAreIsolated) {
+  TypeParam s(4, 2, 4);
   for (std::uint32_t id = 0; id < 4; ++id) {
     s.add_node(id, 0);
   }
@@ -101,17 +150,17 @@ TEST(FlatLinkStore, Layer0BlocksAreIsolated) {
   s.set_neighbors(1, 0, full);
   s.set_neighbors(2, 0, std::vector<std::uint32_t>{3});
   EXPECT_TRUE(s.neighbors(0, 0).empty());
-  EXPECT_EQ(std::vector<std::uint32_t>(s.neighbors(1, 0).begin(), s.neighbors(1, 0).end()), full);
-  ASSERT_EQ(s.neighbors(2, 0).size(), 1U);
-  EXPECT_EQ(s.neighbors(2, 0)[0], 3U);
+  EXPECT_EQ(as_vector(s.neighbors(1, 0)), full);
+  EXPECT_EQ(as_vector(s.neighbors(2, 0)), (std::vector<std::uint32_t>{3}));
   EXPECT_TRUE(s.neighbors(3, 0).empty());
-  // Shrinking a list really shrinks it.
-  s.set_neighbors(1, 0, std::vector<std::uint32_t>{2});
-  EXPECT_EQ(s.neighbors(1, 0).size(), 1U);
+  s.set_neighbors(1, 0, std::vector<std::uint32_t>{2});  // shrinking really shrinks
+  EXPECT_EQ(as_vector(s.neighbors(1, 0)), (std::vector<std::uint32_t>{2}));
+  s.replace_neighbors(3, 0, std::vector<std::uint32_t>{0, 1});
+  EXPECT_EQ(as_vector(s.neighbors(3, 0)), (std::vector<std::uint32_t>{0, 1}));
 }
 
-TEST(FlatLinkStore, UpperLayersPerNode) {
-  FlatLinkStore s(3, 2, 4);
+TYPED_TEST(LinkStoreTest, UpperLayersPerNode) {
+  TypeParam s(3, 2, 4);
   s.add_node(0, 2);
   s.add_node(1, 0);
   s.add_node(2, 1);
@@ -120,9 +169,30 @@ TEST(FlatLinkStore, UpperLayersPerNode) {
   s.set_neighbors(0, 2, std::vector<std::uint32_t>{2});
   s.set_neighbors(0, 1, std::vector<std::uint32_t>{2});
   s.set_neighbors(2, 1, std::vector<std::uint32_t>{0});
-  EXPECT_EQ(s.neighbors(0, 2).size(), 1U);
-  EXPECT_EQ(s.neighbors(2, 1)[0], 0U);
+  EXPECT_EQ(as_vector(s.neighbors(0, 2)), (std::vector<std::uint32_t>{2}));
+  EXPECT_EQ(as_vector(s.neighbors(2, 1)), (std::vector<std::uint32_t>{0}));
   EXPECT_TRUE(s.neighbors(0, 0).empty());
+  EXPECT_TRUE(s.neighbors(2, 0).empty());
 }
+
+TYPED_TEST(LinkStoreTest, AddNodeAgainResetsLists) {
+  // After a failed insert the graph calls add_node for the same id again, maybe at a different
+  // level; nothing from the first attempt may survive.
+  TypeParam s(2, 2, 4);
+  s.add_node(0, 0);
+  s.add_node(1, 2);
+  s.set_neighbors(1, 0, std::vector<std::uint32_t>{0});
+  s.set_neighbors(1, 2, std::vector<std::uint32_t>{0});
+  s.add_node(1, 1);
+  EXPECT_TRUE(s.neighbors(1, 0).empty());
+  EXPECT_TRUE(s.neighbors(1, 1).empty());
+  s.add_node(1, 3);
+  for (std::size_t level = 0; level <= 3; ++level) {
+    EXPECT_TRUE(s.neighbors(1, level).empty()) << level;
+  }
+}
+
+static_assert(vindex::graph::LinkStore<FlatLinkStore>);
+static_assert(vindex::graph::LinkStore<NestedLinkStore>);
 
 }  // namespace

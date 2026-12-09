@@ -1,10 +1,13 @@
 #pragma once
 
-// Neighbour lists (ADR 0001).
-// Layer 0: one flat array of fixed blocks [count: u32][M0 x u32], indexed by id and pre-allocated
-// for the full capacity, so finding a node's list is arithmetic with no pointer chase.
-// Upper layers (about 1/M of the nodes): lists only for nodes with level >= 1, in a dense side
-// table reached through a per-node u32 slot (so level-0 nodes pay 4 B, not a vector header).
+// Neighbour lists (ADR 0001). Both stores satisfy the LinkStore concept and are exact
+// equivalents; they differ only in memory layout.
+//
+// FlatLinkStore (default). Layer 0: one flat array of fixed blocks [count: u32][M0 x u32], indexed
+// by id and pre-allocated for the full capacity, so finding a node's list is arithmetic with no
+// pointer chase. Upper layers (about 1/M of the nodes): lists only for nodes with level >= 1, in a
+// dense side table reached through a per-node u32 slot (so level-0 nodes pay 4 B, not a vector
+// header).
 
 #include <algorithm>
 #include <cassert>
@@ -101,6 +104,44 @@ class FlatLinkStore {
   std::vector<std::uint32_t> layer0_;                           // capacity x block_
   std::vector<std::uint32_t> upper_slot_;                       // id -> index into upper_
   std::vector<std::vector<std::vector<std::uint32_t>>> upper_;  // [slot][level - 1]
+};
+
+/// The straightforward layout, kept as the M4 "before" row: one growable vector per node per
+/// level, layer 0 included. Each list is its own heap allocation.
+class NestedLinkStore {
+ public:
+  NestedLinkStore(std::size_t capacity, std::size_t m, std::size_t m0)
+      : m_(m), m0_(m0), lists_(capacity) {}
+
+  void add_node(std::uint32_t id, std::size_t level) {
+    assert(id < lists_.size());
+    lists_[id].assign(level + 1, {});
+  }
+
+  [[nodiscard]] std::size_t max_degree(std::size_t level) const noexcept {
+    return level == 0 ? m0_ : m_;
+  }
+
+  [[nodiscard]] std::span<const std::uint32_t> neighbors(std::uint32_t id,
+                                                         std::size_t level) const {
+    assert(level < lists_[id].size());
+    return lists_[id][level];
+  }
+
+  void replace_neighbors(std::uint32_t id, std::size_t level,
+                         std::vector<std::uint32_t>&& list) noexcept {
+    assert(list.size() <= max_degree(level) && level < lists_[id].size());
+    lists_[id][level] = std::move(list);
+  }
+
+  void set_neighbors(std::uint32_t id, std::size_t level, std::span<const std::uint32_t> ids) {
+    replace_neighbors(id, level, std::vector<std::uint32_t>(ids.begin(), ids.end()));
+  }
+
+ private:
+  std::size_t m_;
+  std::size_t m0_;
+  std::vector<std::vector<std::vector<std::uint32_t>>> lists_;  // [id][level]
 };
 
 }  // namespace vindex::graph
