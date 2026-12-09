@@ -25,6 +25,8 @@ endif()
 add_library(vindex
   src/version.cpp
   src/storage/aligned_alloc.cpp
+  src/distance/scalar.cpp
+  src/data/metric.cpp
 )
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -44,6 +46,7 @@ if(VINDEX_BUILD_TESTS)
   add_executable(vindex_tests
     tests/version_test.cpp
     tests/matrix_test.cpp
+    tests/distance_property_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

@@ -6,7 +6,7 @@
 .claude/settings.local.json
 .claude/.state/
 # local data
-data/
+/data/
 .DS_Store
 build/
 compile_commands.json
