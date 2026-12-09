@@ -21,6 +21,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-08 | nlohmann/json (tools only), RapidCheck for property tests | — ([M1 decisions](progress/M1-loaders-bruteforce/decisions.md)) |
 | 2026-12-08 | dot/cosine tolerance relative to Σ\|aᵢbᵢ\|; brute-force ties broken by smaller id | — |
 | 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (no `-march=native`) | — (goes into ADR 0010) |
+| 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | — (goes into ADR 0010) |
 
 ## Open questions for the human
 See [`progress/M1-loaders-bruteforce/review.md`](progress/M1-loaders-bruteforce/review.md#open-questions).
@@ -28,7 +29,6 @@ See [`progress/M1-loaders-bruteforce/review.md`](progress/M1-loaders-bruteforce/
 ## Later / ideas (not in scope yet)
 - C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
 - Brute-force MT scaling: 10 threads ≈ 1.43× one thread on SIFT1M. Measure whether that's bandwidth or P/E-core imbalance (thread sweep), then consider query-blocked scanning or work stealing
-- Tie-aware recall (distance threshold, as ann-benchmarks does) alongside id-based recall
 
 ## Resume numbers
 Placeholders on the resume until measured. Fill from results files only. (M1 measures baselines, not resume claims.)
