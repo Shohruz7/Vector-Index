@@ -38,6 +38,7 @@ add_library(vindex
   src/data/hdf5.cpp
   src/data/brute_force.cpp
   src/data/recall.cpp
+  src/graph/hnsw.cpp
 )
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -78,6 +79,7 @@ if(VINDEX_BUILD_TESTS)
     tests/recall_siftsmall_test.cpp
     tests/bench_cli_test.cpp
     tests/graph_parts_test.cpp
+    tests/hnsw_unit_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
