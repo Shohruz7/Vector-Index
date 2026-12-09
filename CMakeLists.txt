@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)  # 3.25: FetchContent SYSTEM
 project(vindex VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -24,8 +24,12 @@ endif()
 # ---- library -------------------------------------------------------------
 add_library(vindex
   src/version.cpp
+  src/storage/aligned_alloc.cpp
 )
-target_include_directories(vindex PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(vindex
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
 target_compile_definitions(vindex PUBLIC VINDEX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(vindex PRIVATE vindex_options)
 
@@ -39,8 +43,12 @@ if(VINDEX_BUILD_TESTS)
   enable_testing()
   add_executable(vindex_tests
     tests/version_test.cpp
+    tests/matrix_test.cpp
   )
-  target_link_libraries(vindex_tests PRIVATE vindex vindex_options GTest::gtest_main)
+  # Tests may include internal headers (src/), e.g. the distance kernels.
+  target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(vindex_tests PRIVATE vindex vindex_options GTest::gtest_main
+    rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
 endif()
