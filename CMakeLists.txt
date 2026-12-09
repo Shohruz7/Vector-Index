@@ -26,6 +26,8 @@ if(VINDEX_SANITIZE)
   target_link_options(vindex_options INTERFACE -fsanitize=${VINDEX_SANITIZE})
 endif()
 
+include(cmake/Dependencies.cmake)
+
 # ---- library -------------------------------------------------------------
 add_library(vindex
   src/version.cpp
@@ -45,12 +47,26 @@ target_compile_definitions(vindex PUBLIC VINDEX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(vindex PRIVATE vindex_options)
 
 # ---- tools ---------------------------------------------------------------
+# vindex_bench_lib: argument parsing, environment metadata and the brute-force run, as a library
+# so the tests can drive it without spawning a process.
+add_library(vindex_bench_lib STATIC
+  tools/bench_args.cpp
+  tools/bench_env.cpp
+  tools/bench_run.cpp
+)
+target_include_directories(vindex_bench_lib
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/tools
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(vindex_bench_lib PRIVATE
+  VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  VINDEX_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+target_link_libraries(vindex_bench_lib PUBLIC vindex nlohmann_json::nlohmann_json PRIVATE vindex_options)
+
 add_executable(vindex-bench tools/vindex_bench.cpp)
-target_link_libraries(vindex-bench PRIVATE vindex vindex_options)
+target_link_libraries(vindex-bench PRIVATE vindex_bench_lib vindex_options)
 
 # ---- tests ---------------------------------------------------------------
 if(VINDEX_BUILD_TESTS)
-  include(cmake/Dependencies.cmake)
   enable_testing()
   add_executable(vindex_tests
     tests/version_test.cpp
@@ -60,11 +76,13 @@ if(VINDEX_BUILD_TESTS)
     tests/brute_force_test.cpp
     tests/recall_test.cpp
     tests/recall_siftsmall_test.cpp
+    tests/bench_cli_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-  target_link_libraries(vindex_tests PRIVATE vindex vindex_options GTest::gtest_main
+  # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
+  target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_options GTest::gtest_main
     rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)

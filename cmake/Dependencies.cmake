@@ -4,6 +4,20 @@
 # clang-tidy checks apply to our code only.
 include(FetchContent)
 
+# nlohmann/json: results JSON in tools/vindex-bench (and request parsing in server/, M11). Never
+# linked into the core library. Alternative considered: a hand-rolled writer (escaping and float
+# formatting become ours to get right; M11 needs a parser anyway). Pinned by release tarball hash.
+FetchContent_Declare(nlohmann_json
+  URL      https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa  # v3.12.0
+  SYSTEM
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+if(NOT VINDEX_BUILD_TESTS)
+  return()
+endif()
+
 # GoogleTest: unit tests.
 FetchContent_Declare(googletest
   GIT_REPOSITORY https://github.com/google/googletest.git
