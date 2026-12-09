@@ -1,0 +1,78 @@
+// HNSW recall@10 on siftsmall against the provided ground truth (M2 acceptance: >= 0.95 at a
+// stated ef), plus strong connectivity of the built graph (ADR 0012).
+// Data location and skip rules: tests/test_data.hpp.
+//
+// Runs only in optimised builds (release and tsan presets; both run in `make test` and CI). The
+// unoptimised ASan build takes 66 s to build this graph (Apple M5, 2026-12-09) and ctest runs
+// serially, so it would dominate `make test-fast`. ASan still covers the graph code through
+// tests/hnsw_property_test.cpp (random graphs, every insert checked).
+//
+// Measured (M=16, efC=200, seed=100; identical in every build, since the build is deterministic):
+//   recall@10  ef=10: 0.935  ef=12: 0.954  ef=16: 0.969  ef=20: 0.979  ef=32: 0.993  ef=128: 0.999
+// The assertion uses ef=16 (0.969, margin ~0.02). The test prints the full curve.
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <string>
+
+#include "graph_invariants.hpp"
+#include "index_internal.hpp"
+#include "test_data.hpp"
+#include "vindex/data.hpp"
+#include "vindex/index.hpp"
+#include "vindex/recall.hpp"
+
+namespace {
+
+namespace fs = std::filesystem;
+
+double recall_at(const vindex::Index& index, const vindex::Matrix<float>& queries,
+                 const vindex::Matrix<std::uint32_t>& gt, std::size_t ef) {
+  constexpr std::size_t k = 10;
+  const vindex::SearchResult r = index.search(queries, k, ef);
+  vindex::Matrix<std::uint32_t> ids(queries.rows(), k);
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    for (std::size_t c = 0; c < k; ++c) {
+      ids.row(q)[c] = static_cast<std::uint32_t>(r.labels.row(q)[c]);  // labels are row ids
+    }
+  }
+  return vindex::recall_at_k(ids, gt, k);
+}
+
+constexpr std::size_t asserted_ef = 16;
+
+TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
+#ifndef NDEBUG
+  GTEST_SKIP() << "unoptimised build (66 s under ASan); runs in the release and tsan builds";
+#endif
+  const fs::path dir = vindex::test::data_dir() / "siftsmall";
+  if (const auto why = vindex::test::missing_data(dir / "siftsmall_base.fvecs")) {
+    GTEST_SKIP() << *why;
+  }
+  const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
+  const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
+  const auto gt = vindex::load_ivecs(dir / "siftsmall_groundtruth.ivecs");
+  ASSERT_EQ(base.rows(), 10'000U);
+
+  vindex::Index index(vindex::IndexParams{
+      .dims = 128, .m = 16, .ef_construction = 200, .capacity = base.rows(), .seed = 100});
+  const auto t0 = std::chrono::steady_clock::now();
+  index.add_batch(base);
+  const auto t1 = std::chrono::steady_clock::now();
+
+  std::string curve;
+  for (const std::size_t ef : {10U, 12U, 16U, 20U, 24U, 32U, 48U, 64U, 128U}) {
+    curve += std::format(" ef={}:{:.3f}", ef, recall_at(index, queries, gt, ef));
+  }
+  std::cout << std::format("[siftsmall M=16 efC=200 seed=100] build {:.2f} s; recall@10{}\n",
+                           std::chrono::duration<double>(t1 - t0).count(), curve);
+
+  EXPECT_GE(recall_at(index, queries, gt, asserted_ef), 0.95) << "at ef=" << asserted_ef;
+  EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");
+}
+
+}  // namespace
