@@ -1,17 +1,17 @@
 # Progress: Vector-Index
 
-**Current task:** `docs/tasks/M2.md` (status: **M2a done** on `task/M2-hnsw`; M2b, the ablation variants, next)
+**Current task:** M2 done on `task/M2-hnsw` (PR open). Next: M3, starting with ADR 0010 (benchmark methodology).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
 - Starter kit (agent setup, SPEC, CI, C++20/CMake scaffold)
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
-- **M2a** (2026-12-09): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
+- **M2** (2026-12-09): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
 
 ## Next
-1. M2b: nested-vector link store, `unordered_set` and bitset visited sets as policies, plus the variant-equivalence test
-2. Push `task/M2-hnsw` and open the PR (after M2b, or now if you prefer)
-3. Before M3: ADR 0010 (benchmark methodology). Before M5: ADR 0002.
+1. Human: review and merge the M2 PR (CI on x86 + ARM)
+2. ADR 0010 (benchmark methodology: equal-recall QPS, both hnswlib builds, id-based + tie-aware recall), then `/task M3`
+3. Before M5: ADR 0002.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 

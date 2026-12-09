@@ -1,4 +1,4 @@
-# M2a: decisions
+# M2: decisions
 
 | Decision | Why | Alternative |
 |---|---|---|
@@ -15,3 +15,6 @@
 | `no_label` (UINT64_MAX) is reserved | it's the padding value in batch results | let users pick it and get ambiguous results |
 | siftsmall HNSW recall test runs only in optimised builds | it takes 66 s under ASan and ctest runs serially; the property tests cover the graph code under ASan | lower efC in Debug only (tests a different config) |
 | Search is `const` but uses per-index scratch | single-threaded in M2; the header says so; M6 makes it per thread | non-`const` search |
+| (M2b) Policies as C++20 concepts | a wrong policy fails to compile with a readable error; the interface is written down in one place | unconstrained templates |
+| (M2b) All 6 combinations instantiated in the library | M4's `vindex-bench` can pick any variant without compiling the graph headers again | instantiate only in tests |
+| (M2b) Equivalence = identical graph, not just identical results | stronger, and it localises a failure to the node and layer | compare search output only |

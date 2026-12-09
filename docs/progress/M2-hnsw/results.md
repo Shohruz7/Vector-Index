@@ -1,4 +1,4 @@
-# M2a: results
+# M2: results
 
 These numbers come from **test output**, not from `bench/results/`: `vindex-bench` gets an HNSW mode in M3. They are correctness measurements, not resume claims. QPS isn't measured in M2.
 
@@ -21,3 +21,6 @@ Source: `RecallHnswSiftsmall.RecallAt10AtLeast095`, which prints the curve. Repr
 These experiments show the property tests catch the failure ADR 0012 prevents. Both used temporary edits that were then reverted:
 - **Protection off:** the property failed after 7 cases, shrunk to "after inserting node 5: node 1: missing tree link to parent 0".
 - **Protection off and the tree checks off (connectivity only):** failed after 18 cases, shrunk to "after inserting node 5: layer 0 not strongly connected: 5 of 6 reachable from the entry point". So without the tree, plain HNSW pruning really does disconnect layer 0, even on a 6-node graph.
+
+## Variant equivalence mutation check (M2b)
+A planted bug (the bitset sets bit `id % 32` but reads bit `id % 64`; temporary edit, reverted) failed both equivalence tests. The property shrank it to "Flat+Bitset: search k=1 ef=35 differs", and the 2,000-node build reported differing neighbour lists.
