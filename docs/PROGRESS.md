@@ -1,14 +1,16 @@
 # Progress: Vector-Index
 
-**Current task:** `docs/tasks/M2.md` (status: ADRs accepted; M2a plan next)
+**Current task:** `docs/tasks/M2.md` (status: **M2a done** on `task/M2-hnsw`; M2b, the ablation variants, next)
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
 - Starter kit (agent setup, SPEC, CI, C++20/CMake scaffold)
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
+- **M2a** (2026-12-09): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
 
 ## Next
-1. `/milestone M2`: plan M2a (human approves), implement, then M2b
+1. M2b: nested-vector link store, `unordered_set` and bitset visited sets as policies, plus the variant-equivalence test
+2. Push `task/M2-hnsw` and open the PR (after M2b, or now if you prefer)
 3. Before M3: ADR 0010 (benchmark methodology). Before M5: ADR 0002.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -22,10 +24,11 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (`HNSWLIB_NO_NATIVE=1`) | — (goes into ADR 0010) |
 | 2026-12-09 | Milestones reordered: optimised layout + visited set built in M2; M4 measures the kept variants | [0001](adr/0001-graph-memory-layout.md) (accepted) |
 | 2026-12-09 | Layer 0 guaranteed strongly connected via a protected spanning tree (deviation from SPEC §4) | [0012](adr/0012-layer0-reachability.md) (accepted) |
+| 2026-12-09 | Vectors and queries with ‖v‖² > FLT_MAX/4 are rejected (distances stay finite); insert is all-or-nothing | — ([M2 decisions](progress/M2-hnsw/decisions.md)) |
 | 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | — (goes into ADR 0010) |
 
 ## Open questions for the human
-See [`progress/M1-loaders-bruteforce/review.md`](progress/M1-loaders-bruteforce/review.md#open-questions).
+See [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions) (parent-fallback cost at scale; recall cost of pinned slots; both measured in M3).
 
 ## Later / ideas (not in scope yet)
 - C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
