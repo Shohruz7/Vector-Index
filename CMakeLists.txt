@@ -34,6 +34,8 @@ add_library(vindex
   src/data/metric.cpp
   src/data/vecs.cpp
   src/data/hdf5.cpp
+  src/data/brute_force.cpp
+  src/data/recall.cpp
 )
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -55,9 +57,13 @@ if(VINDEX_BUILD_TESTS)
     tests/matrix_test.cpp
     tests/distance_property_test.cpp
     tests/loader_test.cpp
+    tests/brute_force_test.cpp
+    tests/recall_test.cpp
+    tests/recall_siftsmall_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(vindex_tests PRIVATE vindex vindex_options GTest::gtest_main
     rapidcheck_gtest)
   include(GoogleTest)
