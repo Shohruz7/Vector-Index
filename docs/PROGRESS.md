@@ -20,7 +20,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-08 | Exceptions at the API boundary; `noexcept` + `assert` in hot kernels | [0011](adr/0011-cpp-conventions.md) (accepted 2026-12-09) |
 | 2026-12-08 | nlohmann/json (tools only), RapidCheck for property tests | — ([M1 decisions](progress/M1-loaders-bruteforce/decisions.md)) |
 | 2026-12-08 | dot/cosine tolerance relative to Σ\|aᵢbᵢ\|; brute-force ties broken by smaller id | — |
-| 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (no `-march=native`) | — (goes into ADR 0010) |
+| 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (`HNSWLIB_NO_NATIVE=1`) | — (goes into ADR 0010) |
 | 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | — (goes into ADR 0010) |
 
 ## Open questions for the human
