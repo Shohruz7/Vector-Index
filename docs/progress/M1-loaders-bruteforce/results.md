@@ -36,3 +36,13 @@ File: `bench/results/hnswlib-siftsmall-20261209-e8ea361.json`. hnswlib 0.8.0 (bu
 | 400 | 1.000 | 3564 | 290.2 / 609.2 |
 
 This is the M2/M3 target curve on siftsmall. Compare at **equal recall**, never at equal ef.
+
+## Provenance: commit hashes in the results files
+Before the first push, the branch was rewritten to drop commit-message trailers. **Only the messages changed; every source tree is identical.** The results files keep the hashes they were measured at. Map them like this:
+
+| Hash in results files | Pushed commit | Source tree (identical for both) |
+|---|---|---|
+| `1461ad9` | `157c314` | `fb4585279e5fd5558b3366261b46e54af7d6364e` |
+| `e8ea361` | `41293d0` | `d4101ac32ee3cf9808532413ee1dfc014782b75f` |
+
+Check: `git rev-parse 157c314^{tree}` prints the tree hash above.
