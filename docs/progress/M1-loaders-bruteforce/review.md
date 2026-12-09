@@ -9,7 +9,7 @@
 ## Open questions
 1. ~~ADR 0011~~: **accepted** 2026-12-09.
 2. **Recall definition for M3.** Id-based recall penalises ties: SIFT1M brute force tops out at 0.99944. Keep id-based recall only, or also report distance-threshold recall (what ann-benchmarks uses), which counts tied neighbours as hits? Both libraries are scored against the same ground truth, so the comparison stays fair either way. **Decided 2026-12-09: record both** (`recall_at_k` id-based as the headline, plus `recall_at_k_tie_aware`), added to the results schema in M3.
-3. **hnswlib is built with `-march=native`** (its `setup.py` default) while vindex is portable by design (no `-march=native`). **Decided 2026-12-09: report both** in M3 (as shipped, and rebuilt portable).
+3. **hnswlib is built with `-march=native`** (its `setup.py` default) while vindex is portable by design (no `-march=native`). **Decided 2026-12-09: report both** in M3 (as shipped, and rebuilt portable with `HNSWLIB_NO_NATIVE=1`). CI already learned why: a cached native hnswlib wheel crashed with SIGILL on a different runner CPU, so CI now builds it portable and uncached.
 4. ~~CI unverified~~: green on PR #1, ARM runner and TEXMEX FTP both work.
 
 ## Not done / deferred

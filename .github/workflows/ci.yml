@@ -59,12 +59,18 @@ jobs:
 
   bench-harness:
     runs-on: ubuntu-latest
+    env:
+      # hnswlib builds from source with -march=native by default. A wheel built on one runner
+      # CPU can SIGILL on another, so CI builds it portable and never reuses a cached wheel.
+      HNSWLIB_NO_NATIVE: "1"
     defaults:
       run:
         working-directory: bench
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
       - run: uv sync
       - run: uv run ruff format --check .
       - run: uv run ruff check .
