@@ -1,6 +1,6 @@
 # M1: what was built
 
-Branch `task/M1-loaders-bruteforce` · task file `docs/tasks/M1.md` · status: **done, not pushed**
+Branch `task/M1-loaders-bruteforce` · task file `docs/tasks/M1.md` · status: **done; PR #1, CI green**
 
 ## Library (`vindex`, C++20)
 | Piece | Where | Notes |
@@ -35,7 +35,7 @@ Branch `task/M1-loaders-bruteforce` · task file `docs/tasks/M1.md` · status: *
 | Criterion | Status | Evidence |
 |---|---|---|
 | `make lint && make test` pass locally | ✅ | also `make test-tsan` |
-| …and on both CI runners | ⏳ | not pushed yet; runs on the first push |
+| …and on both CI runners | ✅ | PR #1: all 7 jobs green (x86 + ARM × gcc/clang, TSan, lint, harness); siftsmall fetched from TEXMEX in CI |
 | siftsmall brute-force recall@10 == 1.0 | ✅ | `RecallSiftsmall.BruteForceRecallAt10IsExactlyOne` |
 | Loaders reject bad files cleanly | ✅ | `LoaderTest.*` under ASan/UBSan |
 | Distances within relative 1e-5 of double | ✅ | `DistanceProperty.*` (dot/cosine bound is relative to Σ\|aᵢbᵢ\|, see decisions) |

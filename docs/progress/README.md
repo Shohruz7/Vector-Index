@@ -10,5 +10,5 @@ The live dashboard (current task, next steps, resume numbers) is `docs/PROGRESS.
 
 | Milestone | Status | Folder |
 |---|---|---|
-| M1: loaders, brute force, recall harness | ✅ done (branch `task/M1-loaders-bruteforce`, not pushed) | [M1-loaders-bruteforce/](M1-loaders-bruteforce/) |
+| M1: loaders, brute force, recall harness | ✅ done (PR #1, CI green) | [M1-loaders-bruteforce/](M1-loaders-bruteforce/) |
 | M2: single-thread HNSW (scalar) | next | — |

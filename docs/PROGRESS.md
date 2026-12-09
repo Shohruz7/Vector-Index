@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M1 done on `task/M1-loaders-bruteforce` (awaiting human review + push). Next: M2.
+**Current task:** M1 done: PR #1 (CI green), awaiting merge. Next: M2.
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -8,7 +8,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 
 ## Next
-1. Human: review the M1 branch, push, and confirm CI is green on x86 + ARM
+1. Human: review and merge PR #1 (CI green on x86 + ARM)
 2. `/task M2` → `/milestone M2` (single-thread HNSW; target curve: `progress/M1-loaders-bruteforce/results.md`)
 3. Before M3: ADR 0010 (benchmark methodology). Before M4: ADR 0001. Before M5: ADR 0002.
 
