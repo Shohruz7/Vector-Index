@@ -71,6 +71,8 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 3. For each layer from `min(level, top)` down to 0: `SEARCH-LAYER(q, ep, ef_construction)` → candidates; choose neighbours with the **heuristic** (Algorithm 4: keep a candidate only if it's closer to q than to any already-selected neighbour; optional `extendCandidates`, `keepPrunedConnections`); add bidirectional links; for each neighbour whose degree now exceeds `M_max` (or `M0`), shrink its list using the same heuristic.
 4. If `level > top`, update the entry point (atomically).
 
+**Reachability (deviation, ADR 0012):** layer 0 keeps a protected bidirectional spanning tree (each node's link to and from its parent is never pruned), so layer 0 stays strongly connected and no node can become unreachable.
+
 **Search(q, k, ef):** greedy descend to layer 0, `SEARCH-LAYER(q, ep, max(ef, k))`, return the top k.
 
 **SEARCH-LAYER:** a candidate min-heap plus a result max-heap bounded by `ef`. Stop when the closest candidate is farther than the farthest result. Use a **visited set with a generation counter** (a `std::vector<uint32_t>` stamped with a per-query epoch, reused per thread), not a `std::unordered_set`: it's a big constant-factor win and a good interview detail.
@@ -327,9 +329,9 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 | # | Milestone | Acceptance criteria |
 |---|---|---|
 | M1 | Loaders + brute force + recall harness | See `docs/tasks/M1.md` |
-| M2 | Single-thread HNSW (scalar) | Insert/search per §4; recall@10 ≥ 0.95 on siftsmall at some ef; graph invariants property test |
+| M2 | Single-thread HNSW (scalar) | Insert/search per §4 with the flat layer 0 + generation visited set (ADR 0001) and guaranteed layer-0 reachability (ADR 0012); recall@10 ≥ 0.95 on siftsmall at some ef; graph invariants property test; simple layout/visited variants kept for ablation |
 | M3 | Comparison harness | `vindex-bench` sweep mode; full §12.1 sweep vs. hnswlib + FAISS on SIFT1M (local machine is fine), Pareto plots, QPS at recall 0.95 interpolated |
-| M4 | Layout + visited-set optimisations | Flat layer 0, generation visited set; §12.4 rows for both; recall unchanged |
+| M4 | Layout + visited-set ablations, prefetch | §12.4 rows from the M2 variants (flat vs. nested; generation vs. unordered_set vs. bitset) plus prefetch on/off; recall unchanged |
 | M5 | SIMD kernels | AVX2, AVX-512, NEON + dispatch; property tests vs. scalar; CI on both arches; callgrind gate |
 | M6 | Concurrency | Parallel build, concurrent search during insert, stress tests clean under TSan |
 | M7 | Quantization + re-rank | int8 modes; §12.3 results |
@@ -354,6 +356,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 9. Server protocol: HTTP/JSON first vs. gRPC
 10. Benchmark methodology: why equal-recall comparison, why single-thread headline
 11. C++ conventions: error handling (exceptions vs. `std::expected`-style results at API boundaries), ownership (no raw `new`/`delete`; RAII everywhere), and where raw pointers are allowed
+12. Guaranteed layer-0 reachability (protected spanning tree vs. accepting orphans as hnswlib does)
 
 ---
 
