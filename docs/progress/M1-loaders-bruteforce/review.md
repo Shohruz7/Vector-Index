@@ -7,9 +7,9 @@
 4. **`bench/verify_ground_truth.py`.** How we proved SIFT1M recall 0.99944 is ties in the ground truth, not a bug.
 
 ## Open questions
-1. **ADR 0011 is `proposed`.** Accept it (exceptions, RAII, raw pointers only in `distance/` and `persist/`) or edit it.
+1. ~~ADR 0011~~: **accepted** 2026-12-09.
 2. **Recall definition for M3.** Id-based recall penalises ties: SIFT1M brute force tops out at 0.99944. Keep id-based recall only, or also report distance-threshold recall (what ann-benchmarks uses), which counts tied neighbours as hits? Both libraries are scored against the same ground truth, so the comparison stays fair either way.
-3. **hnswlib is built with `-march=native`** (its `setup.py` default) while vindex is portable by design (no `-march=native`). For M3: keep that (it's how users get hnswlib), or rebuild hnswlib without it for a like-for-like comparison? Recommendation: report both.
+3. **hnswlib is built with `-march=native`** (its `setup.py` default) while vindex is portable by design (no `-march=native`). **Decided 2026-12-09: report both** in M3 (as shipped, and rebuilt portable).
 4. **CI is unverified** until the branch is pushed. The ARM runner (`ubuntu-24.04-arm`) and the TEXMEX FTP from GitHub runners are the two unknowns.
 
 ## Not done / deferred

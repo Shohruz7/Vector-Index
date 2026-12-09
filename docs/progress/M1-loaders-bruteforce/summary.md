@@ -5,7 +5,7 @@ Branch `task/M1-loaders-bruteforce` · task file `docs/tasks/M1.md` · status: *
 ## Library (`vindex`, C++20)
 | Piece | Where | Notes |
 |---|---|---|
-| Error types | `include/vindex/error.hpp` | `Error` → `IoError`, `FormatError`, `InvalidArgument` (ADR 0011, proposed) |
+| Error types | `include/vindex/error.hpp` | `Error` → `IoError`, `FormatError`, `InvalidArgument` (ADR 0011, accepted) |
 | Aligned matrix | `include/vindex/matrix.hpp`, `src/storage/aligned_alloc.cpp` | owning, move-only, rows padded to 64 B, zero-filled; `row(i)` → `std::span` |
 | Metrics | `include/vindex/metric.hpp`, `src/data/metric.cpp` | `l2` (squared), `inner_product` (−dot), `cosine` (1 − dot on normalised) |
 | Scalar kernels | `src/distance/{distance.hpp,scalar.cpp}` | `l2_sq`, `dot`, `normalize`; 8 accumulators |

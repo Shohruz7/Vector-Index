@@ -8,7 +8,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 
 ## Next
-1. Human: review the M1 branch, accept or edit ADR 0011, push, and confirm CI is green on x86 + ARM
+1. Human: review the M1 branch, push, and confirm CI is green on x86 + ARM
 2. `/task M2` → `/milestone M2` (single-thread HNSW; target curve: `progress/M1-loaders-bruteforce/results.md`)
 3. Before M3: ADR 0010 (benchmark methodology). Before M4: ADR 0001. Before M5: ADR 0002.
 
@@ -17,9 +17,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 ## Decisions log
 | Date | Decision | ADR |
 |---|---|---|
-| 2026-12-08 | Exceptions at the API boundary; `noexcept` + `assert` in hot kernels | [0011](adr/0011-cpp-conventions.md) (proposed) |
+| 2026-12-08 | Exceptions at the API boundary; `noexcept` + `assert` in hot kernels | [0011](adr/0011-cpp-conventions.md) (accepted 2026-12-09) |
 | 2026-12-08 | nlohmann/json (tools only), RapidCheck for property tests | — ([M1 decisions](progress/M1-loaders-bruteforce/decisions.md)) |
 | 2026-12-08 | dot/cosine tolerance relative to Σ\|aᵢbᵢ\|; brute-force ties broken by smaller id | — |
+| 2026-12-09 | M3 reports hnswlib both as shipped (`-march=native`) and rebuilt portable (no `-march=native`) | — (goes into ADR 0010) |
 
 ## Open questions for the human
 See [`progress/M1-loaders-bruteforce/review.md`](progress/M1-loaders-bruteforce/review.md#open-questions).

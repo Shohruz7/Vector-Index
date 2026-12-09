@@ -1,7 +1,7 @@
 # 0011. C++ conventions: error handling, ownership, raw pointers
 
-Status: proposed
-Date: 2026-12-08
+Status: accepted
+Date: 2026-12-08 (accepted 2026-12-09)
 
 ## Context
 Vector-Index is a C++20 library with three kinds of caller:
@@ -32,7 +32,7 @@ Constraints:
    - Cons: it changes a project-wide rule ("C++20") stated in AGENTS.md and SPEC.md, needs newer toolchains, and has the same ergonomic cost as option 2.
 
 ## Decision
-**Option 1: exceptions**, chosen in the M1 planning session (to be accepted by the human).
+**Option 1: exceptions**, chosen in the M1 planning session and accepted by the human on 2026-12-09.
 
 The rules:
 - **Recoverable errors throw a `vindex::Error` subclass.** That covers bad files, I/O and invalid arguments at the public API:

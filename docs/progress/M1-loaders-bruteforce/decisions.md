@@ -16,4 +16,4 @@
 | 12 | `.gitignore`: `data/` → `/data/` | the unanchored rule hid `src/data/` from git | — |
 | 13 | CMake minimum 3.24 → **3.25** | `FetchContent … SYSTEM`, so dependency headers don't trip `-Werror` | per-target include hacks |
 
-ADR 0011 (`docs/adr/0011-cpp-conventions.md`) records #1 and the ownership/raw-pointer rules. **It's status `proposed`: accept it or edit it.**
+ADR 0011 (`docs/adr/0011-cpp-conventions.md`) records #1 and the ownership/raw-pointer rules. Accepted by the human on 2026-12-09.
