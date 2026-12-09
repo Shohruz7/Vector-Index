@@ -26,9 +26,17 @@ jobs:
     env:
       CC: ${{ matrix.compiler.cc }}
       CXX: ${{ matrix.compiler.cxx }}
+      VINDEX_REQUIRE_DATA: "1"   # the siftsmall recall test fails instead of skipping
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Cache siftsmall
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
+      - name: Fetch siftsmall (recall test needs it)
+        run: ./scripts/fetch_data.sh siftsmall
       - name: Debug + ASan/UBSan
         run: cmake --preset dev && cmake --build --preset dev && ctest --preset dev
       - name: Release (catches optimiser-only bugs)
@@ -36,10 +44,17 @@ jobs:
 
   tsan:
     runs-on: ubuntu-latest
-    env: { CC: clang, CXX: clang++ }
+    env: { CC: clang, CXX: clang++, VINDEX_REQUIRE_DATA: "1" }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Cache siftsmall
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
+      - name: Fetch siftsmall (recall test needs it)
+        run: ./scripts/fetch_data.sh siftsmall
       - run: cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
 
   bench-harness:
@@ -53,4 +68,4 @@ jobs:
       - run: uv sync
       - run: uv run ruff format --check .
       - run: uv run ruff check .
-      # M1 adds pytest for the harness (results JSON schema, environment metadata).
+      - run: uv run pytest -q
