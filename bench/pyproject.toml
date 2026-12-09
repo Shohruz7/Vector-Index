@@ -3,14 +3,19 @@ name = "vector-index-bench"
 version = "0.1.0"
 description = "Comparison harness (hnswlib, FAISS), sweeps and plots; results go to bench/results/"
 requires-python = ">=3.12"
-# M1 adds hnswlib, numpy, h5py; M3 adds faiss-cpu and matplotlib.
-dependencies = []
+# hnswlib: the baseline (SPEC §12.1). h5py: GloVe-100 is only distributed as HDF5.
+# M3 adds faiss-cpu and matplotlib.
+dependencies = ["numpy>=2.1", "hnswlib>=0.8.0", "h5py>=3.12"]
 
 [dependency-groups]
-dev = ["ruff>=0.6"]
+dev = ["ruff>=0.6", "pytest>=8.3"]
 
 [tool.uv]
 package = false
 
 [tool.ruff]
 line-length = 100
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
