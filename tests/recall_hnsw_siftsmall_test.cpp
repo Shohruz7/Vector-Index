@@ -50,8 +50,11 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   GTEST_SKIP() << "unoptimised build (66 s under ASan); runs in the release and tsan builds";
 #endif
   const fs::path dir = vindex::test::data_dir() / "siftsmall";
-  if (const auto why = vindex::test::missing_data(dir / "siftsmall_base.fvecs")) {
-    GTEST_SKIP() << *why;
+  for (const char* file :
+       {"siftsmall_base.fvecs", "siftsmall_query.fvecs", "siftsmall_groundtruth.ivecs"}) {
+    if (const auto why = vindex::test::missing_data(dir / file)) {
+      GTEST_SKIP() << *why;
+    }
   }
   const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
   const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
@@ -68,8 +71,10 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   for (const std::size_t ef : {10U, 12U, 16U, 20U, 24U, 32U, 48U, 64U, 128U}) {
     curve += std::format(" ef={}:{:.3f}", ef, recall_at(index, queries, gt, ef));
   }
-  std::cout << std::format("[siftsmall M=16 efC=200 seed=100] build {:.2f} s; recall@10{}\n",
-                           std::chrono::duration<double>(t1 - t0).count(), curve);
+  std::cout << std::format(
+      "[siftsmall M=16 efC=200 seed=100] build {:.2f} s; parent fallbacks {}; recall@10{}\n",
+      std::chrono::duration<double>(t1 - t0).count(),
+      vindex::IndexInternals::graph(index).parent_fallbacks(), curve);
 
   EXPECT_GE(recall_at(index, queries, gt, asserted_ef), 0.95) << "at ef=" << asserted_ef;
   EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");

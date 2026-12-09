@@ -49,6 +49,18 @@ TEST(Index, RejectsBadParams) {
   expect_invalid([&] { const Index i(with([](IndexParams& p) { p.ef_construction = 0; })); },
                  "ef_construction");
   expect_invalid([&] { const Index i(with([](IndexParams& p) { p.capacity = 0; })); }, "capacity");
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): deliberately out of range
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.metric = Metric{7}; })); },
+                 "metric");
+  expect_invalid(
+      [&] {
+        const Index i(with([](IndexParams& p) {
+          // Largest accepted m and capacity: layer 0 would need ~2^65 bytes.
+          p.capacity = std::numeric_limits<std::uint32_t>::max() - 1;
+          p.m = (std::size_t{1} << 30U) - 1;
+        }));
+      },
+      "overflows");
   expect_invalid(
       [&] {
         const Index i(with([](IndexParams& p) {
@@ -85,6 +97,31 @@ TEST(Index, AddRejectsBadInputAndLeavesIndexUnchanged) {
   idx.add(std::vector<float>{1, 1}, 8);
   expect_invalid([&] { idx.add(std::vector<float>{2, 2}, 9); }, "full");
   EXPECT_EQ(idx.size(), 2U);
+}
+
+TEST(Index, RejectsVectorsWhoseDistancesCouldOverflow) {
+  // Finite but huge values would overflow dot / L2 to inf or NaN (inf + -inf). NaN breaks the
+  // (distance, id) ordering; the parent-tree fallback then found no parent and wrote out of
+  // bounds (review finding, M2a). Bound: ||v||^2 <= FLT_MAX / 4 keeps every distance finite.
+  for (const Metric metric : {Metric::l2, Metric::inner_product, Metric::cosine}) {
+    Index idx(small(4, 200, metric));
+    const float big = 3e38F;
+    expect_invalid([&] { idx.add(std::vector<float>{big, -big, big, -big}, 1); }, "too large");
+    expect_invalid([&] { idx.add(std::vector<float>{1e19F, 0, 0, 0}, 1); }, "too large");
+    EXPECT_EQ(idx.size(), 0U);
+    idx.add(std::vector<float>{1e18F, 1e18F, 1e18F, 1e18F}, 100);  // ||v||^2 = 4e36: allowed
+    expect_invalid([&] { (void)idx.search(std::vector<float>{big, 0, 0, 0}, 1, 4); }, "too large");
+    Matrix<float> batch(2, 4);
+    batch.row(1)[0] = big;
+    expect_invalid([&] { idx.add_batch(batch); }, "too large");
+    EXPECT_EQ(idx.size(), 1U);
+  }
+}
+
+TEST(Index, RejectsTheReservedLabel) {
+  Index idx(small());
+  expect_invalid([&] { idx.add(std::vector<float>{0, 0}, no_label); }, "reserved");
+  EXPECT_EQ(idx.size(), 0U);
 }
 
 TEST(Index, SearchRejectsBadInput) {

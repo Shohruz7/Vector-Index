@@ -3,26 +3,45 @@
 // Neighbour lists (ADR 0001).
 // Layer 0: one flat array of fixed blocks [count: u32][M0 x u32], indexed by id and pre-allocated
 // for the full capacity, so finding a node's list is arithmetic with no pointer chase.
-// Upper layers (about 1/M of the nodes each): per-node vectors, allocated only for level >= 1.
+// Upper layers (about 1/M of the nodes): lists only for nodes with level >= 1, in a dense side
+// table reached through a per-node u32 slot (so level-0 nodes pay 4 B, not a vector header).
 
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace vindex::graph {
 
+// Block offsets are id * (1 + M0) with id < 2^32 and M0 < 2^31: needs a 64-bit size_t.
+static_assert(sizeof(std::size_t) == 8, "vindex requires a 64-bit size_t");
+
 class FlatLinkStore {
  public:
   FlatLinkStore(std::size_t capacity, std::size_t m, std::size_t m0)
-      : m_(m), m0_(m0), block_(1 + m0), layer0_(capacity * (1 + m0), 0U), upper_(capacity) {}
+      : m_(m),
+        m0_(m0),
+        block_(1 + m0),
+        layer0_(capacity * (1 + m0), 0U),
+        upper_slot_(capacity, no_slot) {}
 
-  /// Registers a node with links on levels 0..level (all lists start empty).
+  /// Registers node id with empty lists on levels 0..level. May allocate (and throw); calling it
+  /// again for the same id (after a failed insert) resets that node's lists.
   void add_node(std::uint32_t id, std::size_t level) {
-    assert(id < upper_.size());
-    upper_[id].assign(level, {});
+    assert(id < upper_slot_.size());
+    layer0_[id * block_] = 0;
+    if (level == 0) {
+      return;
+    }
+    if (upper_slot_[id] == no_slot) {
+      upper_.emplace_back();
+      upper_slot_[id] = static_cast<std::uint32_t>(upper_.size() - 1);
+    }
+    upper_[upper_slot_[id]].assign(level, {});
   }
 
   [[nodiscard]] std::size_t max_degree(std::size_t level) const noexcept {
@@ -35,36 +54,53 @@ class FlatLinkStore {
       const std::span<const std::uint32_t> block = block_of(id);
       return block.subspan(1, block[0]);
     }
-    assert(level <= upper_[id].size());
-    return upper_[id][level - 1];
+    return upper_list(id, level);
   }
 
-  /// Replaces id's list on `level`. Precondition: ids.size() <= max_degree(level).
-  void set_neighbors(std::uint32_t id, std::size_t level, std::span<const std::uint32_t> ids) {
-    assert(ids.size() <= max_degree(level));
+  /// Replaces id's list on `level` (node already added at that level). Does not allocate and
+  /// cannot throw: this is the commit step of an insert. Precondition: list.size() <= max_degree.
+  void replace_neighbors(std::uint32_t id, std::size_t level,
+                         std::vector<std::uint32_t>&& list) noexcept {
+    assert(list.size() <= max_degree(level));
     if (level == 0) {
       const std::span<std::uint32_t> block = block_of(id);
-      block[0] = static_cast<std::uint32_t>(ids.size());
-      std::ranges::copy(ids, block.subspan(1).begin());
+      block[0] = static_cast<std::uint32_t>(list.size());
+      std::ranges::copy(list, block.subspan(1).begin());
       return;
     }
-    assert(level <= upper_[id].size());
-    upper_[id][level - 1].assign(ids.begin(), ids.end());
+    upper_list(id, level) = std::move(list);
+  }
+
+  /// Copying convenience for tests and setup (may allocate on upper layers).
+  void set_neighbors(std::uint32_t id, std::size_t level, std::span<const std::uint32_t> ids) {
+    replace_neighbors(id, level, std::vector<std::uint32_t>(ids.begin(), ids.end()));
   }
 
  private:
+  static constexpr std::uint32_t no_slot = std::numeric_limits<std::uint32_t>::max();
+
   [[nodiscard]] std::span<const std::uint32_t> block_of(std::uint32_t id) const {
     return std::span<const std::uint32_t>(layer0_).subspan(id * block_, block_);
   }
   [[nodiscard]] std::span<std::uint32_t> block_of(std::uint32_t id) {
     return std::span<std::uint32_t>(layer0_).subspan(id * block_, block_);
   }
+  [[nodiscard]] const std::vector<std::uint32_t>& upper_list(std::uint32_t id,
+                                                             std::size_t level) const {
+    assert(upper_slot_[id] != no_slot && level <= upper_[upper_slot_[id]].size());
+    return upper_[upper_slot_[id]][level - 1];
+  }
+  [[nodiscard]] std::vector<std::uint32_t>& upper_list(std::uint32_t id, std::size_t level) {
+    assert(upper_slot_[id] != no_slot && level <= upper_[upper_slot_[id]].size());
+    return upper_[upper_slot_[id]][level - 1];
+  }
 
   std::size_t m_;
   std::size_t m0_;
   std::size_t block_;                                           // 1 + M0 words per node
   std::vector<std::uint32_t> layer0_;                           // capacity x block_
-  std::vector<std::vector<std::vector<std::uint32_t>>> upper_;  // [id][level - 1]
+  std::vector<std::uint32_t> upper_slot_;                       // id -> index into upper_
+  std::vector<std::vector<std::vector<std::uint32_t>>> upper_;  // [slot][level - 1]
 };
 
 }  // namespace vindex::graph

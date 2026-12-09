@@ -2,6 +2,7 @@
 //  - structural invariants and strong connectivity of layer 0 (ADR 0012) after every insert;
 //  - exhaustive search (ef >= size) equals brute force, for every metric;
 //  - the same seed and inputs build the same graph.
+// Sizes: n 1..200, dims 1..32, M 2..16, child cap 1..M0-1, ef_construction 1..64.
 // Values come from a small integer range part of the time, so duplicates and distance ties
 // (the hard cases for pruning and reachability) are common.
 #include <gtest/gtest.h>
@@ -48,7 +49,7 @@ struct Case {
 Case gen_case() {
   Case c;
   c.n = *rc::gen::inRange<std::size_t>(1, 201);
-  c.dims = *rc::gen::inRange<std::size_t>(1, 17);
+  c.dims = *rc::gen::inRange<std::size_t>(1, 33);
   c.m = *rc::gen::inRange<std::size_t>(2, 17);
   c.child_cap = *rc::gen::inRange<std::size_t>(1, 2 * c.m);  // [1, M0 - 1]
   c.ef_construction = *rc::gen::inRange<std::size_t>(1, 65);

@@ -83,6 +83,7 @@ if(VINDEX_BUILD_TESTS)
     tests/hnsw_unit_test.cpp
     tests/index_test.cpp
     tests/hnsw_property_test.cpp
+    tests/hnsw_exception_test.cpp
     tests/recall_hnsw_siftsmall_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.

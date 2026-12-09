@@ -34,21 +34,45 @@ void validate(const IndexParams& p) {
   if (p.ef_construction == 0) {
     throw InvalidArgument("IndexParams.ef_construction must be >= 1");
   }
+  if (p.metric != Metric::l2 && p.metric != Metric::inner_product && p.metric != Metric::cosine) {
+    throw InvalidArgument(std::format("IndexParams.metric is not a known metric (value {})",
+                                      static_cast<int>(p.metric)));
+  }
   if (p.capacity == 0 || p.capacity > max_capacity) {
     throw InvalidArgument(
         std::format("IndexParams.capacity must be in [1, {}] (got {})", max_capacity, p.capacity));
   }
+  // Layer 0 alone is capacity x (1 + 2M) u32 words: reject sizes that overflow size_t up front
+  // (an honest allocation failure still surfaces as std::bad_alloc).
+  if (p.capacity >
+      std::numeric_limits<std::size_t>::max() / sizeof(std::uint32_t) / (1 + (2 * p.m))) {
+    throw InvalidArgument(
+        std::format("IndexParams: capacity {} x m {} overflows the link store", p.capacity, p.m));
+  }
 }
+
+// ||v||^2 <= FLT_MAX / 4 keeps every distance finite: |a.b| <= ||a|| ||b|| <= FLT_MAX / 4 and
+// ||a - b||^2 <= (||a|| + ||b||)^2 <= FLT_MAX (Cauchy-Schwarz; partial sums are bounded the same
+// way). Finite but larger inputs could overflow to inf or NaN, which breaks the ordering the graph
+// relies on.
+constexpr double max_norm_sq = static_cast<double>(std::numeric_limits<float>::max()) / 4.0;
 
 void check_vector(std::span<const float> v, std::size_t dims, const char* what) {
   if (v.size() != dims) {
     throw InvalidArgument(
         std::format("{}: vector has {} dims, index has {}", what, v.size(), dims));
   }
+  double norm_sq = 0.0;
   for (std::size_t j = 0; j < v.size(); ++j) {
     if (!std::isfinite(v[j])) {
       throw InvalidArgument(std::format("{}: value at dim {} is not finite", what, j));
     }
+    norm_sq += static_cast<double>(v[j]) * static_cast<double>(v[j]);
+  }
+  if (norm_sq > max_norm_sq) {
+    throw InvalidArgument(std::format(
+        "{}: vector is too large (squared norm {:.3g} > {:.3g}; distances could overflow)", what,
+        norm_sq, max_norm_sq));
   }
 }
 
@@ -80,6 +104,9 @@ struct Index::Impl {
     return scratch.row(0);
   }
 
+  // Strong guarantee: if this throws, the index is unchanged. The row written is past size(),
+  // so it is unused until the insert commits; the graph insert is itself all-or-nothing; the
+  // label entry is rolled back; labels.push_back cannot throw (capacity reserved up front).
   void insert_checked(std::span<const float> v, std::uint64_t label) {
     const auto id = static_cast<std::uint32_t>(labels.size());
     const std::span<float> dst = vectors.row(id);
@@ -87,9 +114,14 @@ struct Index::Impl {
     if (params.metric == Metric::cosine) {
       distance::normalize(dst);
     }
-    labels.push_back(label);
     label_to_id.emplace(label, id);
-    graph.insert(id, vectors);
+    try {
+      graph.insert(id, vectors);
+    } catch (...) {
+      label_to_id.erase(label);
+      throw;
+    }
+    labels.push_back(label);
   }
 
   IndexParams params;
@@ -115,6 +147,9 @@ void Index::add(std::span<const float> vector, std::uint64_t label) {
   if (im.labels.size() >= im.params.capacity) {
     throw InvalidArgument(
         std::format("Index::add: index is full (capacity {})", im.params.capacity));
+  }
+  if (label == no_label) {
+    throw InvalidArgument("Index::add: label UINT64_MAX is reserved (no_label, used as padding)");
   }
   if (im.label_to_id.contains(label)) {
     throw InvalidArgument(std::format("Index::add: duplicate label {}", label));

@@ -11,6 +11,7 @@
 // deterministic and a search with ef >= size() is exactly brute force.
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -19,6 +20,8 @@
 #include <limits>
 #include <queue>
 #include <span>
+#include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -103,43 +106,61 @@ class HnswGraph {
   }
 
   /// Inserts node `id` (must equal size()) whose vector is vectors.row(id).
+  ///
+  /// Two phases, so a throw (e.g. std::bad_alloc) leaves the graph unchanged and usable:
+  ///  1. prepare: every search, selection and pruned list is computed into locals;
+  ///  2. commit: noexcept writes only (moved lists, counters).
+  /// A failed insert still consumes one level draw, so a retried build differs from an
+  /// uninterrupted one with the same seed.
   void insert(std::uint32_t id, const Matrix<float>& vectors) {
     assert(id == size_ && id < params_.capacity);
     const std::size_t level = std::min<std::size_t>(level_gen_.next(), max_level);
-    levels_[id] = static_cast<std::uint8_t>(level);
-    links_.add_node(id, level);
-    ++size_;
-    if (id == 0) {  // first node: entry point and root of the spanning tree
+    links_.add_node(id, level);  // id is not reachable until commit, so this is not visible
+    if (id == 0) {               // first node: entry point and root of the spanning tree
+      levels_[0] = static_cast<std::uint8_t>(level);
       entry_ = 0;
       top_ = level;
+      size_ = 1;
       return;
     }
 
+    // ---- phase 1: prepare ----
     const std::span<const float> q = vectors.row(id);
     Candidate ep{dist_to(q, entry_, vectors), entry_};
     for (std::size_t lc = top_; lc > level; --lc) {
       ep = greedy(q, ep, lc, vectors);
     }
-
+    std::uint32_t parent = no_parent;
+    bool fallback = false;
+    std::vector<ListUpdate> updates;
     std::vector<Candidate> eps{ep};
     for (std::size_t lc = std::min(level, top_) + 1; lc-- > 0;) {
       std::vector<Candidate> w = search_layer(q, eps, params_.ef_construction, lc, vectors);
       std::vector<std::uint32_t> selected =
           select_neighbors(std::span<const Candidate>(w), params_.m, {}, node_dist(vectors));
       if (lc == 0) {
-        const std::uint32_t p = choose_parent(q, id, w, vectors);
-        parent_[id] = p;
-        ++children_[p];
-        if (std::ranges::find(selected, p) == selected.end()) {
-          selected.push_back(p);  // tree edge id -> p (list may hold M + 1 <= M0 entries)
+        std::tie(parent, fallback) = choose_parent(q, id, w, vectors);
+        if (std::ranges::find(selected, parent) == selected.end()) {
+          selected.push_back(parent);  // tree edge id -> parent (M + 1 <= M0 entries)
         }
       }
-      links_.set_neighbors(id, lc, selected);
+      updates.reserve(updates.size() + 1 + selected.size());
       for (const std::uint32_t n : selected) {
-        connect(n, id, lc, vectors);
+        updates.push_back({n, lc, linked_list(n, id, parent, lc, vectors)});
       }
+      updates.push_back({id, lc, std::move(selected)});
       eps = std::move(w);
     }
+
+    // ---- phase 2: commit (noexcept) ----
+    levels_[id] = static_cast<std::uint8_t>(level);
+    parent_[id] = parent;
+    ++children_[parent];
+    parent_fallbacks_ += fallback ? 1 : 0;
+    for (ListUpdate& u : updates) {
+      links_.replace_neighbors(u.node, u.level, std::move(u.list));
+    }
+    size_ = id + std::size_t{1};
     if (level > top_) {
       top_ = level;
       entry_ = id;
@@ -156,8 +177,8 @@ class HnswGraph {
     for (std::size_t lc = top_; lc > 0; --lc) {
       ep = greedy(q, ep, lc, vectors);
     }
-    std::vector<Candidate> w =
-        search_layer(q, std::span<const Candidate>(&ep, 1), std::max(ef, k), 0, vectors);
+    const std::array<Candidate, 1> start{ep};
+    std::vector<Candidate> w = search_layer(q, start, std::max(ef, k), 0, vectors);
     if (w.size() > k) {
       w.resize(k);
     }
@@ -176,8 +197,11 @@ class HnswGraph {
   [[nodiscard]] std::uint32_t parent(std::uint32_t id) const { return parent_.at(id); }
   [[nodiscard]] std::uint32_t children(std::uint32_t id) const { return children_.at(id); }
   [[nodiscard]] std::size_t child_cap() const noexcept { return child_cap_; }
+  /// Inserts whose parent came from the full-scan fallback (ADR 0012), not from the candidates.
+  [[nodiscard]] std::size_t parent_fallbacks() const noexcept { return parent_fallbacks_; }
 
-  /// Levels are stored as uint8; the clamp is hit with probability M^-255 (never in practice).
+  /// Levels are stored as uint8. Unreachable in practice: U has 53 bits, so the largest level
+  /// the generator can return is floor(53 ln 2 / ln M) <= 53 (for M >= 2).
   static constexpr std::size_t max_level = 255;
 
  private:
@@ -190,11 +214,6 @@ class HnswGraph {
     return [this, &vectors](std::uint32_t a, std::uint32_t b) {
       return distance::distance(params_.metric, vectors.row(a), vectors.row(b));
     };
-  }
-
-  // ADR 0012 tree: edge a -> b is protected iff b's parent is a or a's parent is b.
-  [[nodiscard]] bool is_protected(std::uint32_t a, std::uint32_t b) const {
-    return parent_[b] == a || parent_[a] == b;
   }
 
   // Greedy descent on one upper layer (ef = 1). Strictly decreasing (distance, id): terminates.
@@ -262,35 +281,64 @@ class HnswGraph {
   }
 
   // ADR 0012: the parent is the closest candidate below the child cap; if every candidate is at
-  // the cap, the nearest such node overall. One always exists: id - 1 tree edges among id nodes
-  // put at most (id - 1) / cap < id nodes at the cap.
-  [[nodiscard]] std::uint32_t choose_parent(std::span<const float> q, std::uint32_t id,
-                                            std::span<const Candidate> w,
-                                            const Matrix<float>& vectors) const {
+  // the cap, the nearest such node overall (returned with fallback = true). One always exists:
+  // id - 1 tree edges among id nodes put at most (id - 1) / cap < id nodes at the cap.
+  // The scan starts from a real node, so even incomparable (NaN) distances cannot yield the
+  // sentinel; the throw guards the counting argument itself.
+  [[nodiscard]] std::pair<std::uint32_t, bool> choose_parent(std::span<const float> q,
+                                                             std::uint32_t id,
+                                                             std::span<const Candidate> w,
+                                                             const Matrix<float>& vectors) const {
     for (const auto& [d, x] : w) {
       if (children_[x] < child_cap_) {
-        return x;
+        return {x, false};
       }
     }
-    Candidate best{std::numeric_limits<float>::infinity(), no_parent};
+    std::uint32_t best = no_parent;
+    float best_d = 0.0F;
     for (std::uint32_t x = 0; x < id; ++x) {
-      if (children_[x] < child_cap_) {
-        best = std::min(best, Candidate{dist_to(q, x, vectors), x});
+      if (children_[x] >= child_cap_) {
+        continue;
+      }
+      const float d = dist_to(q, x, vectors);
+      if (best == no_parent || d < best_d) {
+        best = x;
+        best_d = d;
       }
     }
-    assert(best.second != no_parent);
-    return best.second;
+    if (best == no_parent) {
+      throw std::logic_error("HnswGraph: no node below the child cap (ADR 0012 invariant broken)");
+    }
+    return {best, true};
   }
 
-  // Adds the link n -> id on layer lc, shrinking n's list with the heuristic if it overflows.
+  struct ListUpdate {
+    std::uint32_t node = 0;
+    std::size_t level = 0;
+    std::vector<std::uint32_t> list;
+  };
+
+  // ADR 0012 tree: edge a -> b is protected iff b's parent is a or a's parent is b. `id` is the
+  // node being inserted, whose parent (`id_parent`) is not committed yet.
+  [[nodiscard]] bool is_protected(std::uint32_t a, std::uint32_t b, std::uint32_t id,
+                                  std::uint32_t id_parent) const {
+    const std::uint32_t pa = a == id ? id_parent : parent_[a];
+    const std::uint32_t pb = b == id ? id_parent : parent_[b];
+    return pb == a || pa == b;
+  }
+
+  // n's list on layer lc with the link n -> id added, shrunk with the heuristic if it overflows.
   // On layer 0, n's tree edges (to its parent and to its children) are kept first.
-  void connect(std::uint32_t n, std::uint32_t id, std::size_t lc, const Matrix<float>& vectors) {
+  [[nodiscard]] std::vector<std::uint32_t> linked_list(std::uint32_t n, std::uint32_t id,
+                                                       std::uint32_t id_parent, std::size_t lc,
+                                                       const Matrix<float>& vectors) const {
     const std::span<const std::uint32_t> current = links_.neighbors(n, lc);
-    std::vector<std::uint32_t> list(current.begin(), current.end());
+    std::vector<std::uint32_t> list;
+    list.reserve(current.size() + 1);
+    list.assign(current.begin(), current.end());
     list.push_back(id);
     if (list.size() <= links_.max_degree(lc)) {
-      links_.set_neighbors(n, lc, list);
-      return;
+      return list;
     }
     const std::span<const float> nv = vectors.row(n);
     std::vector<Candidate> candidates;
@@ -298,14 +346,14 @@ class HnswGraph {
     std::vector<std::uint32_t> protect;
     for (const std::uint32_t x : list) {
       candidates.emplace_back(dist_to(nv, x, vectors), x);
-      if (lc == 0 && is_protected(n, x)) {
+      if (lc == 0 && is_protected(n, x, id, id_parent)) {
         protect.push_back(x);
       }
     }
+    assert(protect.size() <= links_.max_degree(lc));
     std::ranges::sort(candidates);
-    const std::vector<std::uint32_t> kept = select_neighbors(
-        std::span<const Candidate>(candidates), links_.max_degree(lc), protect, node_dist(vectors));
-    links_.set_neighbors(n, lc, kept);
+    return select_neighbors(std::span<const Candidate>(candidates), links_.max_degree(lc), protect,
+                            node_dist(vectors));
   }
 
   GraphParams params_;
@@ -319,6 +367,7 @@ class HnswGraph {
   std::size_t size_ = 0;
   std::uint32_t entry_ = 0;
   std::size_t top_ = 0;
+  std::size_t parent_fallbacks_ = 0;
 };
 
 extern template class HnswGraph<FlatLinkStore, GenerationVisited>;

@@ -24,7 +24,8 @@ struct IndexParams {
   std::uint64_t seed = 100;           // level generator seed: same seed + same inserts = same graph
 };
 
-/// Label used to pad batch results when the index holds fewer than k vectors.
+/// Label used to pad batch results when the index holds fewer than k vectors. Reserved: add()
+/// rejects it.
 inline constexpr std::uint64_t no_label = std::numeric_limits<std::uint64_t>::max();
 
 struct Neighbor {
@@ -51,8 +52,10 @@ class Index {
   Index& operator=(const Index&) = delete;
 
   /// Adds one vector under a caller-chosen label. With Metric::cosine the stored copy is
-  /// normalised. Throws InvalidArgument on a dims mismatch, a non-finite value, a duplicate
-  /// label, or a full index; the index is unchanged when it throws.
+  /// normalised. Throws InvalidArgument on a dims mismatch, a non-finite value, a vector whose
+  /// squared norm exceeds FLT_MAX / 4 (distances could overflow), a duplicate label, the reserved
+  /// label no_label, or a full index. Whatever it throws (std::bad_alloc included), the index is
+  /// unchanged.
   void add(std::span<const float> vector, std::uint64_t label);
 
   /// Adds every row of `vectors` with labels size(), size() + 1, ... (in row order). All checks
@@ -61,11 +64,12 @@ class Index {
 
   /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order.
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
-  /// on a non-finite value.
+  /// on a value add() would reject. `const`, but NOT safe to call concurrently (it reuses
+  /// per-index scratch; see the top of this file).
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
 
-  /// search() for every row of `queries` (see SearchResult for padding).
+  /// search() for every row of `queries` (see SearchResult for padding). Not concurrent-safe.
   [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k,
                                     std::size_t ef) const;
 

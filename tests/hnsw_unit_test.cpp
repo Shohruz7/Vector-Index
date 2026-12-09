@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "graph/hnsw.hpp"
+#include "graph_invariants.hpp"
 #include "vindex/brute_force.hpp"
 
 namespace {
@@ -144,26 +145,38 @@ TEST(HnswGraph, ParentIsNearestAndLinksBothWays) {
 }
 
 TEST(HnswGraph, ParentFallbackWhenCandidatesAreFull) {
-  // child_cap = 1 and many identical points: the nearest candidates fill up quickly, so the
-  // full-scan fallback must run, and every node still gets a parent below the cap.
+  // child_cap = 1 makes the tree a path: when node i is inserted, i - 1 is the only node below
+  // the cap, so parent(i) must be i - 1. With heavy duplication and ef_construction = 32 < n,
+  // i - 1 is often not among the candidates, so the full-scan fallback must run.
   constexpr std::uint32_t n = 40;
   Matrix<float> v(n, 2);
   for (std::uint32_t i = 0; i < n; ++i) {
-    v.row(i)[0] = static_cast<float>(i % 3);  // heavy duplication
+    v.row(i)[0] = static_cast<float>(i % 3);
   }
   Graph g(params(n, 2, 1));
   for (std::uint32_t i = 0; i < n; ++i) {
     g.insert(i, v);
+    ASSERT_EQ(vindex::test::check_invariants(g), "") << "after inserting " << i;
+    if (i > 0) {
+      EXPECT_EQ(g.parent(i), i - 1);
+    }
   }
-  std::vector<std::uint32_t> count(n, 0);
-  for (std::uint32_t i = 1; i < n; ++i) {
-    ASSERT_NE(g.parent(i), no_parent);
-    ++count[g.parent(i)];
-  }
+  EXPECT_GT(g.parent_fallbacks(), 0U);  // the fallback path really ran
+}
+
+TEST(HnswGraph, NoFallbackWhenCandidatesHaveRoom) {
+  // Default cap (M0 / 2) and distinct points: the closest candidate always has room.
+  constexpr std::uint32_t n = 30;
+  Matrix<float> v(n, 1);
   for (std::uint32_t i = 0; i < n; ++i) {
-    EXPECT_EQ(count[i], g.children(i)) << i;
-    EXPECT_LE(g.children(i), 1U) << i;
+    v.row(i)[0] = static_cast<float>(i);
   }
+  Graph g(params(n, 4));
+  for (std::uint32_t i = 0; i < n; ++i) {
+    g.insert(i, v);
+  }
+  EXPECT_EQ(g.parent_fallbacks(), 0U);
+  EXPECT_EQ(vindex::test::check_invariants(g), "");
 }
 
 TEST(HnswGraph, ExhaustiveSearchEqualsBruteForce) {
