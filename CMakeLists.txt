@@ -82,6 +82,7 @@ if(VINDEX_BUILD_TESTS)
     tests/graph_parts_test.cpp
     tests/hnsw_unit_test.cpp
     tests/index_test.cpp
+    tests/hnsw_property_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
