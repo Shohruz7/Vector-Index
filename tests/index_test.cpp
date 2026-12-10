@@ -294,4 +294,31 @@ TEST(IndexStats, MatchesTheGraph) {
   EXPECT_GE(s.level_counts.back(), 1U);  // the top level holds the entry point
 }
 
+TEST(IndexStats, CountsParentFallbacks) {
+  // Identical vectors with ef_construction 1: the only candidate soon has M0/2 = 2 children,
+  // so ADR 0012's full-scan fallback must run, and stats() must report it.
+  IndexParams p = small(2, 64);
+  p.m = 2;
+  p.ef_construction = 1;
+  Index idx(p);
+  Matrix<float> v(64, 2);
+  for (std::size_t i = 0; i < v.rows(); ++i) {
+    v.row(i)[0] = 1.0F;
+    v.row(i)[1] = 2.0F;
+  }
+  idx.add_batch(v);
+  EXPECT_GT(idx.stats().parent_fallbacks, 0U);
+}
+
+TEST(IndexStats, NoFallbacksOnSpreadOutPoints) {
+  Index idx(small(2, 64));
+  Matrix<float> v(64, 2);
+  for (std::size_t i = 0; i < v.rows(); ++i) {
+    v.row(i)[0] = static_cast<float>(i);
+    v.row(i)[1] = static_cast<float>(i % 7);
+  }
+  idx.add_batch(v);
+  EXPECT_EQ(idx.stats().parent_fallbacks, 0U);
+}
+
 }  // namespace

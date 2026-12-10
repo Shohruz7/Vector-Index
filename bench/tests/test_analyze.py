@@ -59,13 +59,21 @@ def test_single_point() -> None:
         analyze.qps_at([], 0.95)
 
 
-def test_interpolation_ignores_dominated_points_between_brackets() -> None:
+def test_interpolation_uses_the_nearest_frontier_points() -> None:
     pts = [pt(0.90, 1000), pt(0.94, 50), pt(1.00, 10)]  # all three are on the frontier
-    front = analyze.frontier(pts)
-    assert len(front) == 3
+    assert len(analyze.frontier(pts)) == 3
     r = analyze.qps_at(pts, 0.95)
     assert r.low.recall == 0.94
     assert math.isclose(math.log10(r.qps), math.log10(50) + (1 / 6) * (1 - math.log10(50)))
+
+
+def test_interpolation_ignores_a_dominated_point_between_the_brackets() -> None:
+    # (0.96, 50) is dominated by (0.97, 80): interpolating through it would give a lower QPS.
+    pts = [pt(0.90, 1000), pt(0.96, 50), pt(0.97, 80), pt(1.00, 10)]
+    r = analyze.qps_at(pts, 0.95)
+    assert (r.low.recall, r.high.recall) == (0.90, 0.97)
+    t = (0.95 - 0.90) / (0.97 - 0.90)
+    assert math.isclose(math.log10(r.qps), 3 + t * (math.log10(80) - 3))
 
 
 # ---- report on a session document ----
@@ -77,6 +85,11 @@ def _session(tmp_path: Path) -> dict:
             "name": f"{name}-{m}",
             "library": {"name": name, "version": "1", "build": build, "build_flags": None},
             "config": {"k": 10, "M": m, "ef_construction": 200},
+            "producer_env": {
+                "git_commit": "abcdef0123",
+                "git_dirty": False,
+                **({"sanitizers": "", "build_type": "RelWithDebInfo"} if name == "vindex" else {}),
+            },
             "points": [
                 {
                     "params": {"ef_search": ef},
@@ -102,6 +115,9 @@ def _session(tmp_path: Path) -> dict:
         "session": {
             "complete": True,
             "drift": {"flagged": False, "max_change": 0.02, "threshold": 0.1},
+            "resumes": [],
+            "hosts": [{"power": "ac", "pinning": "none"}],
+            "vindex_bench_built_by_sweep": True,
         },
         "runs": [
             run("vindex", None, 16, [(16, 0.90, 2000), (64, 1.0, 200)]),
@@ -130,7 +146,49 @@ def test_report_marks_uncitable_sessions(tmp_path: Path) -> None:
     s["env"]["git_dirty"] = True
     s["session"]["drift"]["flagged"] = True
     text, _ = analyze.report(s)
-    assert "**Not citable:** built from a dirty tree, drift check flagged." in text
+    assert "**Not citable:** session finished on a dirty tree, drift check flagged." in text
+
+
+@pytest.mark.parametrize(
+    ("mutate", "reason"),
+    [
+        (lambda s: s["runs"][2]["producer_env"].update(git_dirty=True), "measured on a dirty tree"),
+        (
+            lambda s: s["runs"][4]["producer_env"].update(git_commit="0" * 10),
+            "more than one commit",
+        ),
+        (lambda s: s["runs"][0]["producer_env"].update(sanitizers="thread"), "sanitizer build"),
+        (lambda s: s["runs"][0]["producer_env"].pop("sanitizers"), "sanitizer build"),
+        (
+            lambda s: s["runs"][0]["producer_env"].update(build_type="Debug"),
+            "not an optimised build",
+        ),
+        (lambda s: s["session"].update(vindex_bench_built_by_sweep=False), "not built by sweep.py"),
+        (
+            lambda s: s["session"]["hosts"].append({"power": "battery", "pinning": "none"}),
+            "battery",
+        ),
+        (
+            lambda s: s["session"]["hosts"].append({"power": "ac", "pinning": "taskset:1"}),
+            "pinning changed",
+        ),
+        (lambda s: s["env"].update(cpu_model="unknown"), "CPU model unknown"),
+    ],
+)
+def test_every_runs_provenance_is_checked(tmp_path: Path, mutate, reason: str) -> None:
+    """A resumed session can look clean at the end while its runs are not (review B2)."""
+    s = _session(tmp_path)
+    assert analyze.citability(s) == []
+    mutate(s)
+    assert any(reason in r for r in analyze.citability(s))
+
+
+def test_unstable_bracketing_point_is_marked_and_uncitable(tmp_path: Path) -> None:
+    s = _session(tmp_path)
+    s["runs"][0]["points"][1]["unstable"] = True  # vindex ef=64, the upper bracket
+    text, _ = analyze.report(s)
+    assert "(1.0000, unstable)" in text
+    assert "vindex's interpolation uses an unstable point" in text
 
 
 def test_full_portable_grid_gets_a_ratio(tmp_path: Path) -> None:

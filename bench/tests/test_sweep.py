@@ -34,6 +34,9 @@ GRID = {
 
 
 class FakeSweep(sweep.Sweep):
+    def setup(self) -> None:  # never build anything in a test
+        self._add_stage("setup_s", 0.0)
+
     def command_for(self, unit, dataset, efs, out, ids):  # every library is the fake producer
         return [
             sys.executable, str(FAKE), "--dataset", dataset, "--data-dir", str(self.data_dir),
@@ -47,7 +50,7 @@ def make(tmp_path: Path, data_dir: Path, grid: dict = GRID, **kw) -> FakeSweep:
     return FakeSweep(
         grid, json.dumps(grid).encode(), "siftsmall",
         data_dir=data_dir, work_root=tmp_path / "work", vindex_bench=Path("/nonexistent"),
-        cpu=None, log=lambda *_: None, **kw,
+        cpu=None, build_vindex=False, log=lambda *_: None, **kw,
     )  # fmt: skip
 
 
@@ -91,10 +94,13 @@ def test_units_follow_configs_by_arch() -> None:
 
 
 def test_drift_at_9_percent_passes_and_11_percent_is_flagged() -> None:
-    ok = sweep.drift_summary({"a": 100.0, "b": 50.0}, {"a": 91.0, "b": 50.0}, 0.10)
+    ok = sweep.drift_summary({"a": 100.0, "b": 50.0}, {"a": 109.0, "b": 50.0}, 0.10)
     bad = sweep.drift_summary({"a": 100.0, "b": 50.0}, {"a": 100.0, "b": 55.5}, 0.10)
     assert not ok["flagged"] and ok["max_change"] == pytest.approx(0.09)
     assert bad["flagged"] and bad["max_change"] == pytest.approx(0.11)
+    # Symmetric: the same 11% slowdown is flagged too.
+    slow = sweep.drift_summary({"a": 111.0}, {"a": 100.0}, 0.10)
+    assert slow["flagged"] and slow["max_change"] == pytest.approx(0.11)
     with pytest.raises(ValueError):
         sweep.drift_summary({"a": 1.0}, {"b": 1.0}, 0.1)
 
@@ -120,17 +126,26 @@ def test_end_to_end_merge_and_resume(tiny_siftsmall: Path, tmp_path: Path) -> No
     ses = doc["session"]
     assert set(ses["drift"]["start"]) == {"vindex", "hnswlib-portable"}
     assert not ses["drift"]["flagged"] and ses["complete"]
-    for stage in ("verify_data_s", "drift_start_s", "units_s", "drift_end_s", "merge_s", "total_s"):
+    stages = (
+        "load_data_s",
+        "setup_s",
+        "drift_start_s",
+        "units_s",
+        "drift_end_s",
+        "merge_s",
+        "total_s",
+    )
+    for stage in stages:
         assert stage in ses["stages"]
+    assert ses["stages"]["units_s"] > 0  # summed from the per-unit elapsed files
+    assert len(ses["hosts"]) == 1 and ses["vindex_bench_built_by_sweep"] is False
     assert doc["host"]["pinning"]
 
-    logs: list[str] = []
-    again = make(tmp_path, tiny_siftsmall)
-    again.log = logs.append
-    path2, doc2 = again.run(tmp_path / "out")
+    # A finished session is never silently reused (ADR 0010: a flagged one is remeasured).
+    with pytest.raises(sweep.GridError, match="already finished"):
+        make(tmp_path, tiny_siftsmall)
+    path2, _ = make(tmp_path, tiny_siftsmall, fresh=True).run(tmp_path / "out")
     assert path2 != path and path2.name.endswith("-r2.json")  # never overwrites
-    assert sum("skip" in line for line in logs) == 7  # 3 units + 2 x 2 drift
-    assert len(doc2["session"]["resumes"]) == 1
 
 
 def test_resume_on_another_commit_is_refused(tiny_siftsmall: Path, tmp_path: Path) -> None:
@@ -152,8 +167,14 @@ def test_failed_unit_stops_and_resumes(tiny_siftsmall: Path, tmp_path: Path, mon
     logs: list[str] = []
     s = make(tmp_path, tiny_siftsmall)
     s.log = logs.append
-    s.run(tmp_path / "out")
+    _, doc = s.run(tmp_path / "out")
     assert any("skip vindex-M8-efc50" in line for line in logs)
+    ses = doc["session"]
+    assert len(ses["resumes"]) == 1 and len(ses["hosts"]) == 2  # one host block per invocation
+    # The failed invocation's units still count in units_s.
+    assert ses["stages"]["units_s"] >= sum(
+        float(f.read_text()) for f in (s.work / "units").glob("*/elapsed_s")
+    )
 
 
 def test_producer_recall_must_match_its_ids(
@@ -172,3 +193,74 @@ def test_main_rejects_bad_grid_and_missing_binary(tmp_path: Path) -> None:
     good.write_text(json.dumps(GRID))
     rc = sweep.main(["--grid", str(good), "--dataset", "siftsmall", "--vindex-bench", "/nope"])
     assert rc == sweep.EXIT_BAD_ARGS
+
+
+def test_tie_aware_below_id_recall_is_a_bug(
+    tiny_siftsmall: Path, tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(sweep.recall, "tie_aware_recall", lambda *a, **kw: 0.5)
+    with pytest.raises(ValueError, match="tie-aware recall 0.5 is below id recall"):
+        make(tmp_path, tiny_siftsmall).run(tmp_path / "out")
+
+
+def test_setup_builds_vindex_and_hnswlib_before_measuring(tmp_path: Path, monkeypatch) -> None:
+    s = sweep.Sweep(
+        GRID, b"{}", "siftsmall", data_dir=tmp_path, work_root=tmp_path / "w",
+        vindex_bench=tmp_path / "vb", cpu=None, log=lambda *_: None,
+    )  # fmt: skip
+    calls: list = []  # patched after construction: __init__ runs git for the env block
+    monkeypatch.setattr(sweep.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(sweep.hnswlib_envs, "ensure", lambda build: calls.append(("env", build)))
+    s.setup()
+    assert ["cmake", "--build", "--preset", "release", "--target", "vindex-bench"] in calls
+    assert ("env", "portable") in calls
+
+
+def test_custom_binary_is_not_built_and_must_exist(tmp_path: Path) -> None:
+    s = sweep.Sweep(
+        {**GRID, "libraries": {"vindex": {}}}, b"{}", "siftsmall", data_dir=tmp_path,
+        work_root=tmp_path / "w", vindex_bench=tmp_path / "missing", cpu=None,
+        build_vindex=False, log=lambda *_: None,
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="not found"):
+        s.setup()
+
+
+def test_real_command_lines_parse(tmp_path: Path) -> None:
+    """The real argv (not the fake producer's) is accepted by the producer's own parser."""
+    import producer
+
+    grid = {**GRID, "min_sample_seconds": 0.00001, "spread": {"threshold": 0.1, "max_reruns": 2}}
+    s = sweep.Sweep(
+        grid, b"{}", "siftsmall", data_dir=tmp_path, work_root=tmp_path / "w",
+        vindex_bench=tmp_path / "vb", cpu=None, build_vindex=False, log=lambda *_: None,
+    )  # fmt: skip
+    cmd = s.command_for(
+        sweep.Unit("faiss", 16, 200), "siftsmall", [16, 64], tmp_path / "o", tmp_path / "i"
+    )
+    assert "1e-05" not in cmd and cmd[cmd.index("--min-sample-seconds") + 1] == "0.000010"
+    args = producer.parse_args(cmd[2:])
+    assert args.min_sample_seconds == pytest.approx(0.00001) and tuple(args.ef_search) == (16, 64)
+
+
+def test_linux_without_taskset_refuses_unless_no_pin(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(sweep.sys, "platform", "linux")
+    monkeypatch.setattr(sweep.shutil, "which", lambda _: None)
+    kw = {"data_dir": tmp_path, "work_root": tmp_path / "w", "vindex_bench": tmp_path / "vb",
+          "cpu": 1, "build_vindex": False, "log": lambda *_: None}  # fmt: skip
+    with pytest.raises(sweep.GridError, match="taskset not found"):
+        sweep.Sweep(GRID, b"{}", "siftsmall", **kw)
+    assert sweep.Sweep(GRID, b"{}", "siftsmall", no_pin=True, **kw).taskset == []
+
+
+def test_merge_failure_is_not_resumable(tmp_path: Path, monkeypatch) -> None:
+    grid = tmp_path / "g.json"
+    grid.write_text(json.dumps(GRID))
+
+    def boom(self, out_dir):
+        raise ValueError("ids disagree")
+
+    monkeypatch.setattr(sweep.Sweep, "run", boom)
+    rc = sweep.main(["--grid", str(grid), "--dataset", "siftsmall", "--vindex-bench", "/bin/sh",
+                     "--work-root", str(tmp_path / "w"), "--out-dir", str(tmp_path / "o")])  # fmt: skip
+    assert rc == sweep.EXIT_NOT_RESUMABLE

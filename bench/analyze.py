@@ -143,15 +143,44 @@ def portable_has_full_grid(session: dict) -> bool:
     return len(runs) == full
 
 
-def citability(session: dict) -> list[str]:
-    """Reasons the session may not be cited (ADR 0010); empty when it may."""
+def citability(session: dict, at_target: dict[str, AtTarget] | None = None) -> list[str]:
+    """Reasons the session may not be cited (ADR 0010); empty when it may. Checks every run's
+    own provenance, not just the invocation that finished the session: a resumed session can
+    otherwise mix code states, binaries or power sources and still look clean."""
     reasons = []
-    if session["env"].get("git_dirty"):
-        reasons.append("built from a dirty tree")
-    if not session["session"]["complete"]:
+    ses, env = session["session"], session["env"]
+    commit = env.get("git_commit")
+    if env.get("git_dirty") is not False:
+        reasons.append("session finished on a dirty tree")
+    runs = session["runs"]
+    if any(r["producer_env"].get("git_dirty") is not False for r in runs):
+        reasons.append("a run was measured on a dirty tree")
+    if any(r["producer_env"].get("git_commit") != commit for r in runs):
+        reasons.append("runs from more than one commit")
+    if env.get("cpu_model", "unknown") == "unknown":
+        reasons.append("CPU model unknown")
+    vindex = [r for r in runs if library_key(r) == "vindex"]
+    if vindex:
+        if not ses.get("vindex_bench_built_by_sweep"):
+            reasons.append("vindex-bench not built by sweep.py (binary may not match the commit)")
+        if any(r["producer_env"].get("sanitizers", "missing") != "" for r in vindex):
+            reasons.append("vindex-bench is a sanitizer build (or does not record its sanitizers)")
+        if any(
+            r["producer_env"].get("build_type") not in ("Release", "RelWithDebInfo") for r in vindex
+        ):
+            reasons.append("vindex-bench is not an optimised build")
+    if not ses["complete"]:
         reasons.append("session incomplete")
-    if session["session"]["drift"]["flagged"]:
+    if ses["drift"]["flagged"]:
         reasons.append("drift check flagged")
+    hosts = ses.get("hosts") or [session["host"]]
+    if any(h.get("power") == "battery" for h in hosts):
+        reasons.append("ran on battery for at least one invocation")
+    if len({h.get("pinning") for h in hosts}) > 1:
+        reasons.append("pinning changed between invocations")
+    for lib, r in (at_target or {}).items():
+        if any(p is not None and p.unstable for p in (r.low, r.high)):
+            reasons.append(f"{lib}'s interpolation uses an unstable point")
     return reasons
 
 
@@ -182,7 +211,10 @@ def report(session: dict, target: float = TARGET) -> tuple[str, dict]:
             f"(threshold {session['session']['drift']['threshold']})."
         ),
     ]
-    reasons = citability(session)
+    resumes = len(session["session"].get("resumes", []))
+    if resumes:
+        lines.append(f"Resumed {resumes} time(s); every run's provenance is checked below.")
+    reasons = citability(session, results)
     if reasons:
         lines.append(f"**Not citable:** {', '.join(reasons)}.")
     lines += [
@@ -192,8 +224,12 @@ def report(session: dict, target: float = TARGET) -> tuple[str, dict]:
     ]
     for lib in libs:
         r = results[lib]
+
+        def tag(p: Point) -> str:
+            return f"{p.params} ({p.recall:.4f}{', unstable' if p.unstable else ''})"
+
         between = (
-            f"{r.low.params} ({r.low.recall:.4f}) – {r.high.params} ({r.high.recall:.4f})"
+            f"{tag(r.low)} – {tag(r.high)}"
             if r.low and r.high and r.low != r.high
             else (f"exact: {r.low.params}" if r.low else "—")
         )

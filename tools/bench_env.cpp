@@ -127,6 +127,9 @@ nlohmann::json collect_env() {
       {"os", os},
       {"compiler", compiler()},
       {"build_type", VINDEX_BUILD_TYPE},
+      // Empty for a release build. The tsan preset is also RelWithDebInfo, so build_type alone
+      // can't tell a sanitizer binary apart; bench/analyze.py refuses to cite one.
+      {"sanitizers", VINDEX_SANITIZERS},
       {"hardware_threads", std::thread::hardware_concurrency()},
       {"library_version", std::string(vindex::version())},
       {"timestamp_utc", std::format("{:%FT%TZ}", now)},

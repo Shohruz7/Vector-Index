@@ -56,8 +56,11 @@ class FaissAdapter:
 
     def batch(self, queries: np.ndarray, k: int) -> np.ndarray:
         _, ids = self._index.search(self._prep(queries), k)
-        out = ids.astype(np.int64).astype(np.uint64)  # negative (padding) wraps to a huge value
-        out[ids < 0] = producer.NO_LABEL
+        return ids
+
+    def labels(self, raw: np.ndarray) -> np.ndarray:
+        out = raw.astype(np.int64).astype(np.uint64)  # negative (padding) wraps to a huge value
+        out[raw < 0] = producer.NO_LABEL
         return out
 
     def single(self, query: np.ndarray, k: int) -> None:

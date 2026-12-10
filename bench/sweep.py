@@ -18,8 +18,13 @@ commit is refused (use --fresh to start over).
 Pinning: on Linux every subprocess runs under `taskset -c <cpu>` (its SMT siblings stay idle,
 since nothing else runs). On macOS the producers set QoS user-interactive themselves.
 
+Provenance (ADR 0010 citability): sweep.py builds vindex-bench itself (release preset) at the
+start of every invocation, so the binary matches the tree it records; each invocation's host
+block (power, pinning) is kept; a finished session is never silently reused.
+
 Exit codes: 0 ok · 1 a unit failed (state kept; rerun to resume) · 2 bad arguments or grid ·
-3 drift check flagged (the results file is still written, with drift.flagged = true).
+3 drift check flagged (the results file is still written, with drift.flagged = true) ·
+4 merge or validation failed (not resumable: rerunning changes nothing; investigate, then --fresh).
 """
 
 from __future__ import annotations
@@ -50,7 +55,7 @@ GRID_KEYS = {
     "name", "k", "runs", "warmup", "min_sample_seconds", "seed", "ef_search", "builds",
     "libraries", "drift", "spread", "max_queries",
 }  # fmt: skip
-EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT = 1, 2, 3
+EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT, EXIT_NOT_RESUMABLE = 1, 2, 3, 4
 
 
 class GridError(ValueError):
@@ -71,6 +76,11 @@ def _number(x: object, what: str, *, positive: bool) -> float:
     if not isinstance(x, (int, float)) or isinstance(x, bool) or x < 0 or (positive and x == 0):
         raise GridError(f"{what}: expected a number {'> 0' if positive else '>= 0'}, got {x!r}")
     return float(x)
+
+
+def _decimal(x: float) -> str:
+    """Plain decimal for a command line: str(1e-05) is '1e-05', which the C++ parser rejects."""
+    return f"{float(x):.6f}"
 
 
 def arch() -> str:
@@ -174,10 +184,11 @@ def units_for(grid: dict, machine_arch: str) -> list[Unit]:
 
 
 def drift_summary(start: dict[str, float], end: dict[str, float], threshold: float) -> dict:
-    """max |end - start| / start over libraries; flagged when it exceeds the threshold."""
+    """max over libraries of max(start, end) / min(start, end) - 1, so a slowdown and a speedup
+    of the same size count the same; flagged when it exceeds the threshold."""
     if set(start) != set(end):
         raise ValueError(f"drift: start has {sorted(start)}, end has {sorted(end)}")
-    changes = [abs(end[lib] - start[lib]) / start[lib] for lib in start]
+    changes = [max(start[lib], end[lib]) / min(start[lib], end[lib]) - 1 for lib in start]
     max_change = max(changes) if changes else None
     return {
         "threshold": threshold,
@@ -206,6 +217,8 @@ class Sweep:
         vindex_bench: Path,
         cpu: int | None,
         fresh: bool = False,
+        build_vindex: bool = True,
+        no_pin: bool = False,
         log=print,
     ) -> None:
         self.grid, self.dataset, self.data_dir = grid, dataset, data_dir
@@ -213,12 +226,15 @@ class Sweep:
         self.id = session_id(dataset, grid_bytes)
         self.work = work_root / self.id
         self.vindex_bench = vindex_bench
+        self.build_vindex = build_vindex
         self.log = log
-        self.env = envinfo.collect_env(packages=("numpy", "hnswlib", "faiss-cpu"))
+        # hnswlib is measured from its own environments (hnswlib_envs.py), not this one.
+        self.env = envinfo.collect_env(packages=("numpy", "faiss-cpu"))
+        linux = sys.platform.startswith("linux")
+        if linux and cpu is not None and not no_pin and not shutil.which("taskset"):
+            raise GridError("taskset not found: ADR 0010 pins every Linux run (or pass --no-pin)")
         self.taskset = (
-            ["taskset", "-c", str(cpu)]
-            if cpu is not None and sys.platform.startswith("linux") and shutil.which("taskset")
-            else []
+            ["taskset", "-c", str(cpu)] if linux and cpu is not None and not no_pin else []
         )
         self.cpu = cpu if self.taskset else None
         if fresh and self.work.exists():
@@ -231,6 +247,11 @@ class Sweep:
     def _load_state(self) -> dict:
         if self.state_path.exists():
             state = json.loads(self.state_path.read_text())
+            if state.get("finished_utc"):
+                raise GridError(
+                    f"session {self.id} already finished at {state['finished_utc']}: rerun with "
+                    "--fresh to measure again (a flagged session must be remeasured, not reused)"
+                )
             if state["git_commit"] != self.env["git_commit"]:
                 raise GridError(
                     f"work dir {self.work} belongs to commit {state['git_commit'][:7]}, this is "
@@ -244,6 +265,7 @@ class Sweep:
             "started_utc": _now(),
             "resumes": [],
             "stages": {},
+            "hosts": [],
         }
 
     def _save_state(self) -> None:
@@ -274,8 +296,8 @@ class Sweep:
             "--ef-search", ",".join(map(str, efs)), "--k", str(g["k"]),
             "--runs", str(g["runs"]), "--warmup", str(g["warmup"]),
             "--seed", str(g.get("seed", 100)),
-            "--min-sample-seconds", str(g.get("min_sample_seconds", 0.0)),
-            "--spread-threshold", str(spread.get("threshold", 0.10)),
+            "--min-sample-seconds", _decimal(g.get("min_sample_seconds", 0.0)),
+            "--spread-threshold", _decimal(spread.get("threshold", 0.10)),
             "--max-reruns", str(spread.get("max_reruns", 2)),
             "--ids-dir", str(ids), "--out", str(out),
         ]  # fmt: skip
@@ -286,10 +308,10 @@ class Sweep:
         if unit.library == "faiss":
             return [sys.executable, str(BENCH / "run_faiss.py"), *common]
         build = unit.library.removeprefix("hnswlib-")
-        py = hnswlib_envs.ensure(build)
+        env = hnswlib_envs.ensure(build)
         return [
-            str(py), str(BENCH / "run_hnswlib.py"), *common,
-            "--build", build, "--build-flags", hnswlib_envs.BUILD_FLAGS[build],
+            str(env.python), str(BENCH / "run_hnswlib.py"), *common,
+            "--build", build, "--build-flags", env.flags,
         ]  # fmt: skip
 
     def run_unit(self, unit: Unit, dataset: str, efs: list[int], where: Path) -> dict:
@@ -321,38 +343,73 @@ class Sweep:
     def drift(self, phase: str) -> dict[str, float]:
         d = self.grid["drift"]
         values = {}
-        start = time.perf_counter()
         for lib in self.grid["libraries"]:
             unit = Unit(lib, d["M"], d["ef_construction"])
             doc = self.run_unit(
                 unit, d["dataset"], [d["ef_search"]], self.work / f"drift-{phase}" / lib
             )
             values[lib] = doc["points"][0]["qps"]["median"]
-        self._add_stage(f"drift_{phase}_s", time.perf_counter() - start)
         return values
 
+    def _elapsed(self, subdir: str) -> float:
+        """Wall time of every unit under work/<subdir>, across all invocations (resume-safe)."""
+        return sum(float(f.read_text()) for f in (self.work / subdir).glob("*/elapsed_s"))
+
+    def setup(self) -> None:
+        """Builds what the session measures, before the first measurement: vindex-bench from
+        this tree (release preset) and the hnswlib environments."""
+        t = time.perf_counter()
+        if "vindex" in self.grid["libraries"]:
+            if self.build_vindex:
+                self.log("  build vindex-bench (release preset)")
+                if not (envinfo.REPO / "build/release/CMakeCache.txt").exists():
+                    subprocess.run(["cmake", "--preset", "release"], cwd=envinfo.REPO, check=True,
+                                   stdout=subprocess.DEVNULL)  # fmt: skip
+                subprocess.run(
+                    ["cmake", "--build", "--preset", "release", "--target", "vindex-bench"],
+                    cwd=envinfo.REPO, check=True, stdout=subprocess.DEVNULL,
+                )  # fmt: skip
+            elif not self.vindex_bench.exists():
+                raise RuntimeError(f"{self.vindex_bench} not found")
+        for lib in self.grid["libraries"]:
+            if lib.startswith("hnswlib-"):
+                hnswlib_envs.ensure(lib.removeprefix("hnswlib-"))
+        self._add_stage("setup_s", time.perf_counter() - t)
+
     def run(self, out_dir: Path) -> tuple[Path, dict]:
-        total_start = time.perf_counter()
+        invocation_start = time.perf_counter()
+        # One host block per invocation: power or pinning changing between resumes is visible.
+        self.state["hosts"].append({"at_utc": _now(), **self.host()})
+        self.state["vindex_bench_built_by_sweep"] = self.build_vindex
         self._save_state()
-        t = time.perf_counter()
-        ds = datasets.load(self.dataset, self.data_dir, self.grid.get("max_queries"))
-        datasets.load(self.grid["drift"]["dataset"], self.data_dir)  # fail now, not at the end
-        self._add_stage("verify_data_s", time.perf_counter() - t)
+        try:
+            t = time.perf_counter()
+            # Only checks the files load; the session dataset itself is loaded again at merge.
+            datasets.load(self.dataset, self.data_dir, self.grid.get("max_queries"))
+            datasets.load(self.grid["drift"]["dataset"], self.data_dir)
+            self._add_stage("load_data_s", time.perf_counter() - t)
+            self.setup()
 
-        start = self.drift("start")
-        t = time.perf_counter()
-        runs = [
-            (u, self.run_unit(u, self.dataset, self.grid["ef_search"], self.work / "units" / u.key))
-            for u in units_for(self.grid, arch())
-        ]
-        self._add_stage("units_s", time.perf_counter() - t)
-        end = self.drift("end")
+            start = self.drift("start")
+            runs = []
+            for u in units_for(self.grid, arch()):
+                where = self.work / "units" / u.key
+                runs.append((u, self.run_unit(u, self.dataset, self.grid["ef_search"], where)))
+            end = self.drift("end")
 
-        t = time.perf_counter()
-        session = self.merge(ds, runs, drift_summary(start, end, self.grid["drift"]["threshold"]))
-        self._add_stage("merge_s", time.perf_counter() - t)
-        self._add_stage("total_s", time.perf_counter() - total_start)
-        session["session"]["stages"] = dict(self.state["stages"])
+            t = time.perf_counter()
+            ds = datasets.load(self.dataset, self.data_dir, self.grid.get("max_queries"))
+            drift = drift_summary(start, end, self.grid["drift"]["threshold"])
+            session = self.merge(ds, runs, drift)
+            self._add_stage("merge_s", time.perf_counter() - t)
+        finally:
+            self._add_stage("total_s", time.perf_counter() - invocation_start)
+        session["session"]["stages"] = {
+            **self.state["stages"],
+            "drift_start_s": self._elapsed("drift-start"),
+            "units_s": self._elapsed("units"),
+            "drift_end_s": self._elapsed("drift-end"),
+        }
         session["session"]["finished_utc"] = _now()
         schema.validate(session)
         name = f"sweep-{self.dataset}-{self.grid['name']}"
@@ -360,7 +417,21 @@ class Sweep:
             session,
             out_dir / f"{name}-{envinfo.date_stamp(self.env)}-{envinfo.short_sha(self.env)}.json",
         )
+        self.state["finished_utc"] = session["session"]["finished_utc"]
+        self._save_state()
         return path, session
+
+    def host(self) -> dict:
+        return envinfo.host_info(self.pinning(), cpu=self.cpu or 0)
+
+    def _host_block(self, merged: list[dict]) -> dict:
+        """The first invocation's host block. On macOS, pinning is what the producers actually
+        got (their QoS call can fail), not what was asked for."""
+        host = {key: v for key, v in self.state["hosts"][0].items() if key != "at_utc"}
+        if not self.taskset:
+            seen = sorted({r["producer_env"].get("pinning", "unknown") for r in merged})
+            host["pinning"] = "; ".join(seen)
+        return host
 
     def merge(self, ds: datasets.Dataset, runs: list[tuple[Unit, dict]], drift: dict) -> dict:
         k = self.grid["k"]
@@ -381,9 +452,16 @@ class Sweep:
                         f"{unit.key} ef={p['params']['ef_search']}: producer reported recall "
                         f"{p['recall_at_k']}, its ids give {mine}"
                     )
-                p["recall_at_k_tie_aware"] = recall.tie_aware_recall(
+                tie = recall.tie_aware_recall(
                     ids, ds.queries, ds.base, ds.groundtruth, k, ds.metric
                 )
+                # Every id hit is also a tie-aware hit; below by more than rounding is a bug.
+                if tie < mine - 1e-9:
+                    raise ValueError(
+                        f"{unit.key} ef={p['params']['ef_search']}: tie-aware recall {tie} is "
+                        f"below id recall {mine}"
+                    )
+                p["recall_at_k_tie_aware"] = tie
             run = {
                 key: v
                 for key, v in doc.items()
@@ -403,7 +481,7 @@ class Sweep:
                 "metric": ds.metric,
             },
             "env": self.env,
-            "host": envinfo.host_info(self.pinning(), cpu=self.cpu or 0),
+            "host": self._host_block(merged),
             "config": {
                 "grid": self.grid["name"],
                 "grid_sha256": self.grid_sha,
@@ -414,6 +492,8 @@ class Sweep:
                 "started_utc": self.state["started_utc"],
                 "finished_utc": None,
                 "resumes": self.state["resumes"],
+                "hosts": self.state["hosts"],
+                "vindex_bench_built_by_sweep": self.state["vindex_bench_built_by_sweep"],
                 "complete": True,
                 "stages": {},
                 "drift": {
@@ -437,19 +517,28 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data-dir", type=Path, default=envinfo.REPO / "data")
     p.add_argument("--out-dir", type=Path, default=BENCH / "results")
     p.add_argument("--work-root", type=Path, default=BENCH / "work")
-    p.add_argument("--vindex-bench", type=Path, default=envinfo.REPO / "build/release/vindex-bench")
+    p.add_argument("--vindex-bench", type=Path, default=None,
+                   help="use this binary instead of building build/release/vindex-bench "
+                        "(the session is then not citable)")  # fmt: skip
     p.add_argument("--cpu", type=int, default=1, help="Linux: logical CPU for taskset (default 1)")
     p.add_argument("--fresh", action="store_true", help="discard this session's work dir first")
+    p.add_argument("--no-pin", action="store_true", help="Linux: run without taskset (not citable)")
     a = p.parse_args(argv)
     try:
         grid_bytes = a.grid.read_bytes()
         grid = validate_grid(json.loads(grid_bytes))
-        if "vindex" in grid["libraries"] and not a.vindex_bench.exists():
-            raise GridError(f"{a.vindex_bench} not found: run `make release` first")
+        default_binary = a.vindex_bench is None
+        vindex_bench = a.vindex_bench or envinfo.REPO / "build/release/vindex-bench"
+        if not default_binary and "vindex" in grid["libraries"] and not vindex_bench.exists():
+            raise GridError(f"{vindex_bench} not found")
+        a.out_dir.mkdir(parents=True, exist_ok=True)  # fail now, not after hours of units
+        probe = a.out_dir / ".sweep-write-test"
+        probe.write_text("")
+        probe.unlink()
         sweep = Sweep(
             grid, grid_bytes, a.dataset,
-            data_dir=a.data_dir, work_root=a.work_root, vindex_bench=a.vindex_bench,
-            cpu=a.cpu, fresh=a.fresh,
+            data_dir=a.data_dir, work_root=a.work_root, vindex_bench=vindex_bench,
+            cpu=a.cpu, fresh=a.fresh, build_vindex=default_binary, no_pin=a.no_pin,
         )  # fmt: skip
     except (OSError, json.JSONDecodeError, GridError) as e:
         print(f"sweep.py: {e}", file=sys.stderr)
@@ -460,13 +549,17 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, datasets.DatasetError, subprocess.CalledProcessError) as e:
         print(f"sweep.py: {e}\nrerun the same command to resume", file=sys.stderr)
         return EXIT_UNIT_FAILED
+    except (ValueError, schema.SchemaError, OSError) as e:
+        print(f"sweep.py: {e}\nnot resumable: rerunning changes nothing", file=sys.stderr)
+        return EXIT_NOT_RESUMABLE
     drift = session["session"]["drift"]
     print(
         f"wrote {path}\ndrift max change {drift['max_change']:.3f} (threshold {drift['threshold']})"
     )
     if drift["flagged"]:
         print(
-            "sweep.py: drift check FLAGGED: the machine changed speed during the session",
+            "sweep.py: drift check FLAGGED: the machine changed speed during the session; "
+            "remeasure with --fresh",
             file=sys.stderr,
         )
         return EXIT_DRIFT

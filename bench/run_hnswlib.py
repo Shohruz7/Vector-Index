@@ -40,7 +40,10 @@ class HnswlibAdapter:
 
     def batch(self, queries: np.ndarray, k: int) -> np.ndarray:
         labels, _ = self._index.knn_query(queries, k=k, num_threads=1)
-        return labels.astype(np.uint64)
+        return labels
+
+    def labels(self, raw: np.ndarray) -> np.ndarray:
+        return raw.astype(np.uint64)
 
     def single(self, query: np.ndarray, k: int) -> None:
         # Includes one Python call (a few µs); recorded as such in bench/SCHEMA.md.

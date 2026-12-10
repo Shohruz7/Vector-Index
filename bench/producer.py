@@ -43,7 +43,12 @@ class Adapter(Protocol):
     def set_ef(self, ef: int) -> None: ...
 
     def batch(self, queries: np.ndarray, k: int) -> np.ndarray:
-        """Ids (n_queries, k) as uint64, padding NO_LABEL."""
+        """The library's own batch search result, unconverted (this call is what is timed)."""
+        ...
+
+    def labels(self, raw: np.ndarray) -> np.ndarray:
+        """`batch`'s result as uint64 ids (n_queries, k), padding NO_LABEL. Not timed: the
+        C++ side does no conversion either."""
         ...
 
     def single(self, query: np.ndarray, k: int) -> None: ...
@@ -104,7 +109,7 @@ def run(
             return time.perf_counter() - t0
 
         measured = timing.measure_qps(one_pass, nq, cfg.sampling)
-        ids = last["ids"]
+        ids = adapter.labels(last["ids"])
         latencies = []
         for _ in range(cfg.runs):
             for q in ds.queries:
@@ -184,7 +189,7 @@ def _efs(text: str) -> tuple[int, ...]:
     return out
 
 
-def main(adapter_factory, description: str, argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None = None, description: str = "") -> argparse.Namespace:
     """CLI shared by run_hnswlib.py and run_faiss.py (the arguments bench/sweep.py passes)."""
     p = argparse.ArgumentParser(description=description)
     p.add_argument("--dataset", required=True, choices=("siftsmall", "sift1m", "glove100"))
@@ -204,7 +209,11 @@ def main(adapter_factory, description: str, argv: list[str] | None = None) -> in
     p.add_argument("--build-flags")
     p.add_argument("--ids-dir", type=Path)
     p.add_argument("--out", type=Path, required=True, help="run document (JSON) to write")
-    a = p.parse_args(argv)
+    return p.parse_args(argv)
+
+
+def main(adapter_factory, description: str, argv: list[str] | None = None) -> int:
+    a = parse_args(argv, description)
 
     cfg = Config(
         m=a.m,

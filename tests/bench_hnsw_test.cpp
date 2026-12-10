@@ -163,12 +163,28 @@ TEST(MeasureQps, StillNoisyAfterMaxRerunsIsUnstable) {
   EXPECT_DOUBLE_EQ(r.spread, (10.0 - 5.0) / 7.5);
 }
 
-TEST(MeasureQps, SpreadAtTheThresholdIsAccepted) {
-  // 100 and 110 QPS: median 105, spread 10/105 ~ 0.095 <= 0.1, so no rerun.
-  Script s{.durations = {1.0, 1.0 / 1.1}};
+TEST(MeasureQps, SpreadExactlyAtTheThresholdIsAccepted) {
+  // Durations 1, 1, 0.5 s for 100 queries: 100, 100, 200 QPS, median 100, spread (200-100)/100
+  // = 1.0 exactly (every value is exact in binary). spread <= threshold, so no rerun.
+  Script s{.durations = {1.0, 1.0, 0.5}};
   const auto r =
-      measure_qps([&s] { return s(); }, 100, QpsSampling{.runs = 2, .spread_threshold = 0.1});
+      measure_qps([&s] { return s(); }, 100, QpsSampling{.runs = 3, .spread_threshold = 1.0});
+  EXPECT_DOUBLE_EQ(r.spread, 1.0);
   EXPECT_EQ(r.reruns, 0U);
+  EXPECT_FALSE(r.unstable);
+}
+
+TEST(MeasureQps, SpreadJustAboveTheThresholdIsResampled) {
+  Script s{.durations = {1.0, 1.0, 0.5, 1.0, 1.0, 1.0}};
+  const auto r = measure_qps([&s] { return s(); }, 100,
+                             QpsSampling{.runs = 3, .spread_threshold = 0.999});
+  EXPECT_EQ(r.reruns, 1U);
+  EXPECT_FALSE(r.unstable);
+}
+
+TEST(ParseArgs, HnswOnlyFlagsAreRejectedForBruteForce) {
+  const std::vector<std::string_view> args = {"--dataset", "siftsmall", "--m", "16"};
+  EXPECT_THROW((void)vindex::bench::parse_args(args), vindex::InvalidArgument);
 }
 
 TEST(MeasureQps, MinSampleSecondsRepeatsTheQuerySet) {
