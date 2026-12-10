@@ -26,6 +26,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-09 | Layer 0 guaranteed strongly connected via a protected spanning tree (deviation from SPEC §4) | [0012](adr/0012-layer0-reachability.md) (accepted) |
 | 2026-12-09 | Vectors and queries with ‖v‖² > FLT_MAX/4 are rejected (distances stay finite); insert is all-or-nothing | — ([M2 decisions](progress/M2-hnsw/decisions.md)) |
 | 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | — (goes into ADR 0010) |
+| 2026-12-10 | CI: ARM + gcc ASan job runs with `detect_stack_use_after_return=0` (75 min → seconds); every ctest has `--timeout 600` | — (`.github/workflows/ci.yml` comment has the measurements) |
 
 ## Open questions for the human
 See [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions) (parent-fallback cost at scale; recall cost of pinned slots; both measured in M3).
