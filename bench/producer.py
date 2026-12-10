@@ -13,7 +13,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -58,7 +58,7 @@ class Config:
     runs: int = 3
     warmup: int = 1
     seed: int = 100
-    sampling: timing.Sampling = timing.Sampling()
+    sampling: timing.Sampling = field(default_factory=timing.Sampling)
     max_queries: int | None = None
     build: str | None = None  # hnswlib: "shipped" | "portable"
     build_flags: str | None = None
@@ -98,7 +98,7 @@ def run(
             adapter.batch(ds.queries, cfg.k)
         last: dict[str, np.ndarray] = {}
 
-        def one_pass() -> float:
+        def one_pass(last: dict[str, np.ndarray] = last) -> float:
             t0 = time.perf_counter()
             last["ids"] = adapter.batch(ds.queries, cfg.k)
             return time.perf_counter() - t0
