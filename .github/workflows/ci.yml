@@ -27,6 +27,11 @@ jobs:
       CC: ${{ matrix.compiler.cc }}
       CXX: ${{ matrix.compiler.cxx }}
       VINDEX_REQUIRE_DATA: "1"   # the siftsmall recall test fails instead of skipping
+      # gcc's ASan stack-use-after-return check is pathologically slow on ARM: this job took 75 min
+      # in CI. In an ubuntu:24.04 arm64 container (gcc 13.3), turning it off took the loader test
+      # from 202 s to 0.33 s and the whole suite to 13.4 s. Off for this one job only; x86 gcc
+      # and both clang jobs keep their defaults.
+      ASAN_OPTIONS: ${{ (matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'gcc') && 'detect_stack_use_after_return=0' || '' }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
@@ -37,10 +42,12 @@ jobs:
           key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
       - name: Fetch siftsmall (recall test needs it)
         run: ./scripts/fetch_data.sh siftsmall
+      # --timeout 600 on every ctest: a hung test fails after 10 min instead of holding the job
+      # until GitHub's 6-hour limit.
       - name: Debug + ASan/UBSan
-        run: cmake --preset dev && cmake --build --preset dev && ctest --preset dev
+        run: cmake --preset dev && cmake --build --preset dev && ctest --preset dev --timeout 600
       - name: Release (catches optimiser-only bugs)
-        run: cmake --preset release && cmake --build --preset release && ctest --preset release
+        run: cmake --preset release && cmake --build --preset release && ctest --preset release --timeout 600
 
   tsan:
     runs-on: ubuntu-latest
@@ -55,7 +62,7 @@ jobs:
           key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
       - name: Fetch siftsmall (recall test needs it)
         run: ./scripts/fetch_data.sh siftsmall
-      - run: cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
+      - run: cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan --timeout 600
 
   bench-harness:
     runs-on: ubuntu-latest
