@@ -40,6 +40,18 @@ struct SearchResult {
   Matrix<float> distances;
 };
 
+/// Build-time counters (Index::stats). Computed from state the index keeps anyway, so search pays
+/// nothing for them.
+struct IndexStats {
+  std::size_t size = 0;
+  std::size_t top_level = 0;  // 0 for an empty index
+  /// Inserts whose parent came from the full-scan fallback instead of the candidate list
+  /// (ADR 0012); each one cost an O(size * dims) scan.
+  std::size_t parent_fallbacks = 0;
+  /// level_counts[l] = number of vectors whose top layer is l; sums to size.
+  std::vector<std::size_t> level_counts;
+};
+
 class Index {
  public:
   /// Throws InvalidArgument (naming the field) if a parameter is out of range.
@@ -78,6 +90,9 @@ class Index {
   [[nodiscard]] std::size_t dims() const noexcept;
   [[nodiscard]] Metric metric() const noexcept;
   [[nodiscard]] const IndexParams& params() const noexcept;
+  /// O(size()) to compute (the level histogram); call it between builds and searches, not in a
+  /// hot loop.
+  [[nodiscard]] IndexStats stats() const;
 
  private:
   struct Impl;

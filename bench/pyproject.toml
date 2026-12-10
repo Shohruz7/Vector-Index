@@ -4,8 +4,15 @@ version = "0.1.0"
 description = "Comparison harness (hnswlib, FAISS), sweeps and plots; results go to bench/results/"
 requires-python = ">=3.12"
 # hnswlib: the baseline (SPEC §12.1). h5py: GloVe-100 is only distributed as HDF5.
-# M3 adds faiss-cpu and matplotlib.
-dependencies = ["numpy>=2.1", "hnswlib>=0.8.0", "h5py>=3.12"]
+# faiss-cpu: the second baseline (IndexHNSWFlat); the only maintained CPU wheel (the alternative
+# is building FAISS from source). matplotlib: the recall/QPS plots (analyze.py).
+dependencies = [
+    "numpy>=2.1",
+    "hnswlib>=0.8.0",
+    "h5py>=3.12",
+    "faiss-cpu>=1.16",
+    "matplotlib>=3.9",
+]
 
 [dependency-groups]
 dev = ["ruff>=0.6", "pytest>=8.3"]

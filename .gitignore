@@ -26,3 +26,5 @@ dist/
 *.fvecs
 *.ivecs
 *.hdf5
+bench/.venv-hnswlib-*/
+bench/work/

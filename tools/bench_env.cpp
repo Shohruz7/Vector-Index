@@ -15,6 +15,7 @@
 #include "vindex/version.hpp"
 
 #ifdef __APPLE__
+#include <pthread/qos.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -126,10 +127,35 @@ nlohmann::json collect_env() {
       {"os", os},
       {"compiler", compiler()},
       {"build_type", VINDEX_BUILD_TYPE},
+      // Empty for a release build. The tsan preset is also RelWithDebInfo, so build_type alone
+      // can't tell a sanitizer binary apart; bench/analyze.py refuses to cite one.
+      {"sanitizers", VINDEX_SANITIZERS},
       {"hardware_threads", std::thread::hardware_concurrency()},
       {"library_version", std::string(vindex::version())},
       {"timestamp_utc", std::format("{:%FT%TZ}", now)},
   };
+}
+
+std::string apply_qos_and_describe_pinning() {
+#ifdef __APPLE__
+  // macOS has no public way to pin a thread to a core; user-interactive QoS is the strongest
+  // request for performance cores.
+  const int rc = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+  return rc == 0 ? "none (macOS QoS user-interactive)" : "none (macOS QoS request failed)";
+#else
+  std::ifstream in("/proc/self/status");
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.starts_with("Cpus_allowed_list:")) {
+      const auto pos = line.find_first_not_of(" \t", line.find(':') + 1);
+      const std::string cpus = pos == std::string::npos ? "" : line.substr(pos);
+      const bool single =
+          !cpus.empty() && cpus.find_first_not_of("0123456789") == std::string::npos;
+      return single ? "affinity:" + cpus : "none (affinity " + cpus + ")";
+    }
+  }
+  return "unknown";
+#endif
 }
 
 }  // namespace vindex::bench

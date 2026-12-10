@@ -59,9 +59,13 @@ add_library(vindex_bench_lib STATIC
 target_include_directories(vindex_bench_lib
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/tools
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _vindex_bt)
+string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_vindex_bt}}" _vindex_flags)
 target_compile_definitions(vindex_bench_lib PRIVATE
   VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-  VINDEX_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  VINDEX_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+  VINDEX_BUILD_FLAGS="${_vindex_flags}"
+  VINDEX_SANITIZERS="${VINDEX_SANITIZE}")
 target_link_libraries(vindex_bench_lib PUBLIC vindex nlohmann_json::nlohmann_json PRIVATE vindex_options)
 
 add_executable(vindex-bench tools/vindex_bench.cpp)
@@ -79,6 +83,7 @@ if(VINDEX_BUILD_TESTS)
     tests/recall_test.cpp
     tests/recall_siftsmall_test.cpp
     tests/bench_cli_test.cpp
+    tests/bench_hnsw_test.cpp
     tests/graph_parts_test.cpp
     tests/hnsw_unit_test.cpp
     tests/index_test.cpp

@@ -9,6 +9,10 @@
 
 namespace vindex::distance {
 
+/// Name of the kernel set the distances below run on: "scalar" until M5 adds runtime dispatch
+/// (then "avx2", "avx512" or "neon"). Recorded in benchmark results (ADR 0010).
+[[nodiscard]] const char* active_kernel() noexcept;
+
 /// Squared L2 distance. Precondition (asserted): a.size() == b.size().
 [[nodiscard]] float l2_sq(std::span<const float> a, std::span<const float> b) noexcept;
 

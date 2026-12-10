@@ -9,13 +9,16 @@
 #include <string>
 #include <vector>
 
+#include "index_internal.hpp"
 #include "vindex/brute_force.hpp"
 #include "vindex/error.hpp"
 
 namespace {
 
 using vindex::Index;
+using vindex::IndexInternals;
 using vindex::IndexParams;
+using vindex::IndexStats;
 using vindex::InvalidArgument;
 using vindex::Matrix;
 using vindex::Metric;
@@ -246,6 +249,76 @@ TEST(Index, MoveKeepsContents) {
   const Index b(std::move(a));
   EXPECT_EQ(b.size(), 1U);
   EXPECT_EQ(b.search(std::vector<float>{1, 1}, 1, 4).at(0).label, 3U);
+}
+
+TEST(IndexStats, EmptyIndex) {
+  const Index idx(small());
+  const IndexStats s = idx.stats();
+  EXPECT_EQ(s.size, 0U);
+  EXPECT_EQ(s.top_level, 0U);
+  EXPECT_EQ(s.parent_fallbacks, 0U);
+  EXPECT_TRUE(s.level_counts.empty());
+}
+
+TEST(IndexStats, MatchesTheGraph) {
+  // M = 2 gives mL = 1/ln 2, so 400 inserts reach several levels.
+  IndexParams p = small(4, 400);
+  p.m = 2;
+  Index idx(p);
+  Matrix<float> v(400, 4);
+  std::uint32_t x = 12345;
+  for (std::size_t i = 0; i < v.rows(); ++i) {
+    for (float& f : v.row(i)) {
+      x = (x * 1664525U) + 1013904223U;  // LCG: deterministic, no <random> state to seed
+      f = static_cast<float>(x >> 8U) / static_cast<float>(1U << 24U);
+    }
+  }
+  idx.add_batch(v);
+  const IndexStats s = idx.stats();
+  const auto& g = IndexInternals::graph(idx);
+  EXPECT_EQ(s.size, 400U);
+  EXPECT_EQ(s.top_level, g.top_level());
+  EXPECT_GE(s.top_level, 2U);
+  EXPECT_EQ(s.parent_fallbacks, g.parent_fallbacks());
+  ASSERT_EQ(s.level_counts.size(), s.top_level + 1);
+  std::size_t total = 0;
+  for (std::size_t l = 0; l < s.level_counts.size(); ++l) {
+    std::size_t expected = 0;
+    for (std::uint32_t id = 0; id < 400; ++id) {
+      expected += g.level(id) == l ? 1U : 0U;
+    }
+    EXPECT_EQ(s.level_counts[l], expected) << "level " << l;
+    total += s.level_counts[l];
+  }
+  EXPECT_EQ(total, s.size);
+  EXPECT_GE(s.level_counts.back(), 1U);  // the top level holds the entry point
+}
+
+TEST(IndexStats, CountsParentFallbacks) {
+  // Identical vectors with ef_construction 1: the only candidate soon has M0/2 = 2 children,
+  // so ADR 0012's full-scan fallback must run, and stats() must report it.
+  IndexParams p = small(2, 64);
+  p.m = 2;
+  p.ef_construction = 1;
+  Index idx(p);
+  Matrix<float> v(64, 2);
+  for (std::size_t i = 0; i < v.rows(); ++i) {
+    v.row(i)[0] = 1.0F;
+    v.row(i)[1] = 2.0F;
+  }
+  idx.add_batch(v);
+  EXPECT_GT(idx.stats().parent_fallbacks, 0U);
+}
+
+TEST(IndexStats, NoFallbacksOnSpreadOutPoints) {
+  Index idx(small(2, 64));
+  Matrix<float> v(64, 2);
+  for (std::size_t i = 0; i < v.rows(); ++i) {
+    v.row(i)[0] = static_cast<float>(i);
+    v.row(i)[1] = static_cast<float>(i % 7);
+  }
+  idx.add_batch(v);
+  EXPECT_EQ(idx.stats().parent_fallbacks, 0U);
 }
 
 }  // namespace

@@ -25,6 +25,8 @@ float sum_lanes(const std::array<float, lanes>& acc) noexcept {
 
 }  // namespace
 
+const char* active_kernel() noexcept { return "scalar"; }
+
 float l2_sq(std::span<const float> a, std::span<const float> b) noexcept {
   assert(a.size() == b.size());
   const std::size_t n = a.size();

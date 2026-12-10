@@ -1,4 +1,4 @@
-# Results file schema (v1)
+# Results file schema (v1 and v2)
 
 Every benchmark writes one JSON file to `bench/results/` with this shape. Producers:
 - `build/release/vindex-bench` (C++): this index; brute force in M1, the HNSW sweep from M3
@@ -42,3 +42,74 @@ Rules:
   for multi-threaded batch runs. On the Python side, per-query latency includes the Python call
   overhead of one `knn_query` call (a few µs), so compare it across libraries with care.
 - Compare libraries **at equal recall**, never at equal `ef` (AGENTS.md).
+
+## Schema v2 (M3)
+
+v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 file stays valid.
+
+- **`"kind": "run"`:** one library at one build configuration (`M`, `ef_construction`) with its `ef_search` sweep. Producers (`vindex-bench --algorithm hnsw`, `run_hnswlib.py`, `run_faiss.py`) write these into the sweep's work directory (`bench/work/`, gitignored). Each point's `recall_at_k_tie_aware` is `null` here.
+- **`"kind": "session"`:** what `bench/sweep.py` writes to `bench/results/`. It holds every run of one session, with `dataset` and `env` stated once and tie-aware recall filled in.
+
+```jsonc
+// kind "run" (fields a session's runs[] entries share, minus dataset and env)
+{
+  "schema_version": 2, "kind": "run",
+  "name": "vindex-sift1m-M16-efc200",
+  "library": {"name": "vindex", "version": "0.1.0",
+              "build": null,                      // hnswlib: "shipped" | "portable"; else null
+              "build_flags": "-O3 (Release)"},    // or null if unknown
+  "algorithm": "hnsw",
+  "distance_kernel": "scalar",                    // vindex: kernel chosen at run time; else null
+  "dataset": {…as v1…}, "env": {…as v1…},          // run files only
+  "config": {"k": 10, "threads": 1, "runs": 3, "warmup": 1,
+             "min_sample_seconds": 1.0,           // each QPS sample repeats the queries until ≥ this
+             "spread_threshold": 0.10, "max_reruns": 2,
+             "M": 16, "ef_construction": 200, "seed": 100},
+  "build_seconds": 523.1,
+  "build_stats": {"size": 1000000, "top_level": 4, "parent_fallbacks": 0,
+                  "level_counts": […]},           // vindex only; null otherwise
+  "points": [{
+    "params": {"ef_search": 64},
+    "recall_at_k": 0.987,                         // id-based (headline)
+    "recall_at_k_tie_aware": 0.989,               // ann-benchmarks rule (ADR 0010); null in run files
+    "unstable": false,                            // spread still > threshold after max_reruns
+    "qps": {"median": 6012.3, "samples": [5998.1, 6012.3, 6040.0],   // final attempt
+            "spread": 0.007,                      // (max - min) / median of samples
+            "reruns": 0, "earlier_samples": []},  // one list per discarded attempt (kept, not used)
+    "latency_us": {"p50": 160.2, "p99": 310.4, "n": 30000, "pooled_over_runs": 3}
+  }]
+}
+
+// kind "session"
+{
+  "schema_version": 2, "kind": "session",
+  "name": "sweep-sift1m-sift1m-full",
+  "dataset": {…}, "env": {…},                    // git, CPU, OS, Python, packages
+  "host": {
+    "cloud": null,                                // or {"provider": "aws", "instance_type",
+                                                  //     "region", "availability_zone", "ami_id"} (IMDSv2)
+    "kernel": "6.8.0-1018-aws", "governor": "performance", "turbo": "on",
+    "smt": "on", "power": "ac",                   // "unknown" when it can't be read
+    "pinning": "taskset:2 (sibling 6 idle)"       // or "none (macOS QoS user-interactive)"
+  },
+  "config": {"grid": "sift1m-full", "grid_sha256": "…", "grid_content": {…the grid file…}},
+  "session": {
+    "id": "…", "started_utc": "…", "finished_utc": "…", "complete": true,
+    "resumes": ["2026-12-11T02:10:00Z"],          // each time the sweep was restarted
+    "stages": {"verify_data_s": 1.2, "drift_start_s": 9.8, "units_s": 21000.0,
+               "drift_end_s": 9.7, "merge_s": 30.1, "total_s": 21051.0},
+    "drift": {"dataset": "siftsmall", "params": {"M": 16, "ef_construction": 200, "ef_search": 64},
+              "threshold": 0.10,
+              "start": {"vindex": 9100.0, "hnswlib-shipped": 5200.0, "faiss": 8700.0},
+              "end":   {"vindex": 9050.0, "hnswlib-shipped": 5150.0, "faiss": 8600.0},
+              "max_change": 0.011, "flagged": false}
+  },
+  "runs": [ {…a run, without schema_version, kind, dataset, env…} ]
+}
+```
+
+v2 rules (in addition to the v1 rules above):
+- **QPS sampling.** A point is rerun when `spread > spread_threshold`, at most `max_reruns` times. Earlier attempts are kept in `earlier_samples`; `median` and `spread` describe the final attempt. If it is still above the threshold, `unstable` is `true` and the point is kept.
+- **Tie-aware recall** follows ann-benchmarks. A returned id counts when its distance to the query is at most the true k-th neighbour's distance + 1e-3. Distances are recomputed in float64 from the vectors (true Euclidean distance for `l2`, 1 − cos for `cosine`), never taken from a library.
+- **Drift.** `max_change` is the largest `|end − start| / start` over libraries. `flagged` is true when it exceeds `threshold`; the file is still written.
+- **Citability (ADR 0010).** A number is citable only from a session with `git_dirty: false`, `complete: true`, and `drift.flagged: false`.

@@ -20,19 +20,26 @@ int main(int argc, char** argv) {
       std::cout << vindex::bench::usage();
       return 0;
     }
-    const nlohmann::json env = vindex::bench::collect_env();
-    const nlohmann::json doc = vindex::bench::run_bruteforce(a, env);
+    nlohmann::json env = vindex::bench::collect_env();
+    env["pinning"] = vindex::bench::apply_qos_and_describe_pinning();
+    const nlohmann::json doc = a.algorithm == "hnsw" ? vindex::bench::run_hnsw(a, env)
+                                                     : vindex::bench::run_bruteforce(a, env);
     const auto path = vindex::bench::write_results(
         doc, a.out ? *a.out : vindex::bench::default_output_path(a, env));
 
-    const auto& point = doc["points"][0];
-    std::cout << doc["name"].get<std::string>() << ": recall@" << a.k << " " << point["recall_at_k"]
-              << ", QPS median " << point["qps"]["median"];
-    if (!point["latency_us"].is_null()) {
-      std::cout << ", latency p50 " << point["latency_us"]["p50"] << " us, p99 "
-                << point["latency_us"]["p99"] << " us";
+    if (!doc["build_seconds"].is_null()) {
+      std::cout << doc["name"].get<std::string>() << ": build " << doc["build_seconds"] << " s\n";
     }
-    std::cout << "\ncpu: " << env["cpu_model"].get<std::string>() << "\nwrote " << path.string()
+    for (const auto& point : doc["points"]) {
+      std::cout << doc["name"].get<std::string>() << " " << point["params"].dump() << ": recall@"
+                << a.k << " " << point["recall_at_k"] << ", QPS median " << point["qps"]["median"];
+      if (!point["latency_us"].is_null()) {
+        std::cout << ", latency p50 " << point["latency_us"]["p50"] << " us, p99 "
+                  << point["latency_us"]["p99"] << " us";
+      }
+      std::cout << '\n';
+    }
+    std::cout << "cpu: " << env["cpu_model"].get<std::string>() << "\nwrote " << path.string()
               << '\n';
     return 0;
   } catch (const vindex::InvalidArgument& e) {

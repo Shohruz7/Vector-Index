@@ -230,6 +230,22 @@ std::size_t Index::dims() const noexcept { return impl_->params.dims; }
 Metric Index::metric() const noexcept { return impl_->params.metric; }
 const IndexParams& Index::params() const noexcept { return impl_->params; }
 
+IndexStats Index::stats() const {
+  const DefaultGraph& g = impl_->graph;
+  IndexStats out;
+  out.size = g.size();
+  out.parent_fallbacks = g.parent_fallbacks();
+  if (out.size == 0) {
+    return out;
+  }
+  out.top_level = g.top_level();
+  out.level_counts.assign(out.top_level + 1, 0);
+  for (std::size_t id = 0; id < out.size; ++id) {
+    ++out.level_counts.at(g.level(static_cast<std::uint32_t>(id)));
+  }
+  return out;
+}
+
 const DefaultGraph& IndexInternals::graph(const Index& index) { return index.impl_->graph; }
 const Matrix<float>& IndexInternals::vectors(const Index& index) { return index.impl_->vectors; }
 std::uint64_t IndexInternals::label(const Index& index, std::uint32_t id) {

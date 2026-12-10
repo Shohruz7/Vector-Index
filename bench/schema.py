@@ -1,10 +1,11 @@
-"""Validator for results files (bench/SCHEMA.md, schema v1)."""
+"""Validator for results files (bench/SCHEMA.md): schema v1 (M1) and v2 (M3: runs and sessions)."""
 
 from __future__ import annotations
 
 from numbers import Real
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # what new producers write; v1 files stay valid
+SUPPORTED_VERSIONS = (1, 2)
 
 
 class SchemaError(ValueError):
@@ -19,73 +20,212 @@ def _int(x: object) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
 
+def _str(x: object) -> bool:
+    return isinstance(x, str) and x != ""
+
+
+def _obj(x: object) -> bool:
+    return isinstance(x, dict)
+
+
+def _fraction(x: object) -> bool:
+    return _num(x) and 0 <= x <= 1
+
+
+def _positive_list(x: object) -> bool:
+    return isinstance(x, list) and len(x) > 0 and all(_num(v) and v > 0 for v in x)
+
+
+class _Checker:
+    def __init__(self) -> None:
+        self.errs: list[str] = []
+
+    def need(self, obj: dict, key: str, check, where: str) -> object:
+        if key not in obj:
+            self.errs.append(f"{where}.{key}: missing")
+            return None
+        if not check(obj[key]):
+            self.errs.append(f"{where}.{key}: invalid value {obj[key]!r}")
+        return obj[key]
+
+    def dataset(self, doc: dict, where: str) -> None:
+        ds = self.need(doc, "dataset", _obj, where)
+        if isinstance(ds, dict):
+            self.need(ds, "name", _str, f"{where}.dataset")
+            for key in ("n_base", "n_queries", "dims"):
+                self.need(ds, key, lambda x: _int(x) and x > 0, f"{where}.dataset")
+            self.need(ds, "metric", lambda x: x in ("l2", "ip", "cosine"), f"{where}.dataset")
+
+    def env(self, doc: dict, where: str) -> None:
+        env = self.need(doc, "env", _obj, where)
+        if isinstance(env, dict):
+            for key in ("git_commit", "cpu_model", "arch", "os", "timestamp_utc"):
+                self.need(env, key, _str, f"{where}.env")
+            self.need(
+                env, "git_dirty", lambda x: isinstance(x, bool) or x == "unknown", f"{where}.env"
+            )
+
+    def latency(self, p: dict, where: str) -> None:
+        lat = self.need(p, "latency_us", lambda x: x is None or _obj(x), where)
+        if isinstance(lat, dict):
+            self.need(lat, "p50", lambda x: _num(x) and x >= 0, f"{where}.latency_us")
+            self.need(lat, "p99", lambda x: _num(x) and x >= 0, f"{where}.latency_us")
+
+
+def _problems_v1(doc: dict) -> list[str]:
+    c = _Checker()
+    c.need(doc, "name", _str, "$")
+    c.need(doc, "algorithm", lambda x: x in ("bruteforce", "hnsw"), "$")
+    c.need(doc, "build_seconds", lambda x: x is None or (_num(x) and x >= 0), "$")
+    lib = c.need(doc, "library", _obj, "$")
+    if isinstance(lib, dict):
+        c.need(lib, "name", _str, "$.library")
+        c.need(lib, "version", _str, "$.library")
+    c.dataset(doc, "$")
+    c.env(doc, "$")
+    cfg = c.need(doc, "config", _obj, "$")
+    if isinstance(cfg, dict):
+        for key in ("k", "threads", "runs"):
+            c.need(cfg, key, lambda x: _int(x) and x > 0, "$.config")
+    points = c.need(doc, "points", lambda x: isinstance(x, list) and len(x) > 0, "$")
+    for i, p in enumerate(points if isinstance(points, list) else []):
+        where = f"$.points[{i}]"
+        if not isinstance(p, dict):
+            c.errs.append(f"{where}: not an object")
+            continue
+        c.need(p, "params", _obj, where)
+        c.need(p, "recall_at_k", _fraction, where)
+        qps = c.need(p, "qps", _obj, where)
+        if isinstance(qps, dict):
+            c.need(qps, "median", lambda x: _num(x) and x > 0, f"{where}.qps")
+            c.need(qps, "samples", _positive_list, f"{where}.qps")
+        c.latency(p, where)
+    return c.errs
+
+
+def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> None:
+    """One (library, build configuration) run: a v2 "run" file, or an entry of session.runs."""
+    c.need(run, "name", _str, where)
+    c.need(run, "algorithm", lambda x: x in ("bruteforce", "hnsw"), where)
+    c.need(run, "build_seconds", lambda x: x is None or (_num(x) and x >= 0), where)
+    c.need(run, "build_stats", lambda x: x is None or _obj(x), where)
+    lib = c.need(run, "library", _obj, where)
+    if isinstance(lib, dict):
+        c.need(lib, "name", _str, f"{where}.library")
+        c.need(lib, "version", _str, f"{where}.library")
+        c.need(lib, "build", lambda x: x in (None, "shipped", "portable"), f"{where}.library")
+        c.need(lib, "build_flags", lambda x: x is None or isinstance(x, str), f"{where}.library")
+    if not in_session:  # a session states dataset and env once, at the top
+        c.dataset(run, where)
+        c.env(run, where)
+    c.need(run, "distance_kernel", lambda x: x is None or _str(x), where)
+    cfg = c.need(run, "config", _obj, where)
+    if isinstance(cfg, dict):
+        for key in ("k", "threads", "runs"):
+            c.need(cfg, key, lambda x: _int(x) and x > 0, f"{where}.config")
+        c.need(cfg, "warmup", lambda x: _int(x) and x >= 0, f"{where}.config")
+        c.need(cfg, "min_sample_seconds", lambda x: _num(x) and x >= 0, f"{where}.config")
+        c.need(cfg, "spread_threshold", lambda x: _num(x) and x > 0, f"{where}.config")
+        c.need(cfg, "max_reruns", lambda x: _int(x) and x >= 0, f"{where}.config")
+    points = c.need(run, "points", lambda x: isinstance(x, list) and len(x) > 0, where)
+    for i, p in enumerate(points if isinstance(points, list) else []):
+        pw = f"{where}.points[{i}]"
+        if not isinstance(p, dict):
+            c.errs.append(f"{pw}: not an object")
+            continue
+        c.need(p, "params", _obj, pw)
+        c.need(p, "recall_at_k", _fraction, pw)
+        # Run files leave it null; the sweep fills it in when it merges them into a session.
+        tie = c.need(p, "recall_at_k_tie_aware", lambda x: x is None or _fraction(x), pw)
+        if in_session and tie is None and "recall_at_k_tie_aware" in p:
+            c.errs.append(f"{pw}.recall_at_k_tie_aware: must be set in a session")
+        c.need(p, "unstable", lambda x: isinstance(x, bool), pw)
+        qps = c.need(p, "qps", _obj, pw)
+        if isinstance(qps, dict):
+            c.need(qps, "median", lambda x: _num(x) and x > 0, f"{pw}.qps")
+            c.need(qps, "samples", _positive_list, f"{pw}.qps")
+            c.need(qps, "spread", lambda x: _num(x) and x >= 0, f"{pw}.qps")
+            c.need(qps, "reruns", lambda x: _int(x) and x >= 0, f"{pw}.qps")
+            c.need(
+                qps,
+                "earlier_samples",
+                lambda x: isinstance(x, list) and all(_positive_list(s) for s in x),
+                f"{pw}.qps",
+            )
+            reruns, earlier = qps.get("reruns"), qps.get("earlier_samples")
+            if _int(reruns) and isinstance(earlier, list) and len(earlier) != reruns:
+                c.errs.append(f"{pw}.qps: earlier_samples must hold one list per rerun")
+        c.latency(p, pw)
+
+
+def _session_problems(c: _Checker, doc: dict) -> None:
+    c.need(doc, "name", _str, "$")
+    c.dataset(doc, "$")
+    c.env(doc, "$")
+    host = c.need(doc, "host", _obj, "$")
+    if isinstance(host, dict):
+        cloud = c.need(host, "cloud", lambda x: x is None or _obj(x), "$.host")
+        if isinstance(cloud, dict):
+            for key in ("provider", "instance_type", "region", "availability_zone", "ami_id"):
+                c.need(cloud, key, _str, "$.host.cloud")
+        for key in ("kernel", "governor", "turbo", "smt", "power", "pinning"):
+            c.need(host, key, _str, "$.host")
+    cfg = c.need(doc, "config", _obj, "$")
+    if isinstance(cfg, dict):
+        c.need(cfg, "grid", _str, "$.config")
+        c.need(cfg, "grid_sha256", _str, "$.config")
+        c.need(cfg, "grid_content", _obj, "$.config")
+    ses = c.need(doc, "session", _obj, "$")
+    if isinstance(ses, dict):
+        c.need(ses, "id", _str, "$.session")
+        c.need(ses, "started_utc", _str, "$.session")
+        c.need(ses, "finished_utc", lambda x: x is None or _str(x), "$.session")
+        c.need(ses, "resumes", lambda x: isinstance(x, list), "$.session")
+        c.need(ses, "complete", lambda x: isinstance(x, bool), "$.session")
+        c.need(
+            ses,
+            "stages",
+            lambda x: _obj(x) and all(v is None or (_num(v) and v >= 0) for v in x.values()),
+            "$.session",
+        )
+        drift = c.need(ses, "drift", _obj, "$.session")
+        if isinstance(drift, dict):
+            c.need(drift, "threshold", lambda x: _num(x) and x > 0, "$.session.drift")
+            for key in ("start", "end"):
+                c.need(
+                    drift,
+                    key,
+                    lambda x: _obj(x) and all(_num(v) and v > 0 for v in x.values()),
+                    "$.session.drift",
+                )
+            c.need(
+                drift, "max_change", lambda x: x is None or (_num(x) and x >= 0), "$.session.drift"
+            )
+            c.need(drift, "flagged", lambda x: isinstance(x, bool), "$.session.drift")
+    runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
+    for i, run in enumerate(runs if isinstance(runs, list) else []):
+        if not isinstance(run, dict):
+            c.errs.append(f"$.runs[{i}]: not an object")
+            continue
+        _run_problems(c, run, f"$.runs[{i}]", in_session=True)
+
+
 def problems(doc: object) -> list[str]:
     """Returns every schema violation in doc (empty list = valid)."""
     if not isinstance(doc, dict):
         return ["document is not an object"]
-    errs: list[str] = []
-
-    def need(obj: dict, key: str, check, where: str) -> object:
-        if key not in obj:
-            errs.append(f"{where}.{key}: missing")
-            return None
-        if not check(obj[key]):
-            errs.append(f"{where}.{key}: invalid value {obj[key]!r}")
-        return obj[key]
-
-    is_str = lambda x: isinstance(x, str) and x != ""
-    is_obj = lambda x: isinstance(x, dict)
-
-    need(doc, "schema_version", lambda x: x == SCHEMA_VERSION, "$")
-    need(doc, "name", is_str, "$")
-    need(doc, "algorithm", lambda x: x in ("bruteforce", "hnsw"), "$")
-    need(doc, "build_seconds", lambda x: x is None or (_num(x) and x >= 0), "$")
-
-    lib = need(doc, "library", is_obj, "$")
-    if isinstance(lib, dict):
-        need(lib, "name", is_str, "$.library")
-        need(lib, "version", is_str, "$.library")
-
-    ds = need(doc, "dataset", is_obj, "$")
-    if isinstance(ds, dict):
-        need(ds, "name", is_str, "$.dataset")
-        for key in ("n_base", "n_queries", "dims"):
-            need(ds, key, lambda x: _int(x) and x > 0, "$.dataset")
-        need(ds, "metric", lambda x: x in ("l2", "ip", "cosine"), "$.dataset")
-
-    env = need(doc, "env", is_obj, "$")
-    if isinstance(env, dict):
-        for key in ("git_commit", "cpu_model", "arch", "os", "timestamp_utc"):
-            need(env, key, is_str, "$.env")
-        need(env, "git_dirty", lambda x: isinstance(x, bool) or x == "unknown", "$.env")
-
-    cfg = need(doc, "config", is_obj, "$")
-    if isinstance(cfg, dict):
-        for key in ("k", "threads", "runs"):
-            need(cfg, key, lambda x: _int(x) and x > 0, "$.config")
-
-    points = need(doc, "points", lambda x: isinstance(x, list) and len(x) > 0, "$")
-    for i, p in enumerate(points if isinstance(points, list) else []):
-        where = f"$.points[{i}]"
-        if not isinstance(p, dict):
-            errs.append(f"{where}: not an object")
-            continue
-        need(p, "params", is_obj, where)
-        need(p, "recall_at_k", lambda x: _num(x) and 0 <= x <= 1, where)
-        qps = need(p, "qps", is_obj, where)
-        if isinstance(qps, dict):
-            need(qps, "median", lambda x: _num(x) and x > 0, f"{where}.qps")
-            need(
-                qps,
-                "samples",
-                lambda x: isinstance(x, list) and len(x) > 0 and all(_num(v) and v > 0 for v in x),
-                f"{where}.qps",
-            )
-        lat = need(p, "latency_us", lambda x: x is None or isinstance(x, dict), where)
-        if isinstance(lat, dict):
-            need(lat, "p50", lambda x: _num(x) and x >= 0, f"{where}.latency_us")
-            need(lat, "p99", lambda x: _num(x) and x >= 0, f"{where}.latency_us")
-    return errs
+    version = doc.get("schema_version")
+    if version == 1:
+        return _problems_v1(doc)
+    if version != 2:
+        return [f"$.schema_version: invalid value {version!r} (supported: {SUPPORTED_VERSIONS})"]
+    c = _Checker()
+    kind = c.need(doc, "kind", lambda x: x in ("run", "session"), "$")
+    if kind == "run":
+        _run_problems(c, doc, "$", in_session=False)
+    elif kind == "session":
+        _session_problems(c, doc)
+    return c.errs
 
 
 def validate(doc: object) -> None:
