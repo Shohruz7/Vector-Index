@@ -49,7 +49,7 @@ def test_valid_document_passes() -> None:
         (lambda d: d["points"].clear(), r"\$\.points: invalid"),
         (lambda d: d["points"][0].__setitem__("recall_at_k", 1.5), "recall_at_k: invalid"),
         (lambda d: d["config"].__setitem__("threads", 0), "threads: invalid"),
-        (lambda d: d.__setitem__("schema_version", 2), "schema_version"),
+        (lambda d: d.__setitem__("schema_version", 3), "schema_version"),
         (lambda d: d["points"][0]["qps"].__setitem__("samples", []), "samples: invalid"),
     ],
 )
@@ -63,3 +63,148 @@ def test_violations_are_reported(mutate, message: str) -> None:
 @pytest.mark.parametrize("path", sorted(RESULTS.glob("*.json")), ids=lambda p: p.name)
 def test_committed_results_files_follow_the_schema(path: Path) -> None:
     schema.validate(json.loads(path.read_text()))
+
+
+# ---- schema v2 (M3): runs and sessions ----
+
+POINT_V2 = {
+    "params": {"ef_search": 16},
+    "recall_at_k": 0.9,
+    "recall_at_k_tie_aware": 0.92,
+    "unstable": False,
+    "qps": {
+        "median": 5.0,
+        "samples": [4.0, 5.0, 6.0],
+        "spread": 0.4,
+        "reruns": 1,
+        "earlier_samples": [[1.0, 5.0, 9.0]],
+    },
+    "latency_us": {"p50": 1.0, "p99": 2.0, "n": 6, "pooled_over_runs": 3},
+}
+
+RUN_FIELDS = {
+    "name": "vindex-siftsmall-M16-efc200",
+    "library": {"name": "vindex", "version": "0.1.0", "build": None, "build_flags": "-O3"},
+    "algorithm": "hnsw",
+    "distance_kernel": "scalar",
+    "config": {
+        "k": 10,
+        "threads": 1,
+        "runs": 3,
+        "warmup": 1,
+        "min_sample_seconds": 1.0,
+        "spread_threshold": 0.1,
+        "max_reruns": 2,
+        "M": 16,
+        "ef_construction": 200,
+    },
+    "build_seconds": 1.0,
+    "build_stats": {"size": 10, "parent_fallbacks": 0},
+    "points": [POINT_V2],
+}
+
+VALID_RUN = {
+    "schema_version": 2,
+    "kind": "run",
+    **copy.deepcopy(RUN_FIELDS),
+    "dataset": copy.deepcopy(VALID["dataset"]),
+    "env": copy.deepcopy(VALID["env"]),
+}
+VALID_RUN["points"][0]["recall_at_k_tie_aware"] = None  # run files leave it to the merge
+
+VALID_SESSION = {
+    "schema_version": 2,
+    "kind": "session",
+    "name": "sweep-siftsmall-smoke",
+    "dataset": copy.deepcopy(VALID["dataset"]),
+    "env": copy.deepcopy(VALID["env"]),
+    "host": {
+        "cloud": None,
+        "kernel": "25.6.0",
+        "governor": "unknown",
+        "turbo": "unknown",
+        "smt": "unknown",
+        "power": "ac",
+        "pinning": "none (macOS QoS user-interactive)",
+    },
+    "config": {"grid": "siftsmall-smoke", "grid_sha256": "ab" * 32, "grid_content": {"k": 10}},
+    "session": {
+        "id": "s1",
+        "started_utc": "2026-12-10T00:00:00Z",
+        "finished_utc": "2026-12-10T00:01:00Z",
+        "resumes": [],
+        "complete": True,
+        "stages": {"verify_data_s": 0.1, "units_s": 50.0, "merge_s": None},
+        "drift": {
+            "threshold": 0.1,
+            "start": {"vindex": 100.0},
+            "end": {"vindex": 98.0},
+            "max_change": 0.02,
+            "flagged": False,
+        },
+    },
+    "runs": [copy.deepcopy(RUN_FIELDS)],
+}
+
+CLOUD = {
+    "provider": "aws",
+    "instance_type": "c7i.2xlarge",
+    "region": "us-east-1",
+    "availability_zone": "us-east-1a",
+    "ami_id": "ami-0123",
+}
+
+
+def test_valid_v2_documents_pass() -> None:
+    schema.validate(VALID_RUN)
+    schema.validate(VALID_SESSION)
+    with_cloud = copy.deepcopy(VALID_SESSION)
+    with_cloud["host"]["cloud"] = dict(CLOUD)
+    schema.validate(with_cloud)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d.pop("kind"), r"\$\.kind: missing"),
+        (lambda d: d.__setitem__("kind", "other"), r"\$\.kind: invalid"),
+        (lambda d: d["library"].__setitem__("build", "native"), "build: invalid"),
+        (lambda d: d["config"].pop("min_sample_seconds"), "min_sample_seconds: missing"),
+        (lambda d: d["config"].__setitem__("spread_threshold", 0), "spread_threshold: invalid"),
+        (lambda d: d["points"][0].pop("unstable"), "unstable: missing"),
+        (lambda d: d["points"][0].__setitem__("recall_at_k_tie_aware", 1.2), "tie_aware: invalid"),
+        (lambda d: d["points"][0]["qps"].__setitem__("reruns", 2), "one list per rerun"),
+        (lambda d: d["points"][0]["qps"].__setitem__("earlier_samples", [[]]), "earlier_samples"),
+        (lambda d: d["points"][0]["qps"].__setitem__("spread", -1), "spread: invalid"),
+        (lambda d: d.pop("env"), r"\$\.env: missing"),
+    ],
+)
+def test_v2_run_violations_are_reported(mutate, message: str) -> None:
+    doc = copy.deepcopy(VALID_RUN)
+    mutate(doc)
+    with pytest.raises(schema.SchemaError, match=message):
+        schema.validate(doc)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["host"].pop("power"), "power: missing"),
+        (lambda d: d["host"].__setitem__("cloud", {"provider": "aws"}), "instance_type: missing"),
+        (lambda d: d["session"]["drift"].pop("flagged"), "flagged: missing"),
+        (lambda d: d["session"]["drift"]["end"].__setitem__("vindex", 0), "end: invalid"),
+        (lambda d: d["session"]["stages"].__setitem__("units_s", -1), "stages: invalid"),
+        (lambda d: d["config"].pop("grid_sha256"), "grid_sha256: missing"),
+        (lambda d: d["runs"].clear(), r"\$\.runs: invalid"),
+        (
+            lambda d: d["runs"][0]["points"][0].__setitem__("recall_at_k_tie_aware", None),
+            "must be set",
+        ),
+        (lambda d: d.__setitem__("schema_version", 0), "supported"),
+    ],
+)
+def test_v2_session_violations_are_reported(mutate, message: str) -> None:
+    doc = copy.deepcopy(VALID_SESSION)
+    mutate(doc)
+    with pytest.raises(schema.SchemaError, match=message):
+        schema.validate(doc)

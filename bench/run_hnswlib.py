@@ -85,7 +85,7 @@ def run(
         )
 
     doc = {
-        "schema_version": schema.SCHEMA_VERSION,
+        "schema_version": 1,  # v2 run documents arrive in M3 step 5
         "name": f"hnswlib-{ds.name}",
         "library": {"name": "hnswlib", "version": env["packages"].get("hnswlib", "unknown")},
         "algorithm": "hnsw",
