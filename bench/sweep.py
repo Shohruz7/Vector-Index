@@ -1,0 +1,477 @@
+"""One headless benchmark session (ADR 0010): every library over a grid, one merged results file.
+
+    uv run python sweep.py --grid grids/siftsmall-smoke.json --dataset siftsmall
+
+This is the exact command bench/cloud.py will run through SSM in M12. No prompts, no plots
+(analyze.py makes those locally from the committed results).
+
+Order: verify data → drift check start (siftsmall reference point per library, ADR 0010
+Amendment 2) → one subprocess per (library, M, ef_construction) unit → drift check end → merge.
+The merge computes tie-aware recall for every point from the ids the producers wrote (float64,
+bench/recall.py), checks each producer's id recall, and writes
+bench/results/sweep-<dataset>-<grid>-<date>-<sha>.json (never overwriting).
+
+Resumable: units live in bench/work/<session-id>/; a rerun of the same command skips finished
+units. The session id depends on the dataset and the grid content; resuming on a different
+commit is refused (use --fresh to start over).
+
+Pinning: on Linux every subprocess runs under `taskset -c <cpu>` (its SMT siblings stay idle,
+since nothing else runs). On macOS the producers set QoS user-interactive themselves.
+
+Exit codes: 0 ok · 1 a unit failed (state kept; rerun to resume) · 2 bad arguments or grid ·
+3 drift check flagged (the results file is still written, with drift.flagged = true).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+
+import datasets
+import envinfo
+import hnswlib_envs
+import recall
+import schema
+
+BENCH = Path(__file__).resolve().parent
+LIBRARIES = ("vindex", "hnswlib-shipped", "hnswlib-portable", "faiss")
+GRID_KEYS = {
+    "name", "k", "runs", "warmup", "min_sample_seconds", "seed", "ef_search", "builds",
+    "libraries", "drift", "spread", "max_queries",
+}  # fmt: skip
+EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT = 1, 2, 3
+
+
+class GridError(ValueError):
+    """The grid file does not follow the rules in this module's docstring."""
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _posint(x: object, what: str, minimum: int = 1) -> int:
+    if not isinstance(x, int) or isinstance(x, bool) or x < minimum:
+        raise GridError(f"{what}: expected an integer >= {minimum}, got {x!r}")
+    return x
+
+
+def _number(x: object, what: str, *, positive: bool) -> float:
+    if not isinstance(x, (int, float)) or isinstance(x, bool) or x < 0 or (positive and x == 0):
+        raise GridError(f"{what}: expected a number {'> 0' if positive else '>= 0'}, got {x!r}")
+    return float(x)
+
+
+def arch() -> str:
+    m = platform.machine().lower()
+    return {"aarch64": "arm64", "amd64": "x86_64"}.get(m, m)
+
+
+def validate_grid(grid: object) -> dict:
+    """Checks a grid file's content; returns it. Raises GridError naming the first problem."""
+    if not isinstance(grid, dict):
+        raise GridError("grid: expected a JSON object")
+    unknown = set(grid) - GRID_KEYS
+    if unknown:
+        raise GridError(f"grid: unknown keys {sorted(unknown)}")
+    for key in ("name", "k", "runs", "warmup", "ef_search", "builds", "libraries", "drift"):
+        if key not in grid:
+            raise GridError(f"grid: missing '{key}'")
+    if not isinstance(grid["name"], str) or not grid["name"]:
+        raise GridError("name: expected a non-empty string")
+    k = _posint(grid["k"], "k")
+    _posint(grid["runs"], "runs")
+    _posint(grid["warmup"], "warmup", 0)
+    _posint(grid.get("seed", 100), "seed", 0)
+    _number(grid.get("min_sample_seconds", 0.0), "min_sample_seconds", positive=False)
+    if "max_queries" in grid:
+        _posint(grid["max_queries"], "max_queries")
+    efs = grid["ef_search"]
+    if not isinstance(efs, list) or not efs:
+        raise GridError("ef_search: expected a non-empty list")
+    for ef in efs:
+        if _posint(ef, "ef_search[]") < k:
+            raise GridError(f"ef_search: every ef must be >= k ({k}), got {ef}")
+    builds = grid["builds"]
+    if not isinstance(builds, dict) or set(builds) != {"M", "ef_construction"}:
+        raise GridError("builds: expected {'M': [...], 'ef_construction': [...]}")
+    for key, minimum in (("M", 2), ("ef_construction", 1)):
+        if not isinstance(builds[key], list) or not builds[key]:
+            raise GridError(f"builds.{key}: expected a non-empty list")
+        for v in builds[key]:
+            _posint(v, f"builds.{key}[]", minimum)
+    libs = grid["libraries"]
+    if not isinstance(libs, dict) or not libs:
+        raise GridError("libraries: expected a non-empty object")
+    for name, opts in libs.items():
+        if name not in LIBRARIES:
+            raise GridError(f"libraries: unknown library '{name}' (expected one of {LIBRARIES})")
+        if not isinstance(opts, dict) or set(opts) - {"configs_by_arch"}:
+            raise GridError(f"libraries.{name}: only 'configs_by_arch' is allowed")
+        for a, configs in opts.get("configs_by_arch", {}).items():
+            if not isinstance(configs, list) or not configs:
+                raise GridError(f"libraries.{name}.configs_by_arch.{a}: expected a non-empty list")
+            for c in configs:
+                if not isinstance(c, dict) or set(c) != {"M", "ef_construction"}:
+                    raise GridError(
+                        f"libraries.{name}.configs_by_arch.{a}: each entry needs exactly "
+                        "M and ef_construction"
+                    )
+                _posint(c["M"], "M", 2)
+                _posint(c["ef_construction"], "ef_construction")
+    drift = grid["drift"]
+    if not isinstance(drift, dict) or set(drift) != {
+        "dataset", "M", "ef_construction", "ef_search", "threshold"
+    }:  # fmt: skip
+        raise GridError("drift: expected dataset, M, ef_construction, ef_search and threshold")
+    _posint(drift["M"], "drift.M", 2)
+    _posint(drift["ef_construction"], "drift.ef_construction")
+    if _posint(drift["ef_search"], "drift.ef_search") < k:
+        raise GridError(f"drift.ef_search must be >= k ({k})")
+    _number(drift["threshold"], "drift.threshold", positive=True)
+    spread = grid.get("spread", {})
+    if not isinstance(spread, dict) or set(spread) - {"threshold", "max_reruns"}:
+        raise GridError("spread: only 'threshold' and 'max_reruns' are allowed")
+    _number(spread.get("threshold", 0.10), "spread.threshold", positive=True)
+    _posint(spread.get("max_reruns", 2), "spread.max_reruns", 0)
+    return grid
+
+
+@dataclass(frozen=True)
+class Unit:
+    library: str
+    m: int
+    ef_construction: int
+
+    @property
+    def key(self) -> str:
+        return f"{self.library}-M{self.m}-efc{self.ef_construction}"
+
+
+def units_for(grid: dict, machine_arch: str) -> list[Unit]:
+    """Every (library, M, ef_construction) to run, in grid order (libraries outermost)."""
+    out = []
+    for lib, opts in grid["libraries"].items():
+        limited = opts.get("configs_by_arch", {}).get(machine_arch)
+        configs = (
+            [(c["M"], c["ef_construction"]) for c in limited]
+            if limited is not None
+            else [(m, e) for m in grid["builds"]["M"] for e in grid["builds"]["ef_construction"]]
+        )
+        out.extend(Unit(lib, m, e) for m, e in configs)
+    return out
+
+
+def drift_summary(start: dict[str, float], end: dict[str, float], threshold: float) -> dict:
+    """max |end - start| / start over libraries; flagged when it exceeds the threshold."""
+    if set(start) != set(end):
+        raise ValueError(f"drift: start has {sorted(start)}, end has {sorted(end)}")
+    changes = [abs(end[lib] - start[lib]) / start[lib] for lib in start]
+    max_change = max(changes) if changes else None
+    return {
+        "threshold": threshold,
+        "start": start,
+        "end": end,
+        "max_change": max_change,
+        "flagged": max_change is not None and max_change > threshold,
+    }
+
+
+def session_id(dataset: str, grid_bytes: bytes) -> str:
+    return hashlib.sha256(dataset.encode() + b"\0" + grid_bytes).hexdigest()[:16]
+
+
+class Sweep:
+    """One session. `command_for` can be replaced in tests (fake producers)."""
+
+    def __init__(
+        self,
+        grid: dict,
+        grid_bytes: bytes,
+        dataset: str,
+        *,
+        data_dir: Path,
+        work_root: Path,
+        vindex_bench: Path,
+        cpu: int | None,
+        fresh: bool = False,
+        log=print,
+    ) -> None:
+        self.grid, self.dataset, self.data_dir = grid, dataset, data_dir
+        self.grid_sha = hashlib.sha256(grid_bytes).hexdigest()
+        self.id = session_id(dataset, grid_bytes)
+        self.work = work_root / self.id
+        self.vindex_bench = vindex_bench
+        self.log = log
+        self.env = envinfo.collect_env(packages=("numpy", "hnswlib", "faiss-cpu"))
+        self.taskset = (
+            ["taskset", "-c", str(cpu)]
+            if cpu is not None and sys.platform.startswith("linux") and shutil.which("taskset")
+            else []
+        )
+        self.cpu = cpu if self.taskset else None
+        if fresh and self.work.exists():
+            shutil.rmtree(self.work)
+        self.state_path = self.work / "session.json"
+        self.state = self._load_state()
+
+    # ---- state ----
+
+    def _load_state(self) -> dict:
+        if self.state_path.exists():
+            state = json.loads(self.state_path.read_text())
+            if state["git_commit"] != self.env["git_commit"]:
+                raise GridError(
+                    f"work dir {self.work} belongs to commit {state['git_commit'][:7]}, this is "
+                    f"{self.env['git_commit'][:7]}: rerun with --fresh to start a new session"
+                )
+            state["resumes"].append(_now())
+            return state
+        return {
+            "id": self.id,
+            "git_commit": self.env["git_commit"],
+            "started_utc": _now(),
+            "resumes": [],
+            "stages": {},
+        }
+
+    def _save_state(self) -> None:
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.state_path.write_text(json.dumps(self.state, indent=2, sort_keys=True) + "\n")
+
+    def _add_stage(self, name: str, seconds: float) -> None:
+        self.state["stages"][name] = self.state["stages"].get(name, 0.0) + seconds
+        self._save_state()
+
+    # ---- commands ----
+
+    def pinning(self) -> str:
+        if self.taskset:
+            sib = envinfo.thread_siblings(self.cpu)
+            others = [c for c in (sib or []) if c != self.cpu]
+            note = f" (SMT siblings {','.join(map(str, others))} idle)" if others else ""
+            return f"taskset:{self.cpu}{note}"
+        if sys.platform == "darwin":
+            return "none (macOS QoS user-interactive)"
+        return "none"
+
+    def command_for(self, unit: Unit, dataset: str, efs: list[int], out: Path, ids: Path) -> list:
+        g, spread = self.grid, self.grid.get("spread", {})
+        common = [
+            "--dataset", dataset, "--data-dir", str(self.data_dir),
+            "--m", str(unit.m), "--ef-construction", str(unit.ef_construction),
+            "--ef-search", ",".join(map(str, efs)), "--k", str(g["k"]),
+            "--runs", str(g["runs"]), "--warmup", str(g["warmup"]),
+            "--seed", str(g.get("seed", 100)),
+            "--min-sample-seconds", str(g.get("min_sample_seconds", 0.0)),
+            "--spread-threshold", str(spread.get("threshold", 0.10)),
+            "--max-reruns", str(spread.get("max_reruns", 2)),
+            "--ids-dir", str(ids), "--out", str(out),
+        ]  # fmt: skip
+        if "max_queries" in g:
+            common += ["--max-queries", str(g["max_queries"])]
+        if unit.library == "vindex":
+            return [str(self.vindex_bench), "--algorithm", "hnsw", *common]
+        if unit.library == "faiss":
+            return [sys.executable, str(BENCH / "run_faiss.py"), *common]
+        build = unit.library.removeprefix("hnswlib-")
+        py = hnswlib_envs.ensure(build)
+        return [
+            str(py), str(BENCH / "run_hnswlib.py"), *common,
+            "--build", build, "--build-flags", hnswlib_envs.BUILD_FLAGS[build],
+        ]  # fmt: skip
+
+    def run_unit(self, unit: Unit, dataset: str, efs: list[int], where: Path) -> dict:
+        """Runs one unit unless `where/unit.json` already holds a valid run; returns that run."""
+        out, ids = where / "unit.json", where / "ids"
+        if out.exists():
+            try:
+                doc = json.loads(out.read_text())
+                schema.validate(doc)
+                self.log(f"  skip {unit.key} ({dataset}): already done")
+                return doc
+            except (json.JSONDecodeError, schema.SchemaError):
+                out.unlink()
+        where.mkdir(parents=True, exist_ok=True)
+        cmd = self.taskset + self.command_for(unit, dataset, efs, out, ids)
+        self.log(f"  run  {unit.key} ({dataset})")
+        start = time.perf_counter()
+        with (where / "log.txt").open("w") as log:
+            rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+        (where / "elapsed_s").write_text(f"{time.perf_counter() - start:.3f}\n")
+        if rc != 0 or not out.exists():
+            raise RuntimeError(f"{unit.key} on {dataset} failed (exit {rc}); see {where}/log.txt")
+        doc = json.loads(out.read_text())
+        schema.validate(doc)
+        return doc
+
+    # ---- stages ----
+
+    def drift(self, phase: str) -> dict[str, float]:
+        d = self.grid["drift"]
+        values = {}
+        start = time.perf_counter()
+        for lib in self.grid["libraries"]:
+            unit = Unit(lib, d["M"], d["ef_construction"])
+            doc = self.run_unit(
+                unit, d["dataset"], [d["ef_search"]], self.work / f"drift-{phase}" / lib
+            )
+            values[lib] = doc["points"][0]["qps"]["median"]
+        self._add_stage(f"drift_{phase}_s", time.perf_counter() - start)
+        return values
+
+    def run(self, out_dir: Path) -> tuple[Path, dict]:
+        total_start = time.perf_counter()
+        self._save_state()
+        t = time.perf_counter()
+        ds = datasets.load(self.dataset, self.data_dir, self.grid.get("max_queries"))
+        datasets.load(self.grid["drift"]["dataset"], self.data_dir)  # fail now, not at the end
+        self._add_stage("verify_data_s", time.perf_counter() - t)
+
+        start = self.drift("start")
+        t = time.perf_counter()
+        runs = [
+            (u, self.run_unit(u, self.dataset, self.grid["ef_search"], self.work / "units" / u.key))
+            for u in units_for(self.grid, arch())
+        ]
+        self._add_stage("units_s", time.perf_counter() - t)
+        end = self.drift("end")
+
+        t = time.perf_counter()
+        session = self.merge(ds, runs, drift_summary(start, end, self.grid["drift"]["threshold"]))
+        self._add_stage("merge_s", time.perf_counter() - t)
+        self._add_stage("total_s", time.perf_counter() - total_start)
+        session["session"]["stages"] = dict(self.state["stages"])
+        session["session"]["finished_utc"] = _now()
+        schema.validate(session)
+        name = f"sweep-{self.dataset}-{self.grid['name']}"
+        path = envinfo.write_results(
+            session,
+            out_dir / f"{name}-{envinfo.date_stamp(self.env)}-{envinfo.short_sha(self.env)}.json",
+        )
+        return path, session
+
+    def merge(self, ds: datasets.Dataset, runs: list[tuple[Unit, dict]], drift: dict) -> dict:
+        k = self.grid["k"]
+        merged = []
+        for unit, doc in runs:
+            dsi = doc["dataset"]
+            if (dsi["name"], dsi["n_queries"], doc["config"]["k"]) != (ds.name, len(ds.queries), k):
+                raise ValueError(
+                    f"{unit.key}: ran on {dsi['name']} with {dsi['n_queries']} queries and "
+                    f"k={doc['config']['k']}, the session is {ds.name}/{len(ds.queries)}/k={k}"
+                )
+            ids_dir = self.work / "units" / unit.key / "ids"
+            for p in doc["points"]:
+                ids = np.load(ids_dir / f"ids_ef{p['params']['ef_search']}.npy")
+                mine = recall.id_recall(ids, ds.groundtruth, k)
+                if abs(mine - p["recall_at_k"]) > 1e-9:
+                    raise ValueError(
+                        f"{unit.key} ef={p['params']['ef_search']}: producer reported recall "
+                        f"{p['recall_at_k']}, its ids give {mine}"
+                    )
+                p["recall_at_k_tie_aware"] = recall.tie_aware_recall(
+                    ids, ds.queries, ds.base, ds.groundtruth, k, ds.metric
+                )
+            run = {
+                key: v
+                for key, v in doc.items()
+                if key not in ("schema_version", "kind", "dataset", "env")
+            }
+            run["producer_env"] = doc["env"]
+            merged.append(run)
+        return {
+            "schema_version": 2,
+            "kind": "session",
+            "name": f"sweep-{self.dataset}-{self.grid['name']}",
+            "dataset": {
+                "name": ds.name,
+                "n_base": int(ds.base.shape[0]),
+                "n_queries": len(ds.queries),
+                "dims": int(ds.base.shape[1]),
+                "metric": ds.metric,
+            },
+            "env": self.env,
+            "host": envinfo.host_info(self.pinning(), cpu=self.cpu or 0),
+            "config": {
+                "grid": self.grid["name"],
+                "grid_sha256": self.grid_sha,
+                "grid_content": self.grid,
+            },
+            "session": {
+                "id": self.id,
+                "started_utc": self.state["started_utc"],
+                "finished_utc": None,
+                "resumes": self.state["resumes"],
+                "complete": True,
+                "stages": {},
+                "drift": {
+                    "dataset": self.grid["drift"]["dataset"],
+                    "params": {
+                        "M": self.grid["drift"]["M"],
+                        "ef_construction": self.grid["drift"]["ef_construction"],
+                        "ef_search": self.grid["drift"]["ef_search"],
+                    },
+                    **drift,
+                },
+            },
+            "runs": merged,
+        }
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    p.add_argument("--grid", type=Path, required=True)
+    p.add_argument("--dataset", required=True, choices=("siftsmall", "sift1m", "glove100"))
+    p.add_argument("--data-dir", type=Path, default=envinfo.REPO / "data")
+    p.add_argument("--out-dir", type=Path, default=BENCH / "results")
+    p.add_argument("--work-root", type=Path, default=BENCH / "work")
+    p.add_argument("--vindex-bench", type=Path, default=envinfo.REPO / "build/release/vindex-bench")
+    p.add_argument("--cpu", type=int, default=1, help="Linux: logical CPU for taskset (default 1)")
+    p.add_argument("--fresh", action="store_true", help="discard this session's work dir first")
+    a = p.parse_args(argv)
+    try:
+        grid_bytes = a.grid.read_bytes()
+        grid = validate_grid(json.loads(grid_bytes))
+        if "vindex" in grid["libraries"] and not a.vindex_bench.exists():
+            raise GridError(f"{a.vindex_bench} not found: run `make release` first")
+        sweep = Sweep(
+            grid, grid_bytes, a.dataset,
+            data_dir=a.data_dir, work_root=a.work_root, vindex_bench=a.vindex_bench,
+            cpu=a.cpu, fresh=a.fresh,
+        )  # fmt: skip
+    except (OSError, json.JSONDecodeError, GridError) as e:
+        print(f"sweep.py: {e}", file=sys.stderr)
+        return EXIT_BAD_ARGS
+    print(f"session {sweep.id} ({sweep.work}), pinning: {sweep.pinning()}")
+    try:
+        path, session = sweep.run(a.out_dir)
+    except (RuntimeError, datasets.DatasetError, subprocess.CalledProcessError) as e:
+        print(f"sweep.py: {e}\nrerun the same command to resume", file=sys.stderr)
+        return EXIT_UNIT_FAILED
+    drift = session["session"]["drift"]
+    print(
+        f"wrote {path}\ndrift max change {drift['max_change']:.3f} (threshold {drift['threshold']})"
+    )
+    if drift["flagged"]:
+        print(
+            "sweep.py: drift check FLAGGED: the machine changed speed during the session",
+            file=sys.stderr,
+        )
+        return EXIT_DRIFT
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

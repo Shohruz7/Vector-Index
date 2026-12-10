@@ -1,0 +1,18 @@
+{
+  "name": "sift1m-full",
+  "k": 10,
+  "runs": 3,
+  "warmup": 1,
+  "min_sample_seconds": 1.0,
+  "seed": 100,
+  "ef_search": [10, 16, 24, 32, 48, 64, 96, 128, 192, 256, 400],
+  "builds": {"M": [12, 16, 32], "ef_construction": [100, 200, 400]},
+  "libraries": {
+    "vindex": {},
+    "hnswlib-shipped": {},
+    "hnswlib-portable": {"configs_by_arch": {"arm64": [{"M": 16, "ef_construction": 200}]}},
+    "faiss": {}
+  },
+  "drift": {"dataset": "siftsmall", "M": 16, "ef_construction": 200, "ef_search": 64, "threshold": 0.10},
+  "spread": {"threshold": 0.10, "max_reruns": 2}
+}

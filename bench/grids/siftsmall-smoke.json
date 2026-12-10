@@ -1,0 +1,13 @@
+{
+  "name": "siftsmall-smoke",
+  "k": 10,
+  "runs": 2,
+  "warmup": 1,
+  "min_sample_seconds": 0.2,
+  "seed": 100,
+  "ef_search": [16, 64],
+  "builds": {"M": [16], "ef_construction": [200]},
+  "libraries": {"vindex": {}, "hnswlib-shipped": {}, "hnswlib-portable": {}, "faiss": {}},
+  "drift": {"dataset": "siftsmall", "M": 16, "ef_construction": 200, "ef_search": 64, "threshold": 0.10},
+  "spread": {"threshold": 0.10, "max_reruns": 2}
+}
