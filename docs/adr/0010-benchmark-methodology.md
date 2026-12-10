@@ -1,14 +1,15 @@
 # 0010. Benchmark methodology: equal-recall comparison, single-thread headline
 
-Status: proposed
-Date: 2026-12-10
+Status: accepted
+Date: 2026-12-10 (accepted 2026-12-10)
 
 ## Context
 M3 produces the project's headline claims (SPEC §12.1): "recall 0.95 at N QPS" and "within X% of hnswlib". The method decides whether those claims are true or flattering. Three libraries are compared: this index (C++, through `vindex-bench`), hnswlib and FAISS `IndexHNSWFlat` (Python harness, native batch search).
 
 These constraints apply to this project:
 - **Parameters don't mean the same thing in each library.** `ef` sets the size of the search list, but recall at a given `ef` depends on the graph. Our graph also pins 1–2 of the 32 layer-0 slots per node for the ADR 0012 tree, so we would lose recall at equal `ef` even if we were faster per hop.
-- **One developer, and one local machine for M3.** That machine is an Apple M5, with no hard core pinning on macOS and a mix of performance and efficiency cores. The cloud x86 and Graviton runs come in M12.
+- **One developer, and one local machine for M3.** That machine is an Apple M5, with no hard core pinning on macOS and a mix of performance and efficiency cores.
+- **The same method must run on AWS later** (M12, SPEC §8.1): an ephemeral c7i.2xlarge (x86, AVX2 + AVX-512) and c7g.2xlarge (Graviton3, NEON) fleet, driven by SSM with no human on the box, and destroyed the same day. Cloud hosts bring their own noise: shared physical hosts, SMT siblings on c7i, turbo that may not be controllable. Whatever M3 builds has to work there unchanged.
 - **The comparison is between kernels and algorithms, not schedulers.** Multithreaded batch QPS mostly measures memory bandwidth and the OpenMP runtime. The M1 brute-force run got only 1.43× from 10 threads, cause unmeasured (`docs/progress/M1-loaders-bruteforce/results.md`).
 - **Decisions already taken.** hnswlib is reported both as shipped (`-march=native`) and rebuilt portable (`HNSWLIB_NO_NATIVE=1`). Results record id-based recall (the headline) and tie-aware recall (PROGRESS decisions, 2026-12-09).
 
@@ -66,10 +67,30 @@ These constraints apply to this project:
 - Runs happen on AC power with no other heavy work, and the libraries run back to back within one session.
 - If a point's spread ((max − min) / median of its QPS samples) is above 10%, the point is rerun, never silently dropped. Its samples stay in the file.
 
+**Cloud runs (AWS, M12)**
+
+M3 builds the harness so that M12 only adds infrastructure:
+- **Headless, one command.** The full sweep is a single non-interactive command that takes a commit, a dataset and a grid file, and writes results files. There are no prompts and no plotting on the instance. `bench/cloud.py` runs exactly this command through SSM. Plots are made locally from the committed results.
+- **One instance, one session.** Library-versus-library comparisons use only points measured on the same instance in the same session. x86 versus ARM is a separate table comparing our index with itself; it is never used to compare libraries.
+- **Pinning on EC2:**
+  - Every run is pinned to the same logical CPU with `taskset -c`.
+  - On c7i, the vCPUs are SMT siblings, so the pinned CPU's sibling is left idle (nothing else is pinned there, and the box is otherwise idle).
+  - c7g has no SMT.
+  - Turbo and C-states are disabled if the instance type allows it; otherwise they're recorded as on.
+- **Drift check.** At the start and end of each session, each library reruns one reference point (`M = 16, ef_construction = 200, ef_search = 64`). If any library's two values differ by more than 10%, the session is flagged in its results and rerun. This catches noisy neighbours and thermal drift, and it is applied locally too.
+- **Environment recorded (schema v2).** Values are never invented; unknown values are `"unknown"`.
+  - Cloud values: provider, instance type, region and availability zone, and AMI id. These are read from instance metadata (IMDSv2) at run time, and are `null` on a local machine.
+  - Every run: kernel, CPU governor, turbo, SMT, pinning, compiler and build flags.
+  - Which distance kernel our runtime dispatch chose (scalar, AVX2, AVX-512 or NEON, from M5).
+  - The flags hnswlib was compiled with. On c7i the shipped `-march=native` build can use AVX-512, and the reader must be able to see that.
+- **Datasets on the instance** come from the S3 cache and are checked against `scripts/checksums.txt` before any run, as they are locally.
+- **Cost is measured, not guessed.** The runner records the elapsed time of each stage (fetch, build, sweep) in its results, so the SPEC §8.1 target of under $3 per full run can be checked against real times.
+- **Headline after M12.** Each instance reports its own QPS at 0.95 and its own ratio against hnswlib on that instance. The README headline uses c7i.2xlarge, the more common deployment target, with c7g next to it. The M5 results stay as labelled local results.
+
 **Citability**
 - A number may appear in the README, docs or resume only if its results file has `git_dirty: false`, names the CPU model, and comes from a release build.
 - Multithreaded and macOS results are always labelled as such.
-- The cloud runs (c7i, c7g) in M12 repeat the same method with `taskset` pinning, and become the primary headline then.
+- Cloud results come back through S3 into `bench/results/` through the runner only, and are never edited by hand.
 
 ## Consequences
 - Easier:
@@ -80,16 +101,20 @@ These constraints apply to this project:
 - Harder:
   - a full sweep is 9 build configurations × 11 `ef` values × 3 libraries (plus the second hnswlib build);
   - frontier and interpolation code needs its own tests (a hand-made frontier with known answers);
-  - macOS numbers stay softer than Linux ones until M12.
+  - macOS numbers stay softer than Linux ones until M12;
+  - the harness must work without anyone on the machine from day one (headless, metadata-aware, drift-checked), which is more up-front work in M3 than a local-only script.
 - Revisit if:
   - frontiers are too sparse near 0.95 for interpolation to be trusted (then add `ef` values near the crossing);
   - the project's main use case becomes multithreaded serving;
-  - ann-benchmarks becomes the expected reference for the audience (then add an export).
+  - ann-benchmarks becomes the expected reference for the audience (then add an export);
+  - drift checks fail often on EC2 (then move to a dedicated host or a `.metal` size, and record the change).
 
 ## Interview angle
 - **Q: Why not compare at the same `ef`?**
   A: `ef` controls effort, not outcome. Two graphs at the same `ef` can differ in recall by several points, so comparing QPS at equal `ef` rewards whichever graph is worse at turning effort into recall. Users choose a recall target, so we compare QPS at the same recall, read off each library's best trade-off curve.
 - **Q: Why is the headline single-threaded when servers use every core?**
   A: Single-thread QPS isolates what the index does per query: distance computations, cache behaviour, the graph's quality. Multithreaded throughput mostly measures memory bandwidth and the thread runtime. We report multithreaded numbers too, labelled, but the claim about the code rests on the single-thread number.
+- **Q: How do you trust benchmark numbers from a shared cloud host?**
+  A: Every comparison is made inside one session on one instance, pinned with `taskset`, with the SMT sibling left idle on x86. A reference point is rerun at the start and end of the session, and if it drifts by more than 10% the session is flagged and rerun. The instance type, AMI, governor and turbo state are read from the machine and recorded, so a result can be traced to exactly where it ran.
 - **Q: How do you keep interpolation from flattering you?**
   A: Interpolation runs only between two measured frontier points that bracket the target, never beyond them, and the conservative measured value is reported next to it. If a library never reaches 0.95, it says "not reached" rather than a guess. Every input point stays in the results file, so anyone can redo the calculation.
