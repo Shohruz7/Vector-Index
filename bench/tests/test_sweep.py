@@ -115,7 +115,10 @@ def test_session_id_depends_on_dataset_and_grid_only() -> None:
 # ---- end to end with fake producers ----
 
 
-def test_end_to_end_merge_and_resume(tiny_siftsmall: Path, tmp_path: Path) -> None:
+def test_end_to_end_merge_and_resume(tiny_siftsmall: Path, tmp_path: Path, monkeypatch) -> None:
+    # GRID limits portable hnswlib to one config on arm64 only; pin the arch so the expected
+    # run list is the same on x86 CI runners.
+    monkeypatch.setattr(sweep, "arch", lambda: "arm64")
     s = make(tmp_path, tiny_siftsmall)
     path, doc = s.run(tmp_path / "out")
     schema.validate(json.loads(path.read_text()))

@@ -285,7 +285,7 @@ TEST(IndexStats, MatchesTheGraph) {
   for (std::size_t l = 0; l < s.level_counts.size(); ++l) {
     std::size_t expected = 0;
     for (std::uint32_t id = 0; id < 400; ++id) {
-      expected += g.level(id) == l ? 1 : 0;
+      expected += g.level(id) == l ? 1U : 0U;
     }
     EXPECT_EQ(s.level_counts[l], expected) << "level " << l;
     total += s.level_counts[l];
