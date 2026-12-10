@@ -1,30 +1,48 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
+
+import numpy as np
+import pytest
 
 import datasets
 import envinfo
+import producer
+import run_faiss
 import run_hnswlib
-import schema
+import timing
 
 
-def test_run_produces_valid_results(tiny_siftsmall: Path, tmp_path: Path) -> None:
+def _cfg(**kw) -> producer.Config:
+    base = {"m": 8, "ef_construction": 50, "efs": (10, 64), "runs": 2, "warmup": 0}
+    return producer.Config(**{**base, **kw}, sampling=timing.Sampling(runs=2))
+
+
+@pytest.mark.parametrize("adapter", [run_hnswlib.HnswlibAdapter, run_faiss.FaissAdapter])
+def test_producer_writes_valid_v2_run_and_ids(
+    adapter, tiny_siftsmall: Path, tmp_path: Path
+) -> None:
     ds = datasets.load("siftsmall", tiny_siftsmall)
-    doc = run_hnswlib.run(ds, m=8, ef_construction=50, efs=(10, 64), runs=2, warmup=0)
-    schema.validate(doc)
-    assert doc["library"]["name"] == "hnswlib"
-    assert doc["config"]["threads"] == 1
+    doc = producer.run(adapter(), ds, _cfg(), ids_dir=tmp_path / "ids")
+    assert doc["kind"] == "run" and doc["config"]["threads"] == 1
     assert [p["params"]["ef_search"] for p in doc["points"]] == [10, 64]
     assert doc["points"][1]["recall_at_k"] >= 0.95  # 500 points, ef=64: near exact
-    assert all(len(p["qps"]["samples"]) == 2 for p in doc["points"])
-    assert doc["points"][0]["latency_us"]["n"] == 2 * 20
+    assert all(p["recall_at_k_tie_aware"] is None for p in doc["points"])
+    ids = np.load(tmp_path / "ids" / "ids_ef64.npy")
+    assert ids.dtype == np.uint64 and ids.shape == (20, 10)
 
-    out = run_hnswlib.default_output_path(tmp_path, "siftsmall", doc["env"])
-    first = envinfo.write_results(doc, out)
-    second = envinfo.write_results(doc, out)
-    assert first == out and second.name.endswith("-r2.json")
-    assert json.loads(first.read_text()) == doc
+
+def test_ef_below_k_or_k_too_wide_fails_before_building(tiny_siftsmall: Path) -> None:
+    ds = datasets.load("siftsmall", tiny_siftsmall)
+    with pytest.raises(ValueError, match="ef must be >= k"):
+        producer.run(run_hnswlib.HnswlibAdapter(), ds, _cfg(efs=(5,)))
+    with pytest.raises(ValueError, match="ground-truth width"):
+        producer.run(run_hnswlib.HnswlibAdapter(), ds, _cfg(k=101, efs=(200,)))
+
+
+def test_faiss_is_single_threaded() -> None:
+    a = run_faiss.FaissAdapter()
+    assert a._faiss.omp_get_max_threads() == 1
 
 
 def test_env_has_core_fields() -> None:

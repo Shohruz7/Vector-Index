@@ -9,9 +9,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
 
 ## Next
-1. `/milestone M3`: plan M3a (harness, schema v2, FAISS + hnswlib producers, resumable sweep, analysis, CI smoke)
-2. M3b: SIFT1M sweep overnight on AC power, write-up, M2 open questions answered
-3. Before M5: ADR 0002.
+**M3a in progress** (branch `task/M3-comparison-harness`; plan: `docs/tasks/M3.md`). Steps 1-3 done and committed: `Index::stats()`, schema v2, `vindex-bench --algorithm hnsw`. Step 4 (timing, recall, qos, host metadata) done and committed. Step 5 (producers) written but **not yet committed**: `bench/producer.py`, `run_hnswlib.py`, `run_faiss.py`, faiss-cpu + matplotlib deps, 73 pytest pass; 2 ruff findings left to fix.
+1. Finish step 5: fix the 2 ruff findings; add `bench/hnswlib_envs.py` (shipped and portable venvs); point `bench/run.py` at the v2 producer.
+2. Step 6: `bench/sweep.py` + grids (resumable, drift on siftsmall, merge with tie-aware recall). Step 7: `bench/analyze.py`. Step 8: CI smoke sweep + docs. Step 9: verify, review, wrap.
+3. M3b: SIFT1M sweep overnight on AC power (ask first).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
