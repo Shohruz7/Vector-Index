@@ -11,15 +11,15 @@ Branch `task/M3-comparison-harness` · task file `docs/tasks/M3.md` · ADR 0010 
 | Shared Python | `bench/timing.py`, `recall.py`, `qos.py`, `envinfo.py` | same sampling rules as C++; tie-aware recall (float64); macOS QoS; host block incl. IMDSv2 on EC2 |
 | Python producers | `bench/producer.py`, `run_hnswlib.py`, `run_faiss.py` | one runner, two adapters, both single-threaded |
 | hnswlib builds | `bench/hnswlib_envs.py` | builds `shipped` and `portable` environments itself, so the labels are true |
-| Session runner | `bench/sweep.py`, `bench/grids/*.json` | drift → units → drift → merge; resumable; exit 0/1/2/3; the command M12 runs on AWS |
+| Session runner | `bench/sweep.py`, `bench/grids/*.json` | builds what it measures, drift → units → drift → merge; resumable; exit 0/1/2/3/4; the command M12 runs on AWS |
 | Analysis | `bench/analyze.py` | frontier, QPS at 0.95, ratios, citability, markdown table, two plots |
 | CI | `.github/workflows/ci.yml` `bench-harness` | smoke sweep of all four libraries on siftsmall + analysis, every PR |
 
 ## How a comparison runs
-1. `sweep.py` checks both datasets exist, then times each library at the reference point on siftsmall (drift start).
+1. `sweep.py` checks both datasets load, builds `vindex-bench` (release) and both hnswlib environments, then times each library at the reference point on siftsmall (drift start).
 2. One subprocess per (library, M, efC) in the grid, pinned with `taskset` on Linux. Each writes a v2 run file and the ids it returned.
 3. Drift end, then the merge: recall recomputed from the ids and checked against each producer's, tie-aware recall added, one session file written to `bench/results/` (never overwriting).
-4. `analyze.py` reads that file. Nothing is measured there.
+4. `analyze.py` reads that file and decides whether it is citable, checking every run's own provenance. Nothing is measured there.
 
 ## Acceptance criteria (M3a)
 - [x] `vindex-bench --algorithm hnsw` writes a valid v2 file; recall 0.969 at ef 16 (M 16, efC 200, seed 100), matching M2.

@@ -1,18 +1,18 @@
 # Progress: Vector-Index
 
-**Current task:** M3a (comparison harness, verified on siftsmall) on `task/M3-comparison-harness`. Task: [`tasks/M3.md`](tasks/M3.md). Then M3b (the SIFT1M run, about 4–7 h; ask first).
+**Current task:** M3a done on `task/M3-comparison-harness` (PR pending). Next: M3b, the SIFT1M run (about 4–7 h; ask first). Task: [`tasks/M3.md`](tasks/M3.md).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
 - Starter kit (agent setup, SPEC, CI, C++20/CMake scaffold)
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
+- **M3a** (2026-12-10): the comparison harness. `sweep.py` runs vindex, hnswlib (shipped and portable) and FAISS over a grid in one resumable, headless session (the command M12 will run on AWS); `analyze.py` gives QPS at recall 0.95 and decides citability from every run's provenance. Smoke-tested end to end on siftsmall, in CI on every PR. See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
 
 ## Next
-**M3a in progress** (branch `task/M3-comparison-harness`; plan: `docs/tasks/M3.md`). Steps 1-3 done and committed: `Index::stats()`, schema v2, `vindex-bench --algorithm hnsw`. Step 4 (timing, recall, qos, host metadata) done and committed. Step 5 (producers) written but **not yet committed**: `bench/producer.py`, `run_hnswlib.py`, `run_faiss.py`, faiss-cpu + matplotlib deps, 73 pytest pass; 2 ruff findings left to fix.
-1. Finish step 5: fix the 2 ruff findings; add `bench/hnswlib_envs.py` (shipped and portable venvs); point `bench/run.py` at the v2 producer.
-2. Step 6: `bench/sweep.py` + grids (resumable, drift on siftsmall, merge with tie-aware recall). Step 7: `bench/analyze.py`. Step 8: CI smoke sweep + docs. Step 9: verify, review, wrap.
-3. M3b: SIFT1M sweep overnight on AC power (ask first).
+1. Push `task/M3-comparison-harness`; open the PR; CI must be green (it now runs the smoke sweep).
+2. **M3b**: `make data` (SIFT1M), then `uv run python bench/sweep.py --grid bench/grids/sift1m-full.json --dataset sift1m` overnight on AC power under `caffeinate`, then `analyze.py --plots docs/img` and the write-up. Ask first: about 4–7 h.
+3. M3b answers M2's open questions (parent fallbacks at 1M; recall vs hnswlib at equal parameters).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -30,6 +30,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-10 | Benchmarks: equal-recall QPS at 0.95 on each library's Pareto frontier, single-thread SIFT1M headline vs shipped hnswlib; same method on AWS c7i/c7g in M12 (headless runner, taskset, drift check, IMDS metadata) | [0010](adr/0010-benchmark-methodology.md) (accepted) |
 | 2026-12-10 | ADR 0010 amended: portable hnswlib at the reference configuration only on ARM (same code as shipped); drift check on siftsmall. Saves about 4 h per local run | [0010](adr/0010-benchmark-methodology.md#amendments) |
 | 2026-12-10 | CI: ARM + gcc ASan job runs with `detect_stack_use_after_return=0` (75 min → seconds); every ctest has `--timeout 600` | — (`.github/workflows/ci.yml` comment has the measurements) |
+| 2026-12-10 | M3 harness: `sweep.py` builds what it measures; citability is decided per run, not per session; drift is symmetric (max/min − 1) | [0010](adr/0010-benchmark-methodology.md) |
 
 ## Open questions for the human
 See [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions) (parent-fallback cost at scale; recall cost of pinned slots; both measured in M3).
