@@ -1,0 +1,251 @@
+// Public Index API: validation and failure paths, labels, padding, cosine.
+#include "vindex/index.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "vindex/brute_force.hpp"
+#include "vindex/error.hpp"
+
+namespace {
+
+using vindex::Index;
+using vindex::IndexParams;
+using vindex::InvalidArgument;
+using vindex::Matrix;
+using vindex::Metric;
+using vindex::no_label;
+
+IndexParams small(std::size_t dims = 2, std::size_t capacity = 16, Metric metric = Metric::l2) {
+  return {.dims = dims, .metric = metric, .m = 4, .ef_construction = 16, .capacity = capacity};
+}
+
+// Expects InvalidArgument whose message contains `needle`.
+template <class F>
+void expect_invalid(const F& f, const std::string& needle) {
+  try {
+    f();
+    ADD_FAILURE() << "expected InvalidArgument mentioning '" << needle << "'";
+  } catch (const InvalidArgument& e) {
+    EXPECT_NE(std::string(e.what()).find(needle), std::string::npos) << e.what();
+  }
+}
+
+TEST(Index, RejectsBadParams) {
+  auto with = [](auto mutate) {
+    IndexParams p = small();
+    mutate(p);
+    return p;
+  };
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.dims = 0; })); }, "dims");
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.m = 1; })); }, "IndexParams.m");
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.m = std::size_t{1} << 40U; })); },
+                 "IndexParams.m");
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.ef_construction = 0; })); },
+                 "ef_construction");
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.capacity = 0; })); }, "capacity");
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): deliberately out of range
+  expect_invalid([&] { const Index i(with([](IndexParams& p) { p.metric = Metric{7}; })); },
+                 "metric");
+  expect_invalid(
+      [&] {
+        const Index i(with([](IndexParams& p) {
+          // Largest accepted m and capacity: layer 0 would need ~2^65 bytes.
+          p.capacity = std::numeric_limits<std::uint32_t>::max() - 1;
+          p.m = (std::size_t{1} << 30U) - 1;
+        }));
+      },
+      "overflows");
+  expect_invalid(
+      [&] {
+        const Index i(with([](IndexParams& p) {
+          p.capacity = std::numeric_limits<std::uint32_t>::max();  // reserved sentinel id
+        }));
+      },
+      "capacity");
+}
+
+TEST(Index, EmptyIndexSearch) {
+  const Index idx(small());
+  const std::vector<float> q{1, 2};
+  EXPECT_TRUE(idx.search(q, 3, 10).empty());
+  const Matrix<float> qs(2, 2);
+  const auto r = idx.search(qs, 3, 10);
+  ASSERT_EQ(r.labels.rows(), 2U);
+  ASSERT_EQ(r.labels.dims(), 3U);
+  for (std::size_t c = 0; c < 3; ++c) {
+    EXPECT_EQ(r.labels.row(1)[c], no_label);
+    EXPECT_TRUE(std::isinf(r.distances.row(1)[c]));
+  }
+}
+
+TEST(Index, AddRejectsBadInputAndLeavesIndexUnchanged) {
+  Index idx(small(2, 2));
+  const std::vector<float> a{0, 0};
+  idx.add(a, 7);
+  expect_invalid([&] { idx.add(std::vector<float>{1, 2, 3}, 8); }, "3 dims");
+  expect_invalid([&] { idx.add(std::vector<float>{1, std::nanf("")}, 8); }, "not finite");
+  expect_invalid([&] { idx.add(std::vector<float>{std::numeric_limits<float>::infinity(), 0}, 8); },
+                 "not finite");
+  expect_invalid([&] { idx.add(a, 7); }, "duplicate label 7");
+  EXPECT_EQ(idx.size(), 1U);
+  idx.add(std::vector<float>{1, 1}, 8);
+  expect_invalid([&] { idx.add(std::vector<float>{2, 2}, 9); }, "full");
+  EXPECT_EQ(idx.size(), 2U);
+}
+
+TEST(Index, RejectsVectorsWhoseDistancesCouldOverflow) {
+  // Finite but huge values would overflow dot / L2 to inf or NaN (inf + -inf). NaN breaks the
+  // (distance, id) ordering; the parent-tree fallback then found no parent and wrote out of
+  // bounds (review finding, M2a). Bound: ||v||^2 <= FLT_MAX / 4 keeps every distance finite.
+  for (const Metric metric : {Metric::l2, Metric::inner_product, Metric::cosine}) {
+    Index idx(small(4, 200, metric));
+    const float big = 3e38F;
+    expect_invalid([&] { idx.add(std::vector<float>{big, -big, big, -big}, 1); }, "too large");
+    expect_invalid([&] { idx.add(std::vector<float>{1e19F, 0, 0, 0}, 1); }, "too large");
+    EXPECT_EQ(idx.size(), 0U);
+    idx.add(std::vector<float>{1e18F, 1e18F, 1e18F, 1e18F}, 100);  // ||v||^2 = 4e36: allowed
+    expect_invalid([&] { (void)idx.search(std::vector<float>{big, 0, 0, 0}, 1, 4); }, "too large");
+    Matrix<float> batch(2, 4);
+    batch.row(1)[0] = big;
+    expect_invalid([&] { idx.add_batch(batch); }, "too large");
+    EXPECT_EQ(idx.size(), 1U);
+  }
+}
+
+TEST(Index, RejectsTheReservedLabel) {
+  Index idx(small());
+  expect_invalid([&] { idx.add(std::vector<float>{0, 0}, no_label); }, "reserved");
+  EXPECT_EQ(idx.size(), 0U);
+}
+
+TEST(Index, SearchRejectsBadInput) {
+  Index idx(small());
+  idx.add(std::vector<float>{0, 0}, 1);
+  expect_invalid([&] { (void)idx.search(std::vector<float>{0, 0}, 0, 10); }, "k must be");
+  expect_invalid([&] { (void)idx.search(std::vector<float>{0}, 1, 10); }, "1 dims");
+  expect_invalid([&] { (void)idx.search(std::vector<float>{0, std::nanf("")}, 1, 10); },
+                 "not finite");
+  const Matrix<float> qs3(1, 3);
+  expect_invalid([&] { (void)idx.search(qs3, 1, 10); }, "3 dims");
+  const Matrix<float> qs2(1, 2);
+  expect_invalid([&] { (void)idx.search(qs2, 0, 10); }, "k must be");
+}
+
+TEST(Index, LabelsRoundTrip) {
+  Index idx(small(1, 8));
+  const std::vector<std::uint64_t> labels{1000, 5, std::uint64_t{1} << 63U, 42};
+  for (std::size_t i = 0; i < labels.size(); ++i) {
+    idx.add(std::vector<float>{static_cast<float>(i * 10)}, labels[i]);
+  }
+  for (std::size_t i = 0; i < labels.size(); ++i) {
+    const auto r = idx.search(std::vector<float>{static_cast<float>(i * 10) + 1}, 1, 8);
+    ASSERT_EQ(r.size(), 1U);
+    EXPECT_EQ(r[0].label, labels[i]);
+    EXPECT_FLOAT_EQ(r[0].distance, 1.0F);
+  }
+}
+
+TEST(Index, KLargerThanSizeAndEfSmallerThanK) {
+  Index idx(small(1, 8));
+  for (std::uint64_t i = 0; i < 5; ++i) {
+    idx.add(std::vector<float>{static_cast<float>(i)}, i);
+  }
+  const auto r = idx.search(std::vector<float>{0}, 10, 1);  // ef < k: searches with k
+  ASSERT_EQ(r.size(), 5U);
+  for (std::size_t i = 0; i < 5; ++i) {
+    EXPECT_EQ(r[i].label, i);  // closest first
+  }
+  const Matrix<float> qs(1, 1);
+  const auto b = idx.search(qs, 7, 1);
+  EXPECT_EQ(b.labels.row(0)[4], 4U);
+  EXPECT_EQ(b.labels.row(0)[5], no_label);
+  EXPECT_EQ(b.labels.row(0)[6], no_label);
+  EXPECT_TRUE(std::isinf(b.distances.row(0)[6]));
+}
+
+TEST(Index, AddBatchOffsetsLabelsAndIsAtomic) {
+  Index idx(small(2, 6));
+  Matrix<float> batch(3, 2);
+  for (std::size_t i = 0; i < 3; ++i) {
+    batch.row(i)[0] = static_cast<float>(i);
+  }
+  // Two manual adds, so a batch would take labels 2, 3, 4; label 2 is already used.
+  idx.add(std::vector<float>{9, 9}, 0);
+  idx.add(std::vector<float>{8, 8}, 2);
+  expect_invalid([&] { idx.add_batch(batch); }, "label 2");
+  EXPECT_EQ(idx.size(), 2U);
+
+  Index ok(small(2, 6));
+  ok.add_batch(batch);
+  ok.add_batch(batch);
+  EXPECT_EQ(ok.size(), 6U);
+  const auto r = ok.search(std::vector<float>{2, 0}, 2, 16);
+  ASSERT_EQ(r.size(), 2U);
+  EXPECT_EQ(r[0].label, 2U);  // first batch, row 2
+  EXPECT_EQ(r[1].label, 5U);  // second batch, row 2 (labels 3..5)
+
+  expect_invalid([&] { ok.add_batch(batch); }, "do not fit");
+  const Matrix<float> wrong(1, 3);
+  expect_invalid([&] { ok.add_batch(wrong); }, "3 dims");
+  Matrix<float> bad(2, 2);
+  bad.row(1)[1] = std::nanf("");
+  Index fresh(small(2, 6));
+  expect_invalid([&] { fresh.add_batch(bad); }, "not finite");
+  EXPECT_EQ(fresh.size(), 0U);       // row 0 was valid but nothing was added
+  fresh.add_batch(Matrix<float>());  // empty batch: no-op
+  EXPECT_EQ(fresh.size(), 0U);
+}
+
+TEST(Index, CosineIsScaleInvariant) {
+  Index idx(small(2, 8, Metric::cosine));
+  idx.add(std::vector<float>{1, 0}, 0);
+  idx.add(std::vector<float>{0, 3}, 1);
+  idx.add(std::vector<float>{5, 5}, 2);
+  for (const float scale : {0.01F, 1.0F, 1000.0F}) {
+    const auto r = idx.search(std::vector<float>{0.1F * scale, 1.0F * scale}, 3, 8);
+    ASSERT_EQ(r.size(), 3U);
+    EXPECT_EQ(r[0].label, 1U);
+    EXPECT_EQ(r[1].label, 2U);
+    EXPECT_EQ(r[2].label, 0U);
+    EXPECT_NEAR(r[0].distance, 1.0F - (1.0F / std::sqrt(1.01F)), 1e-6F);
+  }
+}
+
+TEST(Index, MatchesBruteForceForEveryMetricWhenExhaustive) {
+  for (const Metric metric : {Metric::l2, Metric::inner_product, Metric::cosine}) {
+    constexpr std::size_t n = 80;
+    Matrix<float> base(n, 4);
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = 0; j < 4; ++j) {
+        base.row(i)[j] = static_cast<float>(((i + 3) * (j + 5) * 7919) % 23) - 11.0F;
+      }
+    }
+    Index idx(small(4, n, metric));
+    idx.add_batch(base);
+    const auto truth = vindex::brute_force_knn(base, base, 5, metric);
+    const auto got = idx.search(base, 5, n);
+    for (std::size_t q = 0; q < n; ++q) {
+      for (std::size_t c = 0; c < 5; ++c) {
+        EXPECT_EQ(got.labels.row(q)[c], truth.ids.row(q)[c])
+            << vindex::to_string(metric) << " q" << q << " c" << c;
+        EXPECT_NEAR(got.distances.row(q)[c], truth.distances.row(q)[c], 1e-5F);
+      }
+    }
+  }
+}
+
+TEST(Index, MoveKeepsContents) {
+  Index a(small());
+  a.add(std::vector<float>{1, 1}, 3);
+  const Index b(std::move(a));
+  EXPECT_EQ(b.size(), 1U);
+  EXPECT_EQ(b.search(std::vector<float>{1, 1}, 1, 4).at(0).label, 3U);
+}
+
+}  // namespace
