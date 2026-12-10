@@ -89,3 +89,141 @@ def write_results(doc: dict, path: Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
     return target
+
+
+# ---- host metadata for sweep sessions (schema v2 "host"; ADR 0010) ----
+
+IMDS_URL = "http://169.254.169.254"
+
+
+def cloud_metadata(base_url: str = IMDS_URL, timeout: float = 1.0) -> dict | None:
+    """AWS instance identity via IMDSv2 (token, then metadata), or None off EC2 / on any failure.
+
+    Only the instance type, region, availability zone and AMI are read: enough to say where a
+    result was measured, nothing that identifies the account or the instance.
+    """
+    import urllib.error
+    import urllib.request
+
+    try:
+        token_req = urllib.request.Request(
+            f"{base_url}/latest/api/token",
+            method="PUT",
+            headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
+        )
+        with urllib.request.urlopen(token_req, timeout=timeout) as r:
+            token = r.read().decode()
+
+        def get(path: str) -> str:
+            req = urllib.request.Request(
+                f"{base_url}/latest/meta-data/{path}",
+                headers={"X-aws-ec2-metadata-token": token},
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read().decode().strip()
+
+        return {
+            "provider": "aws",
+            "instance_type": get("instance-type"),
+            "region": get("placement/region"),
+            "availability_zone": get("placement/availability-zone"),
+            "ami_id": get("ami-id"),
+        }
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def _governor(sys_root: Path, cpu: int) -> str:
+    base = sys_root / "sys/devices/system/cpu"
+    for c in (cpu, 0):
+        v = _read(base / f"cpu{c}/cpufreq/scaling_governor")
+        if v:
+            return v
+    return "unknown"
+
+
+def _turbo(sys_root: Path) -> str:
+    base = sys_root / "sys/devices/system/cpu"
+    no_turbo = _read(base / "intel_pstate/no_turbo")
+    if no_turbo in ("0", "1"):
+        return "off" if no_turbo == "1" else "on"
+    boost = _read(base / "cpufreq/boost")
+    if boost in ("0", "1"):
+        return "on" if boost == "1" else "off"
+    return "unknown"
+
+
+def _smt(sys_root: Path) -> str:
+    active = _read(sys_root / "sys/devices/system/cpu/smt/active")
+    return {"1": "on", "0": "off"}.get(active or "", "unknown")
+
+
+def thread_siblings(cpu: int, sys_root: Path = Path("/")) -> list[int] | None:
+    """Logical CPUs sharing a physical core with `cpu` (itself included), or None if unknown."""
+    text = _read(sys_root / f"sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+    if not text:
+        return None
+    out: list[int] = []
+    for part in text.split(","):
+        lo, _, hi = part.partition("-")
+        out.extend(range(int(lo), int(hi or lo) + 1))
+    return out
+
+
+def _power(sys_root: Path, pmset: str | None) -> str:
+    if sys.platform == "darwin":
+        if pmset is None:
+            return "unknown"
+        if "'AC Power'" in pmset:
+            return "ac"
+        if "'Battery Power'" in pmset:
+            return "battery"
+        return "unknown"
+    supplies = sys_root / "sys/class/power_supply"
+    try:
+        entries = sorted(supplies.iterdir())
+    except OSError:
+        return "unknown"
+    mains_online = battery = False
+    for e in entries:
+        kind = _read(e / "type")
+        if kind == "Mains" and _read(e / "online") == "1":
+            mains_online = True
+        elif kind == "Battery":
+            battery = True
+    if mains_online:
+        return "ac"
+    return "battery" if battery else "unknown"
+
+
+def host_info(
+    pinning: str,
+    *,
+    cpu: int = 0,
+    sys_root: Path = Path("/"),
+    imds_url: str | None = IMDS_URL,
+    pmset_output: str | None = None,
+) -> dict:
+    """The session's "host" block. Values that can't be read are "unknown" (cloud: None).
+
+    IMDS is only tried on Linux (EC2); pass imds_url=None to skip it.
+    """
+    on_linux = sys.platform.startswith("linux")
+    if sys.platform == "darwin" and pmset_output is None:
+        pmset_output = _run("pmset", "-g", "batt")
+    return {
+        "cloud": cloud_metadata(imds_url) if (imds_url and on_linux) else None,
+        "kernel": platform.release() or "unknown",
+        "governor": _governor(sys_root, cpu) if on_linux else "unknown",
+        "turbo": _turbo(sys_root) if on_linux else "unknown",
+        "smt": _smt(sys_root) if on_linux else "unknown",
+        "power": _power(sys_root, pmset_output),
+        "pinning": pinning,
+    }
