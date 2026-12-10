@@ -82,3 +82,27 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pytest -q
+      # End-to-end smoke session (ADR 0010 harness): all four libraries on siftsmall, then the
+      # analysis. Output goes to the runner's temp dir, never bench/results/. Both hnswlib
+      # environments are built fresh on this runner (hnswlib_envs.py strips HNSWLIB_NO_NATIVE
+      # for "shipped"), so its -march=native build cannot SIGILL on another CPU.
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Cache siftsmall
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
+      - name: Fetch siftsmall
+        working-directory: .
+        run: ./scripts/fetch_data.sh siftsmall
+      - name: Build vindex-bench (release)
+        working-directory: .
+        run: cmake --preset release && cmake --build --preset release --target vindex-bench
+      # Exit 3 (drift flagged) is accepted here: shared runners are noisy. The file is still
+      # written and analyze.py labels it not citable. Exit 1 or 2 fails the job.
+      - name: Smoke sweep + analysis
+        timeout-minutes: 15
+        run: |
+          uv run python sweep.py --grid grids/siftsmall-smoke.json --dataset siftsmall \
+            --out-dir "$RUNNER_TEMP/sweep" --work-root "$RUNNER_TEMP/work" || [ $? -eq 3 ]
+          uv run python analyze.py "$RUNNER_TEMP"/sweep/*.json --plots "$RUNNER_TEMP/img"

@@ -2,10 +2,21 @@
 
 Methodology and results. Every number here is copied from a file in `bench/results/`. The schema is in `bench/SCHEMA.md`.
 
-## Method (so far)
-- `vindex-bench` (C++) and `bench/run.py` (Python: hnswlib) write the same results schema.
-- QPS comes from a batch pass and latency (p50/p99) from a separate per-query pass, on both sides. QPS excludes loading and build. Single thread unless `config.threads` says otherwise. Warmup 1, then 3 runs; the median is reported and every sample is kept.
-- Recall@k is id-based against the dataset's provided ground truth. Libraries are compared **at equal recall**.
+## Method (ADR 0010)
+**Running a comparison.** One command per session, the same locally and on AWS (M12):
+```
+make release
+cd bench && uv run python sweep.py --grid grids/sift1m-full.json --dataset sift1m
+uv run python analyze.py results/sweep-sift1m-sift1m-full-<date>-<sha>.json --plots ../docs/img
+```
+- `sweep.py` runs a drift check on siftsmall, then one subprocess per (library, M, efC) from the grid file, then the drift check again, then merges everything into one session file in `bench/results/`. Exit codes: 0 ok, 1 a unit failed, 2 bad grid or arguments, 3 drift flagged.
+- **Resuming:** progress lives in `bench/work/<session-id>/`. Rerunning the same command skips finished units. A different commit is refused unless `--fresh`.
+- **Libraries:** `vindex-bench --algorithm hnsw`; hnswlib in two environments the harness builds itself (`bench/hnswlib_envs.py`: shipped `-march=native`, portable `HNSWLIB_NO_NATIVE=1`); FAISS `IndexHNSWFlat` with one OpenMP thread. On arm64, portable hnswlib runs only M=16, efC=200 (ADR 0010 Amendment 1).
+- **Timing:** QPS from batch passes, latency from a separate per-query pass, load and build excluded. Warmup, then `runs` samples of at least `min_sample_seconds`; median reported, every sample kept. A spread over 10% is rerun at most twice, then the point is kept and marked `unstable`.
+- **Recall:** id-based recall@k is the headline. The merge recomputes it from each library's returned ids and adds tie-aware recall (ann-benchmarks' definition: within the true k-th distance + 1e-3, distances recomputed in float64).
+- **Reading it:** each library's frontier pools all its builds; QPS at recall 0.95 is interpolated in (recall, log10 QPS) and never extrapolated. The headline ratio is vindex / hnswlib-shipped.
+- **Machine:** Linux pins every run with `taskset` and records the CPU's SMT siblings; macOS sets QoS user-interactive (a hint, not a pin). Host details (instance type and AMI via IMDSv2 on EC2, governor, turbo, SMT, power) go into the session file.
+- **Citable** only when the tree was clean, the session complete and drift not flagged. `analyze.py` says so in its output. Local Mac runs must be on AC power.
 
 ## M1 baselines (Apple M5, local)
 | What | Key numbers | File |
