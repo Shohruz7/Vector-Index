@@ -176,8 +176,8 @@ TEST(MeasureQps, SpreadExactlyAtTheThresholdIsAccepted) {
 
 TEST(MeasureQps, SpreadJustAboveTheThresholdIsResampled) {
   Script s{.durations = {1.0, 1.0, 0.5, 1.0, 1.0, 1.0}};
-  const auto r = measure_qps([&s] { return s(); }, 100,
-                             QpsSampling{.runs = 3, .spread_threshold = 0.999});
+  const auto r =
+      measure_qps([&s] { return s(); }, 100, QpsSampling{.runs = 3, .spread_threshold = 0.999});
   EXPECT_EQ(r.reruns, 1U);
   EXPECT_FALSE(r.unstable);
 }

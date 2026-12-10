@@ -58,7 +58,9 @@ def test_min_sample_seconds_repeats_the_query_set() -> None:
 def test_same_rules_as_the_cpp_side() -> None:
     # Spread exactly at the threshold is accepted (C++: spread <= threshold). 100, 100, 200 QPS:
     # median 100, spread exactly 1.0 (all exact in binary).
-    r = timing.measure_qps(Script([1.0, 1.0, 0.5]), 100, timing.Sampling(runs=3, spread_threshold=1.0))
+    r = timing.measure_qps(
+        Script([1.0, 1.0, 0.5]), 100, timing.Sampling(runs=3, spread_threshold=1.0)
+    )
     assert r["qps"]["spread"] == 1.0 and r["qps"]["reruns"] == 0
     r = timing.measure_qps(
         Script([1.0, 1.0, 0.5, 1.0, 1.0, 1.0]), 100, timing.Sampling(runs=3, spread_threshold=0.999)

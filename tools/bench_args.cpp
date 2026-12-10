@@ -128,9 +128,9 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
   std::string_view hnsw_only_flag;  // the first one seen, to reject it with --algorithm bruteforce
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view flag = args[i];
-    if (flag == "--m" || flag == "--ef-construction" || flag == "--ef-search" ||
-        flag == "--seed" || flag == "--min-sample-seconds" || flag == "--spread-threshold" ||
-        flag == "--max-reruns" || flag == "--ids-dir") {
+    if (flag == "--m" || flag == "--ef-construction" || flag == "--ef-search" || flag == "--seed" ||
+        flag == "--min-sample-seconds" || flag == "--spread-threshold" || flag == "--max-reruns" ||
+        flag == "--ids-dir") {
       hnsw_only_flag = hnsw_only_flag.empty() ? flag : hnsw_only_flag;
     }
     if (flag == "-h" || flag == "--help") {
@@ -194,9 +194,8 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
   if (a.algorithm == "hnsw") {
     check_hnsw(a);
   } else if (!hnsw_only_flag.empty()) {
-    throw InvalidArgument(
-        std::format("{} only applies to --algorithm hnsw (brute force would ignore it)",
-                    hnsw_only_flag));
+    throw InvalidArgument(std::format(
+        "{} only applies to --algorithm hnsw (brute force would ignore it)", hnsw_only_flag));
   }
   return a;
 }
