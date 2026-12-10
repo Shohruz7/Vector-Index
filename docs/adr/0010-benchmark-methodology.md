@@ -1,0 +1,95 @@
+# 0010. Benchmark methodology: equal-recall comparison, single-thread headline
+
+Status: proposed
+Date: 2026-12-10
+
+## Context
+M3 produces the project's headline claims (SPEC §12.1): "recall 0.95 at N QPS" and "within X% of hnswlib". The method decides whether those claims are true or flattering. Three libraries are compared: this index (C++, through `vindex-bench`), hnswlib and FAISS `IndexHNSWFlat` (Python harness, native batch search).
+
+These constraints apply to this project:
+- **Parameters don't mean the same thing in each library.** `ef` sets the size of the search list, but recall at a given `ef` depends on the graph. Our graph also pins 1–2 of the 32 layer-0 slots per node for the ADR 0012 tree, so we would lose recall at equal `ef` even if we were faster per hop.
+- **One developer, and one local machine for M3.** That machine is an Apple M5, with no hard core pinning on macOS and a mix of performance and efficiency cores. The cloud x86 and Graviton runs come in M12.
+- **The comparison is between kernels and algorithms, not schedulers.** Multithreaded batch QPS mostly measures memory bandwidth and the OpenMP runtime. The M1 brute-force run got only 1.43× from 10 threads, cause unmeasured (`docs/progress/M1-loaders-bruteforce/results.md`).
+- **Decisions already taken.** hnswlib is reported both as shipped (`-march=native`) and rebuilt portable (`HNSWLIB_NO_NATIVE=1`). Results record id-based recall (the headline) and tie-aware recall (PROGRESS decisions, 2026-12-09).
+
+## Options
+1. **Equal parameters.** Run every library at the same `M`, `ef_construction` and `ef`, and compare QPS point by point.
+   - Pros: simplest to run and explain.
+   - Cons: misleading in both directions. A library that reaches higher recall at a given `ef` looks slower even when it is better on the trade-off curve, and ours is penalised by the pinned tree slots. AGENTS.md already forbids it.
+   - Switching later is cheap, since only the analysis changes, but published numbers would have to be retracted.
+2. **Run ann-benchmarks itself.** Use its Docker framework and plots.
+   - Pros: an outside, recognised method, with tie-aware recall built in.
+   - Cons:
+     - no C++-binary producer without writing a wrapper;
+     - Docker on macOS adds a VM layer to every measurement;
+     - it reports throughput from its own Python loop, so our C++ side would be measured differently from how `vindex-bench` measures it;
+     - it doesn't record our environment or per-sample data.
+   - Switching later is moderate: we can still export to its format.
+3. **Our own harness: compare at equal recall on each library's Pareto frontier, with a single-thread headline.** Each library sweeps the SPEC §12.1 grid. QPS is compared at a target recall, read off that library's best trade-off curve.
+   - Pros:
+     - it's the comparison practitioners actually make ("how fast at the recall I need?");
+     - every library gets its best configuration;
+     - it reuses the M1 results schema and both producers.
+   - Cons: we own the method, so its rules (frontier, interpolation, pinning) must be written down and tested. This ADR does that.
+   - Switching later is cheap: the raw points are kept, so any other analysis can be rerun.
+4. **Option 3, but with a multithreaded throughput headline.**
+   - Pros: bigger numbers, and closer to how a server is used.
+   - Cons: dominated by memory bandwidth, the thread runtime and the performance/efficiency-core split on the M5, and not by the code this project is about. It can't be compared across machines without careful pinning.
+   - Switching later is cheap: we already report it as a secondary result (SPEC §12.2 covers build scaling).
+
+## Decision
+**Option 3.** Equal recall is the only comparison that holds when parameters differ in meaning. A single-thread headline measures the index's own work, which is what the project builds. The rules:
+
+**Headline number**
+- **QPS at recall@10 = 0.95, on SIFT1M, single thread.** GloVe-100 (angular) is a secondary result; siftsmall is used only for smoke tests and CI.
+- **Frontier.** For each library, pool every measured point (every `M`, `ef_construction` and `ef_search` in the grid) and keep the Pareto-optimal points: no other point has both higher recall and higher QPS.
+- **Reading the frontier.** Interpolate between the two frontier points that bracket the target recall, linearly in recall against log₁₀(QPS). **Never extrapolate:** if a library's frontier doesn't reach the target, it is reported as "not reached".
+- **What every headline also reports:** the bracketing points, with their parameters and file, and the conservative value (QPS of the first measured point at or above the target).
+- **The ratio** is our QPS at 0.95 divided by hnswlib's, against the **shipped** hnswlib build, which is the harder comparison. The ratio against the portable build is reported next to it. FAISS is reported but not used in the headline ratio.
+- **Same-configuration view.** The `M = 16, ef_construction = 200` curves for every library are plotted as well, so readers can also compare at equal configuration.
+
+**Recall**
+- **Id-based recall** (`recall_at_k`), against the dataset's published ground truth. This is the headline.
+- **Tie-aware recall** (`recall_at_k_tie_aware`), using ann-benchmarks' definition: a returned id counts if its distance is no more than the distance of the true k-th neighbour plus 1e-3. The harness recomputes every distance in float64 from the base vectors and never trusts the library's returned distances, because the libraries' distance conventions differ.
+- Both fields are added to schema v2 in M3.
+
+**Timing (fair to both sides; unchanged from M1)**
+- Same machine, same query set in the same order, `k = 10`.
+- Each library uses its native batch search with 1 thread: hnswlib `num_threads = 1`, FAISS `omp_set_num_threads(1)`, `vindex-bench --threads 1`.
+- QPS excludes loading and build. QPS comes from a batch pass; p50/p99 latency comes from a separate per-query pass.
+- Warmup 1, then 3 runs; report the median and keep every sample.
+- Build time is recorded separately, single thread.
+
+**Machine discipline**
+- **Linux:** every process is pinned to the same core with `taskset -c`.
+- **macOS:** hard pinning isn't available, so the measuring thread is marked user-interactive (`QOS_CLASS_USER_INTERACTIVE`), which macOS favours for performance cores. The results file records `pinning: "taskset:<core>"` or `"none (macOS QoS user-interactive)"`.
+- Runs happen on AC power with no other heavy work, and the libraries run back to back within one session.
+- If a point's spread ((max − min) / median of its QPS samples) is above 10%, the point is rerun, never silently dropped. Its samples stay in the file.
+
+**Citability**
+- A number may appear in the README, docs or resume only if its results file has `git_dirty: false`, names the CPU model, and comes from a release build.
+- Multithreaded and macOS results are always labelled as such.
+- The cloud runs (c7i, c7g) in M12 repeat the same method with `taskset` pinning, and become the primary headline then.
+
+## Consequences
+- Easier:
+  - claims hold up when someone asks how they were measured;
+  - every point carries its parameters and file;
+  - the comparison stays fair even though our graph keeps a pinned spanning tree in its neighbour lists (ADR 0012), because that cost shows up in recall rather than hiding behind `ef`;
+  - any other analysis can be rerun from the kept raw points.
+- Harder:
+  - a full sweep is 9 build configurations × 11 `ef` values × 3 libraries (plus the second hnswlib build);
+  - frontier and interpolation code needs its own tests (a hand-made frontier with known answers);
+  - macOS numbers stay softer than Linux ones until M12.
+- Revisit if:
+  - frontiers are too sparse near 0.95 for interpolation to be trusted (then add `ef` values near the crossing);
+  - the project's main use case becomes multithreaded serving;
+  - ann-benchmarks becomes the expected reference for the audience (then add an export).
+
+## Interview angle
+- **Q: Why not compare at the same `ef`?**
+  A: `ef` controls effort, not outcome. Two graphs at the same `ef` can differ in recall by several points, so comparing QPS at equal `ef` rewards whichever graph is worse at turning effort into recall. Users choose a recall target, so we compare QPS at the same recall, read off each library's best trade-off curve.
+- **Q: Why is the headline single-threaded when servers use every core?**
+  A: Single-thread QPS isolates what the index does per query: distance computations, cache behaviour, the graph's quality. Multithreaded throughput mostly measures memory bandwidth and the thread runtime. We report multithreaded numbers too, labelled, but the claim about the code rests on the single-thread number.
+- **Q: How do you keep interpolation from flattering you?**
+  A: Interpolation runs only between two measured frontier points that bracket the target, never beyond them, and the conservative measured value is reported next to it. If a library never reaches 0.95, it says "not reached" rather than a guess. Every input point stays in the results file, so anyone can redo the calculation.
