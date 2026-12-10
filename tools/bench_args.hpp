@@ -3,11 +3,13 @@
 // Command-line arguments of vindex-bench.
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace vindex::bench {
 
@@ -22,11 +24,23 @@ struct BenchArgs {
   std::optional<std::filesystem::path> out;  // explicit output file
   std::filesystem::path out_dir = "bench/results";
   bool help = false;
+
+  // --algorithm hnsw (M3): build once, then sweep ef_search. Single-threaded only.
+  std::string algorithm = "bruteforce";  // bruteforce | hnsw
+  std::size_t m = 16;
+  std::size_t ef_construction = 200;
+  std::vector<std::size_t> ef_search{10, 16, 24, 32, 48, 64, 96, 128, 192, 256, 400};  // SPEC §12.1
+  std::uint64_t seed = 100;
+  double min_sample_seconds = 0.0;  // each QPS sample repeats the query set until >= this
+  double spread_threshold = 0.10;   // (max - min) / median above this -> resample the point
+  std::size_t max_reruns = 2;       // then the point is kept and marked unstable
+  std::optional<std::filesystem::path> ids_dir;  // writes ids_ef<ef>.npy (uint64) per point
 };
 
 /// Parses arguments (without argv[0]). Throws vindex::InvalidArgument with a message naming the
-/// offending flag on unknown flags, missing values, malformed numbers, threads/k/runs == 0, or a
-/// missing --dataset.
+/// offending flag on unknown flags, missing values, malformed numbers, threads/k/runs == 0, a
+/// missing --dataset, an unknown --algorithm, or (for hnsw) threads > 1, m < 2, an empty or
+/// zero ef list, or an ef below k.
 [[nodiscard]] BenchArgs parse_args(std::span<const std::string_view> args);
 
 [[nodiscard]] std::string usage();
