@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M3 (comparison harness) on `task/M3-comparison-harness`: ADR 0010 accepted, task file next (`/task M3`).
+**Current task:** M3a (comparison harness, verified on siftsmall) on `task/M3-comparison-harness`. Task: [`tasks/M3.md`](tasks/M3.md). Then M3b (the SIFT1M run, about 4–7 h; ask first).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -9,8 +9,9 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
 
 ## Next
-1. `/task M3`: draft the M3 task file from SPEC §12.1 and ADR 0010 (harness built headless so M12's AWS runs reuse it unchanged)
-2. Before M5: ADR 0002.
+1. `/milestone M3`: plan M3a (harness, schema v2, FAISS + hnswlib producers, resumable sweep, analysis, CI smoke)
+2. M3b: SIFT1M sweep overnight on AC power, write-up, M2 open questions answered
+3. Before M5: ADR 0002.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -26,6 +27,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-09 | Vectors and queries with ‖v‖² > FLT_MAX/4 are rejected (distances stay finite); insert is all-or-nothing | — ([M2 decisions](progress/M2-hnsw/decisions.md)) |
 | 2026-12-09 | Results record id-based recall (headline: README, resume) **and** tie-aware recall (ann-benchmarks style); added to the schema in M3 | [0010](adr/0010-benchmark-methodology.md) (accepted) |
 | 2026-12-10 | Benchmarks: equal-recall QPS at 0.95 on each library's Pareto frontier, single-thread SIFT1M headline vs shipped hnswlib; same method on AWS c7i/c7g in M12 (headless runner, taskset, drift check, IMDS metadata) | [0010](adr/0010-benchmark-methodology.md) (accepted) |
+| 2026-12-10 | ADR 0010 amended: portable hnswlib at the reference configuration only on ARM (same code as shipped); drift check on siftsmall. Saves about 4 h per local run | [0010](adr/0010-benchmark-methodology.md#amendments) |
 | 2026-12-10 | CI: ARM + gcc ASan job runs with `detect_stack_use_after_return=0` (75 min → seconds); every ctest has `--timeout 600` | — (`.github/workflows/ci.yml` comment has the measurements) |
 
 ## Open questions for the human

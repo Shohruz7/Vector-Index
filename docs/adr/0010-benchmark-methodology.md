@@ -1,7 +1,7 @@
 # 0010. Benchmark methodology: equal-recall comparison, single-thread headline
 
 Status: accepted
-Date: 2026-12-10 (accepted 2026-12-10)
+Date: 2026-12-10 (accepted 2026-12-10; amended 2026-12-10, see Amendments)
 
 ## Context
 M3 produces the project's headline claims (SPEC §12.1): "recall 0.95 at N QPS" and "within X% of hnswlib". The method decides whether those claims are true or flattering. Three libraries are compared: this index (C++, through `vindex-bench`), hnswlib and FAISS `IndexHNSWFlat` (Python harness, native batch search).
@@ -46,7 +46,7 @@ These constraints apply to this project:
 - **Frontier.** For each library, pool every measured point (every `M`, `ef_construction` and `ef_search` in the grid) and keep the Pareto-optimal points: no other point has both higher recall and higher QPS.
 - **Reading the frontier.** Interpolate between the two frontier points that bracket the target recall, linearly in recall against log₁₀(QPS). **Never extrapolate:** if a library's frontier doesn't reach the target, it is reported as "not reached".
 - **What every headline also reports:** the bracketing points, with their parameters and file, and the conservative value (QPS of the first measured point at or above the target).
-- **The ratio** is our QPS at 0.95 divided by hnswlib's, against the **shipped** hnswlib build, which is the harder comparison. The ratio against the portable build is reported next to it. FAISS is reported but not used in the headline ratio.
+- **The ratio** is our QPS at 0.95 divided by hnswlib's, against the **shipped** hnswlib build, which is the harder comparison. The ratio against the portable build is reported next to it where the two builds differ (x86). On ARM they run the same code, so the portable build is measured only at the reference configuration as a check (Amendment 1). FAISS is reported but not used in the headline ratio.
 - **Same-configuration view.** The `M = 16, ef_construction = 200` curves for every library are plotted as well, so readers can also compare at equal configuration.
 
 **Recall**
@@ -77,7 +77,7 @@ M3 builds the harness so that M12 only adds infrastructure:
   - On c7i, the vCPUs are SMT siblings, so the pinned CPU's sibling is left idle (nothing else is pinned there, and the box is otherwise idle).
   - c7g has no SMT.
   - Turbo and C-states are disabled if the instance type allows it; otherwise they're recorded as on.
-- **Drift check.** At the start and end of each session, each library reruns one reference point (`M = 16, ef_construction = 200, ef_search = 64`). If any library's two values differ by more than 10%, the session is flagged in its results and rerun. This catches noisy neighbours and thermal drift, and it is applied locally too.
+- **Drift check.** At the start and end of each session, each library builds and measures one reference point on **siftsmall** (`M = 16, ef_construction = 200, ef_search = 64`), which takes seconds (Amendment 2). If any library's two values differ by more than 10%, the session is flagged in its results and rerun. This catches noisy neighbours and thermal drift, and it is applied locally too.
 - **Environment recorded (schema v2).** Values are never invented; unknown values are `"unknown"`.
   - Cloud values: provider, instance type, region and availability zone, and AMI id. These are read from instance metadata (IMDSv2) at run time, and are `null` on a local machine.
   - Every run: kernel, CPU governor, turbo, SMT, pinning, compiler and build flags.
@@ -91,6 +91,18 @@ M3 builds the harness so that M12 only adds infrastructure:
 - A number may appear in the README, docs or resume only if its results file has `git_dirty: false`, names the CPU model, and comes from a release build.
 - Multithreaded and macOS results are always labelled as such.
 - Cloud results come back through S3 into `bench/results/` through the runner only, and are never edited by hand.
+
+## Amendments
+Both amendments were approved by the human on 2026-12-10, based on probes recorded in `docs/tasks/M3.md` (Risks 1 and 2).
+
+1. **Portable hnswlib on ARM: reference configuration only.**
+   - hnswlib's hand-written SIMD is x86 only. On arm64, the shipped and portable builds compile the same plain loop, and measured the same at 100K: builds of 38.1 s and 35.5 s, searches of 199.6 and 199.9 µs per query at ef = 64.
+   - So on ARM, the portable build runs only at `M = 16, ef_construction = 200`, to confirm that it matches.
+   - Its full grid and its ratio run on x86 (c7i, M12), where the builds really differ (AVX-512 against SSE).
+   - Saves about 2.5 h per local SIFT1M session.
+2. **The drift check runs on siftsmall.**
+   - As first written, the check rebuilt a 1M-point index twice per library, which costs about 1.5 h on SIFT1M.
+   - It measures the machine, not the dataset, so a siftsmall reference built and measured at the start and end of the session serves the same purpose in seconds.
 
 ## Consequences
 - Easier:
