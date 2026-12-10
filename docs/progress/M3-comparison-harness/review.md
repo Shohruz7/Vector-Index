@@ -24,7 +24,9 @@ Reviewer subagent on commit 365caf3; all findings below were fixed in 12c07ba ex
 
 ## Open questions
 1. M12: the cloud run will likely take 8+ hours per instance; SSM's default command timeout and the $3 budget both need revisiting then.
-2. A local M3b run must be on AC power, with the lid open, under `caffeinate`; otherwise it is labelled not citable.
+2. **FAISS is 1.16× faster than vindex at 0.95 on this Mac** (7,210 vs 6,191 QPS), and reaches slightly higher recall at the same ef. Worth a look in M4 (layout, prefetch) before guessing at a cause.
+3. **The 1.77× over hnswlib is mostly hnswlib's scalar ARM loop.** Don't quote it outside the Mac context; the x86 run in M12, after M5's SIMD, is the real comparison.
+4. Build is about 1.75× faster than hnswlib at the same parameters (421.5 s vs 740.7 s at M16 efC200), likely the same distance-loop effect.
 
 ## Later
 - Verify dataset checksums inside `sweep.py` (today `make data` does it; the stage only loads files).

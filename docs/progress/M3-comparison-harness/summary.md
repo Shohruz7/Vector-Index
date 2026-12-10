@@ -1,6 +1,6 @@
-# M3a: what was built
+# M3: what was built (M3a harness + M3b SIFT1M run)
 
-Branch `task/M3-comparison-harness` · task file `docs/tasks/M3.md` · ADR 0010 (accepted, two amendments) · status: **M3a done**, M3b (the SIFT1M run) not started
+Branch `task/M3-comparison-harness` · task file `docs/tasks/M3.md` · ADR 0010 (accepted, two amendments) · status: **M3 done**. M3a merged (PR #5); M3b on `task/M3b-sift1m-run`
 
 ## The harness
 | Piece | Where | What it does |
@@ -29,5 +29,13 @@ Branch `task/M3-comparison-harness` · task file `docs/tasks/M3.md` · ADR 0010 
 - [x] Every committed v1 results file still validates.
 - [x] Interpolation fixture returns the known value; above and below the frontier both refuse to interpolate; dominated points dropped.
 - [x] Drift: 9% passes, 11% is flagged.
-- [x] CI `bench-harness` runs the smoke sweep (green CI pending: needs the PR).
-- [ ] `make lint` and `make test` pass in CI (local results in `results.md`; CI pending).
+- [x] CI `bench-harness` runs the smoke sweep (green on PR #5).
+- [x] `make lint` and `make test` pass in CI (all 7 checks green on PR #5).
+
+## M3b: the SIFT1M run
+- [x] Full grid, one session, clean tree, drift passed (0.043): `bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`.
+- [x] `analyze.py`: QPS at 0.95 for every library, brackets, conservative value, the shipped ratio (**1.77×**), plots in `docs/img/`.
+- [x] `docs/benchmarks.md` and `results.md` updated, every number cited, labelled macOS / Apple M5 / scalar.
+- [x] M2's open questions answered: 0 parent fallbacks in all 9 builds; recall within 0.0007 of hnswlib at M16 efC200 at every ef.
+
+Headline (Mac, scalar, not a resume claim): vindex 6,191 QPS, hnswlib shipped 3,493, FAISS 7,210 at recall 0.95. Details: [`results.md`](results.md).

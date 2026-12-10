@@ -1,18 +1,19 @@
 # Progress: Vector-Index
 
-**Current task:** M3a done on `task/M3-comparison-harness` (PR pending). Next: M3b, the SIFT1M run (about 4–7 h; ask first). Task: [`tasks/M3.md`](tasks/M3.md).
+**Current task:** M3 done (M3b write-up on `task/M3b-sift1m-run`, PR pending). Next: M4, layout + visited-set ablations and prefetch (`/task M4`).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
 - Starter kit (agent setup, SPEC, CI, C++20/CMake scaffold)
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
-- **M3a** (2026-12-10): the comparison harness. `sweep.py` runs vindex, hnswlib (shipped and portable) and FAISS over a grid in one resumable, headless session (the command M12 will run on AWS); `analyze.py` gives QPS at recall 0.95 and decides citability from every run's provenance. Smoke-tested end to end on siftsmall, in CI on every PR. See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
+- **M3a** (2026-12-10): the comparison harness. `sweep.py` runs vindex, hnswlib (shipped and portable) and FAISS over a grid in one resumable, headless session (the command M12 will run on AWS); `analyze.py` gives QPS at recall 0.95 and decides citability from every run's provenance. Smoke-tested end to end on siftsmall, in CI on every PR. Merged (PR #5).
+- **M3b** (2026-12-10): SIFT1M, all four libraries, one citable session (`bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`). QPS at recall@10 0.95, single thread, Apple M5, scalar kernels: **vindex 6,191**, hnswlib shipped 3,493 (**1.77×**), FAISS 7,210. 0 parent fallbacks at 1M; pinned tree links cost no measurable recall. Mac-only and flattered by hnswlib's scalar ARM loop: not a resume claim. See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
 
 ## Next
-1. Push `task/M3-comparison-harness`; open the PR; CI must be green (it now runs the smoke sweep).
-2. **M3b**: `make data` (SIFT1M), then `uv run python bench/sweep.py --grid bench/grids/sift1m-full.json --dataset sift1m` overnight on AC power under `caffeinate`, then `analyze.py --plots docs/img` and the write-up. Ask first: about 4–7 h.
-3. M3b answers M2's open questions (parent fallbacks at 1M; recall vs hnswlib at equal parameters).
+1. Push `task/M3b-sift1m-run`; open the PR (docs, plots and the results file only).
+2. **M4** (`/task M4`): the §12.4 ablation rows from the M2 variants (flat vs nested store; generation vs unordered_set vs bitset visited) plus prefetch on/off, recall unchanged. Also look at why FAISS is 1.16× faster at 0.95.
+3. Then M5 (SIMD kernels), after which the x86 comparison (M12) means something.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -33,7 +34,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-10 | M3 harness: `sweep.py` builds what it measures; citability is decided per run, not per session; drift is symmetric (max/min − 1) | [0010](adr/0010-benchmark-methodology.md) |
 
 ## Open questions for the human
-See [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions) (parent-fallback cost at scale; recall cost of pinned slots; both measured in M3).
+- None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
 
 ## Later / ideas (not in scope yet)
 - C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
