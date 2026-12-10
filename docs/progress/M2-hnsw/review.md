@@ -37,6 +37,10 @@ Nothing blocking, and no equivalence bug: `search_layer` only asks whether a nod
 1. **Fallback cost at scale.** Each fallback is an O(n·d) scan. There were 0 on siftsmall; SIFT1M in M3 will show whether it stays rare. If not, a cheaper fallback (e.g. search outward from the nearest candidate's own parent) would need an ADR 0012 amendment.
 2. **Recall cost of pinned slots** compared with hnswlib at equal parameters: measured in M3 at equal recall (ADR 0010).
 
+**Answered in M3b** (`bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`, details in [`../M3-comparison-harness/results.md`](../M3-comparison-harness/results.md)):
+1. 0 parent fallbacks in all 9 SIFT1M builds. No amendment to ADR 0012 needed.
+2. No measurable recall cost: at M16 efC200 vindex is within 0.0007 of hnswlib's recall at every ef, with no consistent sign.
+
 ## Watch in later milestones
 - **M6:** `parent_` / `children_` must change under the same lock as the neighbour lists. The prepare/commit split is the natural seam for that.
 - **M4 cost model:** `BitsetVisited` reset is O(capacity/64) on *every* `search_layer` call (build included); `UnorderedSetVisited` reset is O(largest bucket count so far).

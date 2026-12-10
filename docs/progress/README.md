@@ -12,4 +12,4 @@ The live dashboard (current task, next steps, resume numbers) is `docs/PROGRESS.
 |---|---|---|
 | M1: loaders, brute force, recall harness | ✅ merged (PRs #1, #2) | [M1-loaders-bruteforce/](M1-loaders-bruteforce/) |
 | M2: single-thread HNSW (scalar) | ✅ merged (PR #3) | [M2-hnsw/](M2-hnsw/) |
-| M3a: comparison harness | ✅ done (PR pending) · M3b (SIFT1M run) next | [M3-comparison-harness/](M3-comparison-harness/) |
+| M3: comparison harness + SIFT1M run | ✅ M3a merged (PR #5) · M3b done (PR pending) | [M3-comparison-harness/](M3-comparison-harness/) |

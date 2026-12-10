@@ -18,6 +18,25 @@ uv run python analyze.py results/sweep-sift1m-sift1m-full-<date>-<sha>.json --pl
 - **Drift** is `max(start, end) / min(start, end) − 1` per library, so a slowdown and a speedup of the same size count the same.
 - **Citable** only when `analyze.py` finds no reason against it. It checks every run, not just the session header: one commit and a clean tree for every run, a `vindex-bench` built by `sweep.py` with no sanitizers, a known CPU model, no invocation on battery, unchanged pinning, a complete session, drift not flagged, and no unstable point in an interpolation.
 
+## M3: SIFT1M comparison (Apple M5, macOS, scalar kernels, local)
+File: `bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`. One session, commit bb0dddc, clean tree, AC power, drift 0.043; citable per `analyze.py`. Single thread, k = 10, all 9 (M, efC) builds pooled per library.
+
+| Library | QPS at recall@10 = 0.95 | Fastest measured ≥ 0.95 |
+|---|---|---|
+| **vindex** | **6,191** | 6,154 at 0.9505 (M32 efC400 ef32) |
+| hnswlib (shipped, `-march=native`) | 3,493 | 3,461 at 0.9507 (M32 efC400 ef32) |
+| hnswlib (portable; M16 efC200 only) | 3,526 | 3,052 at 0.9633 |
+| FAISS `IndexHNSWFlat` | 7,210 | 6,896 at 0.9522 (M16 efC400 ef48) |
+
+**vindex / hnswlib shipped = 1.77×.** FAISS is shown for reference.
+
+![Recall vs QPS, each library's frontier](img/sweep-sift1m-sift1m-full-20261210-bb0dddc-frontier.png)
+![Same build for every library, M16 efC200](img/sweep-sift1m-sift1m-full-20261210-bb0dddc-m16-efc200.png)
+
+**Read with care:** hnswlib has no ARM SIMD, so on this Mac its distance loop is a serial add chain while ours keeps 8 partial sums. The ratio will look very different on x86 (M12), where hnswlib uses AVX-512 and we stay scalar until M5. Not a resume claim.
+
+Equal-parameter recall, build times, parent fallbacks, unstable points: `docs/progress/M3-comparison-harness/results.md`.
+
 ## M1 baselines (Apple M5, local)
 | What | Key numbers | File |
 |---|---|---|
