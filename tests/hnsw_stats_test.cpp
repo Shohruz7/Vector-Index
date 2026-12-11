@@ -1,6 +1,7 @@
 // M4: per-search counters (search with a Stats policy), prefetch policies and link-store memory.
 #include <gtest/gtest.h>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -9,6 +10,8 @@
 
 #include "graph/hnsw.hpp"
 #include "graph_test_access.hpp"
+#include "index_core.hpp"
+#include "vindex/index.hpp"
 #include "vindex/matrix.hpp"
 
 namespace {
@@ -159,6 +162,64 @@ TEST(LinkStoreMemory, GraphReportsItsStore) {
     }
   }
   EXPECT_EQ(g.links_bytes(), same.memory_bytes());
+}
+
+}  // namespace
+
+// ---- the plain path counts nothing (M4a acceptance criterion) ----
+
+namespace {
+
+using vindex::graph::Candidate;
+
+// The graph's own plain search() is pinned to NoStats.
+static_assert(std::same_as<HnswGraph<FlatLinkStore, GenerationVisited>::PlainStats, NoStats>);
+// Index is a pimpl: its size does not depend on the graph type or anything M4 added.
+static_assert(sizeof(vindex::Index) == sizeof(void*));
+
+// Records which search overload IndexCore calls; the counting overload accepts only
+// SearchCounters, so a NoStats (or any other) instantiation there fails to compile.
+struct SpyGraph : vindex::DefaultGraph {
+  using DefaultGraph = vindex::DefaultGraph;
+  using DefaultGraph::DefaultGraph;
+  static inline int plain = 0;
+  static inline int counting = 0;
+  [[nodiscard]] std::vector<Candidate> search(std::span<const float> q, std::size_t k,
+                                              std::size_t ef, const Matrix<float>& vectors) const {
+    ++plain;
+    return DefaultGraph::search(q, k, ef, vectors);
+  }
+  template <class Stats>
+  [[nodiscard]] std::vector<Candidate> search(std::span<const float> q, std::size_t k,
+                                              std::size_t ef, const Matrix<float>& vectors,
+                                              Stats& stats) const {
+    static_assert(std::same_as<Stats, SearchCounters>, "only search_with_stats counts");
+    ++counting;
+    return DefaultGraph::search(q, k, ef, vectors, stats);
+  }
+};
+
+TEST(PlainSearchPath, IndexSearchNeverCounts) {
+  vindex::detail::IndexCore<SpyGraph> index(
+      vindex::IndexParams{.dims = 2, .m = 4, .ef_construction = 8, .capacity = 4});
+  for (std::uint64_t i = 0; i < 4; ++i) {
+    const std::vector<float> v{static_cast<float>(i), 0.0F};
+    index.add(v, i);
+  }
+  SpyGraph::plain = 0;
+  SpyGraph::counting = 0;
+  const std::vector<float> q{1.2F, 0.0F};
+  (void)index.search(q, 2, 4);
+  EXPECT_EQ(SpyGraph::plain, 1);
+  EXPECT_EQ(SpyGraph::counting, 0);
+  const Matrix<float> qs(3, 2);
+  (void)index.search(qs, 2, 4);  // batch search: plain too
+  EXPECT_EQ(SpyGraph::plain, 4);
+  EXPECT_EQ(SpyGraph::counting, 0);
+  const auto r = index.search_with_stats(q, 2, 4);
+  EXPECT_EQ(SpyGraph::plain, 4);
+  EXPECT_EQ(SpyGraph::counting, 1);
+  EXPECT_EQ(r.neighbors.front().label, 1U);
 }
 
 }  // namespace

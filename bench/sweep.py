@@ -71,6 +71,11 @@ VARIANTS = {
 }
 
 
+# After a build's variants, the default runs again (unit "default-end"): the gap between the two
+# default runs measures how much the machine moved during the variants (analyze.py's noise floor).
+CLOSING_DEFAULT = "default-end"
+
+
 def variant_name(spec: object) -> str:
     """A grid's variant entry ({} = the default; omitted keys keep the default) → its name."""
     if not isinstance(spec, dict) or set(spec) - set(BASELINE):
@@ -211,9 +216,13 @@ class Unit:
         return f"{lib}-M{self.m}-efc{self.ef_construction}"
 
     @property
+    def variant_dict(self) -> dict[str, str]:
+        return BASELINE if self.variant == CLOSING_DEFAULT else VARIANTS[self.variant]
+
+    @property
     def variant_spec(self) -> str:
         """The --variant argument for vindex-bench."""
-        return ",".join(f"{k}={v}" for k, v in VARIANTS[self.variant].items())
+        return ",".join(f"{k}={v}" for k, v in self.variant_dict.items())
 
 
 def units_for(grid: dict, machine_arch: str) -> list[Unit]:
@@ -227,6 +236,8 @@ def units_for(grid: dict, machine_arch: str) -> list[Unit]:
             else [(m, e) for m in grid["builds"]["M"] for e in grid["builds"]["ef_construction"]]
         )
         variants = [variant_name(v) for v in opts.get("variants", [{}])]
+        if len(variants) > 1:  # an ablation: the default runs again at the end
+            variants.append(CLOSING_DEFAULT)
         # Variants of one build run back to back, so they share the machine's state.
         out.extend(Unit(lib, m, e, v) for m, e in configs for v in variants)
     return out
@@ -512,14 +523,18 @@ class Sweep:
                         f"below id recall {mine}"
                     )
                 p["recall_at_k_tie_aware"] = tie
-            if "variant" in doc and doc["variant"] != VARIANTS[unit.variant]:
-                raise ValueError(f"{unit.key}: the run reports variant {doc['variant']}")
+            if unit.variant and doc.get("variant") != unit.variant_dict:
+                raise ValueError(
+                    f"{unit.key}: the run reports variant {doc.get('variant')}, "
+                    f"expected {unit.variant_dict}"
+                )
             run = {
                 key: v
                 for key, v in doc.items()
                 if key not in ("schema_version", "kind", "dataset", "env")
             }
             run["producer_env"] = doc["env"]
+            run["sweep_unit"] = unit.key
             merged.append(run)
         self.check_variants_agree([unit for unit, _ in runs])
         return {
@@ -571,11 +586,15 @@ class Sweep:
             base = Unit("vindex", u.m, u.ef_construction)
             if base not in units:
                 raise ValueError(f"{u.key}: no default-variant unit {base.key} to compare with")
-            for f in sorted((self.work / "units" / base.key / "ids").glob("ids_ef*.npy")):
-                mine = self.work / "units" / u.key / "ids" / f.name
-                if not mine.exists() or not np.array_equal(np.load(f), np.load(mine)):
+            for ef in self.grid["ef_search"]:
+                theirs = self.work / "units" / base.key / "ids" / f"ids_ef{ef}.npy"
+                mine = self.work / "units" / u.key / "ids" / f"ids_ef{ef}.npy"
+                for f in (theirs, mine):
+                    if not f.exists():
+                        raise ValueError(f"{u.key}: {f} is missing; cannot compare variants")
+                if not np.array_equal(np.load(theirs), np.load(mine)):
                     raise ValueError(
-                        f"{u.key}: ids at {f.stem.removeprefix('ids_')} differ from {base.key}; "
+                        f"{u.key}: ids at ef{ef} differ from {base.key}; "
                         "the variants must return identical results (ADR 0001)"
                     )
 

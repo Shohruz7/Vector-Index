@@ -81,6 +81,7 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
             "reruns": 0, "earlier_samples": []},  // one list per discarded attempt (kept, not used)
     "latency_us": {"p50": 160.2, "p99": 310.4, "n": 30000, "pooled_over_runs": 3},
     "search_stats": {                             // M4: mean per query, from an untimed pass
+                                                  // (definitions below the example)
       "distance_computations": 1203.4,            // vindex: search_with_stats; FAISS: hnsw_stats.ndis
       "visited": 1180.2,                          // layer-0 nodes visited (null for FAISS)
       "hops": 95.1,                               // neighbour lists scanned
@@ -123,4 +124,6 @@ v2 rules (in addition to the v1 rules above):
 - **Tie-aware recall** follows ann-benchmarks. A returned id counts when its distance to the query is at most the true k-th neighbour's distance + 1e-3. Distances are recomputed in float64 from the vectors (true Euclidean distance for `l2`, 1 − cos for `cosine`), never taken from a library.
 - **Drift.** `max_change` is the largest `|end − start| / start` over libraries. `flagged` is true when it exceeds `threshold`; the file is still written.
 - **Citability (ADR 0010).** A number is citable only from a session with `git_dirty: false`, `complete: true`, and `drift.flagged: false`. From M4, also no invocation with `low_power_mode: true`; sessions that predate the field (M3b) are reported as "Low Power Mode not recorded".
-- **M4 fields** (`variant`, `links_bytes`, `peak_rss_bytes`, `search_stats`, `host.low_power_mode`) are optional, so older files stay valid; when present they are checked.
+- **M4 fields** (`variant`, `links_bytes`, `peak_rss_bytes`, `search_stats`, `host.low_power_mode`, and `sweep_unit` on each session run) are optional, so older files stay valid; when present they are checked. `peak_rss_bytes` is `null` when it couldn't be read; `low_power_mode` is `null` on Linux, and `null` on macOS makes a session not citable.
+- **`search_stats` definitions.** `distance_computations`: every distance computed for the query, i.e. the entry point, each neighbour scanned in the greedy descent of the upper layers, and each newly visited layer-0 node. `visited`: layer-0 nodes newly marked visited (including the entry point). `hops`: one per neighbour-list scan, i.e. each greedy sweep on an upper layer (including the final one that finds nothing closer) and each candidate expanded on layer 0. FAISS 1.16.1's `hnsw_stats` (`ndis`, `nhops`) use the same rules except that `ndis` does not count the entry-point distance, so vindex's count is FAISS's definition + 1 per query.
+- **Ablation sessions.** With more than one vindex variant, `sweep.py` runs the default again after the variants of each build (unit `vindex[default-end]-…`, recorded in `sweep_unit`); `analyze.py --ablation` uses its change from the first default run as part of the noise floor.

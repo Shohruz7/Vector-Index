@@ -226,6 +226,16 @@ def test_low_power_mode_on_is_not_citable(tmp_path: Path, value, uncitable: bool
     assert "Low Power Mode not recorded" not in text  # recorded (even as null): no note
 
 
+def test_unreadable_low_power_mode_on_macos_is_not_citable(tmp_path: Path) -> None:
+    s = _session(tmp_path)
+    s["session"]["hosts"][0]["low_power_mode"] = None
+    assert analyze.citability(s) == []  # Linux (or no OS recorded): null is expected
+    s["env"]["os"] = "Darwin 25.6.0"
+    assert any("Low Power Mode unknown" in r for r in analyze.citability(s))
+    s["session"]["hosts"][0]["low_power_mode"] = False
+    assert analyze.citability(s) == []
+
+
 def test_missing_low_power_mode_is_a_note_not_a_refusal(tmp_path: Path) -> None:
     s = _session(tmp_path)  # predates M4: no low_power_mode anywhere (like M3b)
     text, _ = analyze.report(s)
@@ -288,7 +298,7 @@ def test_variants_are_labelled_in_the_normal_report(tmp_path: Path) -> None:
 
 
 def test_ablation_ratios_and_verdicts(tmp_path: Path) -> None:
-    text, data = analyze.ablation(_ablation_session(tmp_path))
+    text, data = analyze.ablation(_ablation_session(tmp_path), noise_floor=0.0)
     t = data[(16, 200)]
     assert t["nested"]["per_ef"][32]["ratio"] == pytest.approx(0.9)
     assert t["nested"]["per_ef"][32]["verdict"] == "slower"
@@ -301,6 +311,24 @@ def test_ablation_ratios_and_verdicts(tmp_path: Path) -> None:
     assert "| faiss | 16 | 0.8000 | 250.0 | — | 20.0 |" in text
     assert "| vindex | 32 | 0.9400 | 320.0 | 288.0 | 32.0 |" in text
     assert "Not citable" not in text
+
+
+def test_noise_floor_and_closing_default(tmp_path: Path) -> None:
+    s = _ablation_session(tmp_path)
+    # Default floor 0.04: nested's 10% gap still counts.
+    _, data = analyze.ablation(s)
+    assert data[(16, 200)]["nested"]["per_ef"][32]["verdict"] == "slower"
+    assert data[(16, 200, "floor")] == {"floor": 0.04, "default_drift": None}
+    # The default, run again at the end, came back 12% slower: the floor becomes 0.12 and the
+    # 10% gap is no longer a measurable difference.
+    end = _variant_run({}, [880.0, 500.0], [0.02, 0.02])
+    end["sweep_unit"] = "vindex[default-end]-M16-efc200"
+    s["runs"].insert(3, end)
+    text, data = analyze.ablation(s)
+    assert data[(16, 200, "floor")]["floor"] == pytest.approx(0.12)
+    assert data[(16, 200)]["nested"]["per_ef"][32]["verdict"] == "same"
+    assert "| default (again, at the end) | 0.880 | 1.000 |" in text
+    assert "Noise floor 0.120: the larger of 0.040 and" in text
 
 
 def test_ablation_keeps_grid_order(tmp_path: Path) -> None:

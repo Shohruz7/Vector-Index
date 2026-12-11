@@ -123,8 +123,13 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
     if "variant" in run:
         variant = c.need(run, "variant", lambda x: x is None or _obj(x), where)
         if isinstance(variant, dict):
-            for key in ("links", "visited", "prefetch"):
-                c.need(variant, key, _str, f"{where}.variant")
+            allowed = {
+                "links": ("flat", "nested"),
+                "visited": ("generation", "unordered", "bitset"),
+                "prefetch": ("off", "next", "all"),
+            }
+            for key, values in allowed.items():
+                c.need(variant, key, lambda x, v=values: x in v, f"{where}.variant")
     for key in ("links_bytes", "peak_rss_bytes"):
         if key in run:
             c.need(run, key, lambda x: x is None or (_int(x) and x >= 0), where)

@@ -194,6 +194,12 @@ def test_valid_v2_documents_pass() -> None:
         (lambda d: d["points"][0]["qps"].__setitem__("spread", -1), "spread: invalid"),
         (lambda d: d.pop("env"), r"\$\.env: missing"),
         (lambda d: d.__setitem__("variant", {"links": "flat"}), "visited: missing"),
+        (
+            lambda d: d.__setitem__(
+                "variant", {"links": "tree", "visited": "generation", "prefetch": "off"}
+            ),
+            "links: invalid",
+        ),
         (lambda d: d.__setitem__("links_bytes", -1), "links_bytes: invalid"),
         (lambda d: d.__setitem__("peak_rss_bytes", 1.5), "peak_rss_bytes: invalid"),
         (

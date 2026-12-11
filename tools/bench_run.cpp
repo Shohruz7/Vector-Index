@@ -109,11 +109,12 @@ std::string build_flags() {
 #endif
 }
 
-// Peak resident set size of this process so far (getrusage: bytes on macOS, KiB on Linux).
-std::size_t peak_rss_bytes() {
+// Peak resident set size of this process so far (getrusage: bytes on macOS, KiB on Linux);
+// null when getrusage fails, so a failure is never recorded as a size.
+nlohmann::json peak_rss_bytes() {
   rusage ru{};
   if (getrusage(RUSAGE_SELF, &ru) != 0) {
-    return 0;
+    return nullptr;
   }
   const auto max_rss = static_cast<std::size_t>(ru.ru_maxrss);
 #ifdef __APPLE__

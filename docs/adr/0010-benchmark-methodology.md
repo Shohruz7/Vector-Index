@@ -103,7 +103,7 @@ Amendments 1 and 2 were approved by the human on 2026-12-10, based on probes rec
 2. **The drift check runs on siftsmall.**
    - As first written, the check rebuilt a 1M-point index twice per library, which costs about 1.5 h on SIFT1M.
    - It measures the machine, not the dataset, so a siftsmall reference built and measured at the start and end of the session serves the same purpose in seconds.
-3. **Equal-`ef` comparison between proven-identical variants (M4).** Variants of our own graph that return byte-identical ids at every `ef` (checked at merge by `sweep.py`, which fails otherwise) have identical recall, so comparing them at equal `ef` is comparing them at equal recall. This applies only to such variants; libraries are still compared on the frontier at recall 0.95. A session with macOS Low Power Mode on for any invocation is not citable.
+3. **Equal-`ef` comparison between proven-identical variants (M4).** Variants of our own graph that return byte-identical ids at every `ef` (checked at merge by `sweep.py`, which fails otherwise) have identical recall, so comparing them at equal `ef` is comparing them at equal recall. This applies only to such variants; libraries are still compared on the frontier at recall 0.95. A variant counts as faster or slower only when the gap exceeds both points' sample spreads and a noise floor: the larger of 0.04 (above M3b's between-run noise of up to 3.1% and its 3.4% median spread) and the default's own change between a run before the variants and a second run after them. A session with macOS Low Power Mode on, or unreadable on macOS, for any invocation is not citable.
 
 ## Consequences
 - Easier:

@@ -172,10 +172,13 @@ class HnswGraph {
     }
   }
 
+  /// What the plain search() counts with: nothing (tests assert this stays NoStats).
+  using PlainStats = NoStats;
+
   /// The k nearest nodes to q (ascending (distance, id)), searching layer 0 with max(ef, k).
   [[nodiscard]] std::vector<Candidate> search(std::span<const float> q, std::size_t k,
                                               std::size_t ef, const Matrix<float>& vectors) const {
-    NoStats none;
+    PlainStats none;
     return search(q, k, ef, vectors, none);
   }
 
@@ -403,8 +406,10 @@ class HnswGraph {
   std::size_t parent_fallbacks_ = 0;
 };
 
-// Every combination in use is compiled once, in hnsw.cpp (ADR 0001: the default plus the M4
-// ablations). Prefetch variants exist only on the default store and visited set.
+// The class of every combination in use is compiled once, in hnsw.cpp (ADR 0001: the default
+// plus the M4 ablations); that includes the plain three-argument search(). The counting
+// search<Stats>() is a member template, so it is compiled where it is called (index_core.cpp,
+// the bench, tests). Prefetch variants exist only on the default store and visited set.
 extern template class HnswGraph<FlatLinkStore, GenerationVisited>;
 extern template class HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>;
 extern template class HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>;

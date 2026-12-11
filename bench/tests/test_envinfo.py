@@ -163,6 +163,10 @@ Currently in use:
         (PMSET_G.format(value=1), True),
         (PMSET_G.format(value=0), False),
         ("System-wide power settings:\n sleep 1\n", None),  # line missing (older macOS)
+        (" powermode            1\n", True),  # Macs with High Power Mode: 1 is low
+        (" powermode            0\n", False),
+        (" powermode            2\n", False),  # high
+        (" lowpowermode 0\n powermode 1\n", False),  # lowpowermode wins when both appear
         (None, None),  # pmset failed or is absent
     ],
 )

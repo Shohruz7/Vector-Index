@@ -7,6 +7,7 @@
 // Not installed; not part of the public API.
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -89,7 +90,7 @@ class IndexCore {
     }
   }
 
-  /// Plain search: the graph runs with graph::NoStats, so no counting code is compiled in.
+  /// Plain search: calls the graph's three-argument search(), which counts nothing.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const {
     graph::NoStats none;
@@ -166,7 +167,13 @@ class IndexCore {
       throw InvalidArgument(std::format("{}: k must be >= 1", what));
     }
     check_vector(query, params_.dims, what);
-    const auto found = graph_.search(prepare_query(query), k, ef, vectors_, stats);
+    const auto found = [&] {
+      if constexpr (std::same_as<Stats, graph::NoStats>) {
+        return graph_.search(prepare_query(query), k, ef, vectors_);  // the plain path
+      } else {
+        return graph_.search(prepare_query(query), k, ef, vectors_, stats);
+      }
+    }();
     std::vector<Neighbor> out;
     out.reserve(found.size());
     for (const auto& [d, id] : found) {

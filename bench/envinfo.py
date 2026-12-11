@@ -205,6 +205,8 @@ def _power(sys_root: Path, pmset: str | None) -> str:
 
 
 _LOW_POWER_MODE = re.compile(r"^\s*lowpowermode\s+(\d+)\s*$", re.MULTILINE)
+# Macs with a High Power Mode report "powermode N" instead (0 automatic, 1 low, 2 high).
+_POWER_MODE = re.compile(r"^\s*powermode\s+(\d+)\s*$", re.MULTILINE)
 
 
 def low_power_mode(pmset_settings: str | None) -> bool | None:
@@ -213,8 +215,11 @@ def low_power_mode(pmset_settings: str | None) -> bool | None:
     """
     if pmset_settings is None:
         return None
-    m = _LOW_POWER_MODE.search(pmset_settings)
-    return None if m is None else m.group(1) != "0"
+    if m := _LOW_POWER_MODE.search(pmset_settings):
+        return m.group(1) != "0"
+    if m := _POWER_MODE.search(pmset_settings):
+        return m.group(1) == "1"
+    return None
 
 
 def host_info(

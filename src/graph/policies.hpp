@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "distance/prefetch.hpp"
 #include "vindex/matrix.hpp"
 
 namespace vindex::graph {
@@ -46,14 +47,6 @@ concept VisitedSet = std::constructible_from<V, std::size_t> &&  // (capacity)
 
 // ---- prefetch (M4) ---------------------------------------------------------------------------
 
-/// Asks the CPU to start loading the first cache line of vector `id` (a hint: it never changes
-/// results). Rows are 64-byte aligned, so that line is the start of the vector; the hardware
-/// prefetcher follows the rest of the row.
-inline void prefetch_row(const Matrix<float>& vectors, std::uint32_t id) noexcept {
-  assert(id < vectors.rows());
-  __builtin_prefetch(vectors.data().subspan(id * vectors.stride(), vectors.dims()).data());
-}
-
 /// search_layer calls before_scan(list) once before scanning a node's neighbour list, and
 /// before_visit(list, i) before checking list[i].
 template <class P>
@@ -78,7 +71,7 @@ struct NextNeighborPrefetch {
   static void before_visit(std::span<const std::uint32_t> list, std::size_t i,
                            const Matrix<float>& vectors) noexcept {
     if (i + 1 < list.size()) {
-      prefetch_row(vectors, list[i + 1]);
+      distance::prefetch_row(vectors, list[i + 1]);
     }
   }
 };
@@ -89,7 +82,7 @@ struct AllNeighborsPrefetch {
   static void before_scan(std::span<const std::uint32_t> list,
                           const Matrix<float>& vectors) noexcept {
     for (const std::uint32_t id : list) {
-      prefetch_row(vectors, id);
+      distance::prefetch_row(vectors, id);
     }
   }
   static void before_visit(std::span<const std::uint32_t> /*list*/, std::size_t /*i*/,

@@ -126,6 +126,12 @@ def test_variant_units_and_commands(tmp_path: Path) -> None:
     units = sweep.units_for(VARIANT_GRID, "arm64")
     assert [u.key for u in units] == [
         "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-all]-M8-efc50",
+        "vindex[default-end]-M8-efc50",  # the default again, to measure drift across variants
+    ]  # fmt: skip
+    assert units[3].variant_spec == "links=flat,visited=generation,prefetch=off"
+    # A single-variant grid (M3) has no closing run.
+    assert [u.key for u in sweep.units_for(GRID, "arm64")][:2] == [
+        "vindex-M8-efc50", "vindex-M16-efc50",
     ]  # fmt: skip
     assert units[1].variant_spec == "links=nested,visited=generation,prefetch=off"
     s = sweep.Sweep(
@@ -145,8 +151,11 @@ def test_variants_with_identical_ids_merge(tiny_siftsmall: Path, tmp_path: Path)
     s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
     _, doc = s.run(tmp_path / "out")
     # The default gets no --variant (same command as M3), so the fake reports none for it.
-    assert [r.get("variant", {}).get("links") for r in doc["runs"]] == [None, "nested", "flat"]
+    assert [r.get("variant", {}).get("links") for r in doc["runs"]] == [
+        None, "nested", "flat", "flat",
+    ]  # fmt: skip
     assert doc["runs"][2]["variant"]["prefetch"] == "all"
+    assert [r["sweep_unit"] for r in doc["runs"]][-1] == "vindex[default-end]-M8-efc50"
     assert set(doc["session"]["drift"]["start"]) == {"vindex"}  # drift: the default only
     drift_units = sorted(p.name for p in (s.work / "drift-start").iterdir())
     assert drift_units == ["vindex"]
@@ -158,6 +167,40 @@ def test_variant_with_different_ids_fails_the_merge(
     monkeypatch.setenv("FAKE_DIFFER", sweep.Unit("vindex", 8, 50, "prefetch-all").variant_spec)
     s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
     with pytest.raises(ValueError, match=r"vindex\[prefetch-all\]-M8-efc50: ids at ef64 differ"):
+        s.run(tmp_path / "out")
+
+
+def test_variant_check_needs_every_ef(tiny_siftsmall: Path, tmp_path: Path) -> None:
+    """The check walks the grid's ef values, so a missing ids file can't pass vacuously (the
+    merge would also fail earlier, loading the unit's own ids)."""
+    s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
+    s.run(tmp_path / "out")
+    units = sweep.units_for(VARIANT_GRID, "arm64")
+    s.check_variants_agree(units)  # all present and identical
+    (s.work / "units" / units[0].key / "ids" / "ids_ef64.npy").unlink()  # the default's
+    with pytest.raises(ValueError, match=r"ids_ef64.npy is missing"):
+        s.check_variants_agree(units)
+    with pytest.raises(ValueError, match="no default-variant unit"):
+        s.check_variants_agree(units[1:])
+
+
+@pytest.mark.parametrize(
+    "reported", [None, {"links": "flat", "visited": "generation", "prefetch": "off"}]
+)
+def test_variant_run_must_report_its_variant(
+    tiny_siftsmall: Path, tmp_path: Path, reported
+) -> None:
+    s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
+    nested = sweep.Unit("vindex", 8, 50, "nested")
+    where = s.work / "units" / nested.key
+    s.run_unit(nested, "siftsmall", VARIANT_GRID["ef_search"], where)
+    doc = json.loads((where / "unit.json").read_text())
+    if reported is None:
+        doc.pop("variant")
+    else:
+        doc["variant"] = reported
+    (where / "unit.json").write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match=r"vindex\[nested\]-M8-efc50: the run reports variant"):
         s.run(tmp_path / "out")
 
 
