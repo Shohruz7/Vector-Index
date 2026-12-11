@@ -6,7 +6,8 @@ This is the exact command bench/cloud.py will run through SSM in M12. No prompts
 (analyze.py makes those locally from the committed results).
 
 Order: verify data → drift check start (siftsmall reference point per library, ADR 0010
-Amendment 2) → one subprocess per (library, M, ef_construction) unit → drift check end → merge.
+Amendment 2) → one subprocess per (library, M, ef_construction[, vindex variant]) unit → drift check end →
+merge (which also checks every vindex variant returned the default's ids, ADR 0001).
 The merge computes tie-aware recall for every point from the ids the producers wrote (float64,
 bench/recall.py), checks each producer's id recall, and writes
 bench/results/sweep-<dataset>-<grid>-<date>-<sha>.json (never overwriting).
@@ -56,6 +57,37 @@ GRID_KEYS = {
     "libraries", "drift", "spread", "max_queries",
 }  # fmt: skip
 EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT, EXIT_NOT_RESUMABLE = 1, 2, 3, 4
+
+# M4 ablations (ADR 0001): the vindex variants vindex-bench builds, by unit-key name ("" is the
+# default). Each changes one thing; mirrors supported_variants() in tools/bench_variant.cpp.
+BASELINE = {"links": "flat", "visited": "generation", "prefetch": "off"}
+VARIANTS = {
+    "": BASELINE,
+    "nested": {**BASELINE, "links": "nested"},
+    "unordered": {**BASELINE, "visited": "unordered"},
+    "bitset": {**BASELINE, "visited": "bitset"},
+    "prefetch-next": {**BASELINE, "prefetch": "next"},
+    "prefetch-all": {**BASELINE, "prefetch": "all"},
+}
+
+
+# After a build's variants, the default runs again (unit "default-end"): the gap between the two
+# default runs measures how much the machine moved during the variants (analyze.py's noise floor).
+CLOSING_DEFAULT = "default-end"
+
+
+def variant_name(spec: object) -> str:
+    """A grid's variant entry ({} = the default; omitted keys keep the default) → its name."""
+    if not isinstance(spec, dict) or set(spec) - set(BASELINE):
+        raise GridError(f"variants: expected an object with keys from {sorted(BASELINE)}")
+    full = {**BASELINE, **spec}
+    for name, v in VARIANTS.items():
+        if v == full:
+            return name
+    supported = "; ".join(",".join(f"{k}={x}" for k, x in v.items()) for v in VARIANTS.values())
+    raise GridError(
+        f"variants: {full} is not built (each changes one thing); supported: {supported}"
+    )
 
 
 class GridError(ValueError):
@@ -127,8 +159,21 @@ def validate_grid(grid: object) -> dict:
     for name, opts in libs.items():
         if name not in LIBRARIES:
             raise GridError(f"libraries: unknown library '{name}' (expected one of {LIBRARIES})")
-        if not isinstance(opts, dict) or set(opts) - {"configs_by_arch"}:
-            raise GridError(f"libraries.{name}: only 'configs_by_arch' is allowed")
+        allowed = {"configs_by_arch", "variants"} if name == "vindex" else {"configs_by_arch"}
+        if not isinstance(opts, dict) or set(opts) - allowed:
+            raise GridError(f"libraries.{name}: only {sorted(allowed)} allowed")
+        if "variants" in opts:
+            variants = opts["variants"]
+            if not isinstance(variants, list) or not variants:
+                raise GridError("libraries.vindex.variants: expected a non-empty list")
+            names = [variant_name(v) for v in variants]
+            if len(set(names)) != len(names):
+                raise GridError("libraries.vindex.variants: a variant is listed twice")
+            if "" not in names:
+                raise GridError(
+                    "libraries.vindex.variants: must include the default ({}): every variant "
+                    "is compared with it"
+                )
         for a, configs in opts.get("configs_by_arch", {}).items():
             if not isinstance(configs, list) or not configs:
                 raise GridError(f"libraries.{name}.configs_by_arch.{a}: expected a non-empty list")
@@ -163,10 +208,21 @@ class Unit:
     library: str
     m: int
     ef_construction: int
+    variant: str = ""  # vindex only: a VARIANTS name; "" is the default
 
     @property
     def key(self) -> str:
-        return f"{self.library}-M{self.m}-efc{self.ef_construction}"
+        lib = f"{self.library}[{self.variant}]" if self.variant else self.library
+        return f"{lib}-M{self.m}-efc{self.ef_construction}"
+
+    @property
+    def variant_dict(self) -> dict[str, str]:
+        return BASELINE if self.variant == CLOSING_DEFAULT else VARIANTS[self.variant]
+
+    @property
+    def variant_spec(self) -> str:
+        """The --variant argument for vindex-bench."""
+        return ",".join(f"{k}={v}" for k, v in self.variant_dict.items())
 
 
 def units_for(grid: dict, machine_arch: str) -> list[Unit]:
@@ -179,7 +235,11 @@ def units_for(grid: dict, machine_arch: str) -> list[Unit]:
             if limited is not None
             else [(m, e) for m in grid["builds"]["M"] for e in grid["builds"]["ef_construction"]]
         )
-        out.extend(Unit(lib, m, e) for m, e in configs)
+        variants = [variant_name(v) for v in opts.get("variants", [{}])]
+        if len(variants) > 1:  # an ablation: the default runs again at the end
+            variants.append(CLOSING_DEFAULT)
+        # Variants of one build run back to back, so they share the machine's state.
+        out.extend(Unit(lib, m, e, v) for m, e in configs for v in variants)
     return out
 
 
@@ -304,7 +364,8 @@ class Sweep:
         if "max_queries" in g:
             common += ["--max-queries", str(g["max_queries"])]
         if unit.library == "vindex":
-            return [str(self.vindex_bench), "--algorithm", "hnsw", *common]
+            variant = ["--variant", unit.variant_spec] if unit.variant else []
+            return [str(self.vindex_bench), "--algorithm", "hnsw", *common, *variant]
         if unit.library == "faiss":
             return [sys.executable, str(BENCH / "run_faiss.py"), *common]
         build = unit.library.removeprefix("hnswlib-")
@@ -462,13 +523,20 @@ class Sweep:
                         f"below id recall {mine}"
                     )
                 p["recall_at_k_tie_aware"] = tie
+            if unit.variant and doc.get("variant") != unit.variant_dict:
+                raise ValueError(
+                    f"{unit.key}: the run reports variant {doc.get('variant')}, "
+                    f"expected {unit.variant_dict}"
+                )
             run = {
                 key: v
                 for key, v in doc.items()
                 if key not in ("schema_version", "kind", "dataset", "env")
             }
             run["producer_env"] = doc["env"]
+            run["sweep_unit"] = unit.key
             merged.append(run)
+        self.check_variants_agree([unit for unit, _ in runs])
         return {
             "schema_version": 2,
             "kind": "session",
@@ -508,6 +576,27 @@ class Sweep:
             },
             "runs": merged,
         }
+
+    def check_variants_agree(self, units: list[Unit]) -> None:
+        """Every vindex variant must return the default's ids at every ef (ADR 0001); that is
+        what makes comparing them at equal ef a comparison at equal recall (ADR 0010)."""
+        for u in units:
+            if u.library != "vindex" or not u.variant:
+                continue
+            base = Unit("vindex", u.m, u.ef_construction)
+            if base not in units:
+                raise ValueError(f"{u.key}: no default-variant unit {base.key} to compare with")
+            for ef in self.grid["ef_search"]:
+                theirs = self.work / "units" / base.key / "ids" / f"ids_ef{ef}.npy"
+                mine = self.work / "units" / u.key / "ids" / f"ids_ef{ef}.npy"
+                for f in (theirs, mine):
+                    if not f.exists():
+                        raise ValueError(f"{u.key}: {f} is missing; cannot compare variants")
+                if not np.array_equal(np.load(theirs), np.load(mine)):
+                    raise ValueError(
+                        f"{u.key}: ids at ef{ef} differ from {base.key}; "
+                        "the variants must return identical results (ADR 0001)"
+                    )
 
 
 def main(argv: list[str] | None = None) -> int:

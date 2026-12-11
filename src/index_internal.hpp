@@ -4,11 +4,10 @@
 // Not installed; not part of the public API.
 
 #include "graph/hnsw.hpp"
+#include "index_core.hpp"
 #include "vindex/index.hpp"
 
 namespace vindex {
-
-using DefaultGraph = graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited>;
 
 struct IndexInternals {
   [[nodiscard]] static const DefaultGraph& graph(const Index& index);

@@ -145,3 +145,41 @@ def test_qos_linux_affinity(tmp_path: Path, monkeypatch) -> None:
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS QoS")
 def test_qos_macos_request_succeeds() -> None:
     assert qos.apply_qos_and_describe_pinning() == "none (macOS QoS user-interactive)"
+
+
+# ---- M4: Low Power Mode (macOS) ----
+
+PMSET_G = """System-wide power settings:
+Currently in use:
+ standby              1
+ lowpowermode         {value}
+ sleep                1
+"""
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        (PMSET_G.format(value=1), True),
+        (PMSET_G.format(value=0), False),
+        ("System-wide power settings:\n sleep 1\n", None),  # line missing (older macOS)
+        (" powermode            1\n", True),  # Macs with High Power Mode: 1 is low
+        (" powermode            0\n", False),
+        (" powermode            2\n", False),  # high
+        (" lowpowermode 0\n powermode 1\n", False),  # lowpowermode wins when both appear
+        (None, None),  # pmset failed or is absent
+    ],
+)
+def test_low_power_mode_from_pmset(settings: str | None, expected: bool | None) -> None:
+    assert envinfo.low_power_mode(settings) is expected
+
+
+def test_host_records_low_power_mode_on_macos_only(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    h = envinfo.host_info(
+        "none", pmset_output="Now drawing from 'AC Power'", pmset_settings=PMSET_G.format(value=1)
+    )
+    assert h["low_power_mode"] is True and h["power"] == "ac"
+    monkeypatch.setattr(sys, "platform", "linux")
+    h = envinfo.host_info("none", imds_url=None, pmset_settings=PMSET_G.format(value=1))
+    assert h["low_power_mode"] is None

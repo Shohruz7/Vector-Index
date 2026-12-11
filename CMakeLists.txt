@@ -40,6 +40,7 @@ add_library(vindex
   src/data/recall.cpp
   src/graph/hnsw.cpp
   src/index.cpp
+  src/index_core.cpp
 )
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -53,6 +54,7 @@ target_link_libraries(vindex PRIVATE vindex_options)
 # so the tests can drive it without spawning a process.
 add_library(vindex_bench_lib STATIC
   tools/bench_args.cpp
+  tools/bench_variant.cpp
   tools/bench_env.cpp
   tools/bench_run.cpp
 )
@@ -90,6 +92,7 @@ if(VINDEX_BUILD_TESTS)
     tests/hnsw_property_test.cpp
     tests/hnsw_exception_test.cpp
     tests/hnsw_variants_test.cpp
+    tests/hnsw_stats_test.cpp
     tests/recall_hnsw_siftsmall_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels.

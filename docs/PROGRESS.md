@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M3 done (M3b write-up on `task/M3b-sift1m-run`, PR pending). Next: M4, layout + visited-set ablations and prefetch (`/task M4`).
+**Current task:** M4a done on `task/M4-ablations` (PR next); then M4b. Task: [`tasks/M4.md`](tasks/M4.md). Details: [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -8,12 +8,12 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
 - **M3a** (2026-12-10): the comparison harness. `sweep.py` runs vindex, hnswlib (shipped and portable) and FAISS over a grid in one resumable, headless session (the command M12 will run on AWS); `analyze.py` gives QPS at recall 0.95 and decides citability from every run's provenance. Smoke-tested end to end on siftsmall, in CI on every PR. Merged (PR #5).
-- **M3b** (2026-12-10): SIFT1M, all four libraries, one citable session (`bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`). QPS at recall@10 0.95, single thread, Apple M5, scalar kernels: **vindex 6,191**, hnswlib shipped 3,493 (**1.77×**), FAISS 7,210. 0 parent fallbacks at 1M; pinned tree links cost no measurable recall. Mac-only and flattered by hnswlib's scalar ARM loop: not a resume claim. See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
+- **M3b** (2026-12-10): SIFT1M, all four libraries, one citable session (`bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`). QPS at recall@10 0.95, single thread, Apple M5, scalar kernels: **vindex 6,191**, hnswlib shipped 3,493 (**1.77×**), FAISS 7,210. 0 parent fallbacks at 1M; pinned tree links cost no measurable recall. Mac-only and flattered by hnswlib's scalar ARM loop: not a resume claim. Merged (PR #6). See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
 
 ## Next
-1. Push `task/M3b-sift1m-run`; open the PR (docs, plots and the results file only).
-2. **M4** (`/task M4`): the §12.4 ablation rows from the M2 variants (flat vs nested store; generation vs unordered_set vs bitset visited) plus prefetch on/off, recall unchanged. Also look at why FAISS is 1.16× faster at 0.95.
-3. Then M5 (SIMD kernels), after which the x86 comparison (M12) means something.
+1. **M4a:** flat-vs-nested and visited-set variants selectable in `vindex-bench`, prefetch as a graph policy, `search_with_stats()`, Low Power Mode recorded (not citable when on), FAISS counters, ablation grids and `analyze.py --ablation`; smoke run in CI.
+2. **M4b:** the SIFT1M ablation run (about 70 min; AC power, Low Power Mode off; ask first), the write-up and an ADR 0001 amendment with the default decisions.
+3. Then M5 (SIMD kernels).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -32,6 +32,9 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-10 | ADR 0010 amended: portable hnswlib at the reference configuration only on ARM (same code as shipped); drift check on siftsmall. Saves about 4 h per local run | [0010](adr/0010-benchmark-methodology.md#amendments) |
 | 2026-12-10 | CI: ARM + gcc ASan job runs with `detect_stack_use_after_return=0` (75 min → seconds); every ctest has `--timeout 600` | — (`.github/workflows/ci.yml` comment has the measurements) |
 | 2026-12-10 | M3 harness: `sweep.py` builds what it measures; citability is decided per run, not per session; drift is symmetric (max/min − 1) | [0010](adr/0010-benchmark-methodology.md) |
+| 2026-12-10 | Per-search counters come from a separate `search_with_stats()` call, not a `VINDEX_STATS` build option: plain `search()` has no counting code, and nothing is stored on the index, so it stays correct under concurrent search (M6). SPEC §9 updated | — ([`tasks/M4.md`](tasks/M4.md)) |
+| 2026-12-10 | macOS Low Power Mode is recorded and makes a session not citable (it was on during the M4 probes and probably during M3b) | [0010](adr/0010-benchmark-methodology.md) (applied in M4a) |
+| 2026-12-11 | M4 measures two prefetch strategies (next neighbour, SPEC §6.1; all neighbours before any distance), chosen after the 200K probe; the ablation session adds one FAISS unit so both libraries' counters come from one session. Equal-`ef` comparison is allowed only between variants proven to return identical ids | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).

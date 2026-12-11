@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "bench_variant.hpp"
+
 namespace vindex::bench {
 
 struct BenchArgs {
@@ -35,6 +37,7 @@ struct BenchArgs {
   double spread_threshold = 0.10;   // (max - min) / median above this -> resample the point
   std::size_t max_reruns = 2;       // then the point is kept and marked unstable
   std::optional<std::filesystem::path> ids_dir;  // writes ids_ef<ef>.npy (uint64) per point
+  Variant variant;  // M4 ablations: link store, visited set, prefetch (default: as Index)
 };
 
 /// Parses arguments (without argv[0]). Throws vindex::InvalidArgument with a message naming the

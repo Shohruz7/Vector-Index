@@ -23,6 +23,7 @@ using vindex::InvalidArgument;
 using vindex::Matrix;
 using vindex::Metric;
 using vindex::no_label;
+using vindex::SearchWithStats;
 
 IndexParams small(std::size_t dims = 2, std::size_t capacity = 16, Metric metric = Metric::l2) {
   return {.dims = dims, .metric = metric, .m = 4, .ef_construction = 16, .capacity = capacity};
@@ -319,6 +320,57 @@ TEST(IndexStats, NoFallbacksOnSpreadOutPoints) {
   }
   idx.add_batch(v);
   EXPECT_EQ(idx.stats().parent_fallbacks, 0U);
+}
+
+}  // namespace
+
+namespace {
+
+TEST(SearchWithStats, MatchesSearchAndCountsWork) {
+  Index idx(small(2, 16));
+  for (std::uint64_t i = 0; i < 12; ++i) {
+    idx.add(std::vector<float>{static_cast<float>(i), static_cast<float>(i % 3)}, 100 + i);
+  }
+  const std::vector<float> q{4.4F, 1.0F};
+  const auto plain = idx.search(q, 3, 8);
+  const SearchWithStats counted = idx.search_with_stats(q, 3, 8);
+  ASSERT_EQ(counted.neighbors.size(), plain.size());
+  for (std::size_t i = 0; i < plain.size(); ++i) {
+    EXPECT_EQ(counted.neighbors[i].label, plain[i].label);
+    EXPECT_EQ(counted.neighbors[i].distance, plain[i].distance);
+  }
+  EXPECT_EQ(counted.stats.hops_per_layer.size(), idx.stats().top_level + 1);
+  EXPECT_GE(counted.stats.visited, 3U);
+  EXPECT_GE(counted.stats.distance_computations, counted.stats.visited);
+  // Counted per call: a second call reports the same work, not a running total.
+  EXPECT_EQ(idx.search_with_stats(q, 3, 8).stats.distance_computations,
+            counted.stats.distance_computations);
+}
+
+TEST(SearchWithStats, EmptyIndex) {
+  const Index idx(small());
+  const SearchWithStats r = idx.search_with_stats(std::vector<float>{0.0F, 0.0F}, 2, 4);
+  EXPECT_TRUE(r.neighbors.empty());
+  EXPECT_EQ(r.stats.distance_computations, 0U);
+  EXPECT_EQ(r.stats.visited, 0U);
+  EXPECT_EQ(r.stats.hops_per_layer, (std::vector<std::size_t>{0}));
+}
+
+TEST(SearchWithStats, RejectsWhatSearchRejects) {
+  Index idx(small());
+  idx.add(std::vector<float>{1.0F, 2.0F}, 1);
+  const std::vector<float> ok{1.0F, 1.0F};
+  EXPECT_THROW((void)idx.search_with_stats(ok, 0, 4), InvalidArgument);
+  EXPECT_THROW((void)idx.search(ok, 0, 4), InvalidArgument);
+  const std::vector<float> wrong_dims{1.0F, 2.0F, 3.0F};
+  EXPECT_THROW((void)idx.search_with_stats(wrong_dims, 1, 4), InvalidArgument);
+  const std::vector<float> nan{1.0F, std::numeric_limits<float>::quiet_NaN()};
+  EXPECT_THROW((void)idx.search_with_stats(nan, 1, 4), InvalidArgument);
+  try {
+    (void)idx.search_with_stats(ok, 0, 4);
+  } catch (const InvalidArgument& e) {
+    EXPECT_NE(std::string(e.what()).find("search_with_stats"), std::string::npos) << e.what();
+  }
 }
 
 }  // namespace

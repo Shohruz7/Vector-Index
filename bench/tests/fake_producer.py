@@ -18,6 +18,7 @@ p = argparse.ArgumentParser()
 for flag in ("--dataset", "--data-dir", "--ef-search", "--ids-dir", "--out", "--m",
              "--ef-construction", "--k", "--runs"):  # fmt: skip
     p.add_argument(flag, required=True)
+p.add_argument("--variant", default=None)
 a, _ = p.parse_known_args()
 if os.environ.get("FAKE_FAIL") == f"M{a.m}":
     sys.exit(7)
@@ -27,7 +28,10 @@ qps = float(os.environ.get("FAKE_QPS", "100"))
 Path(a.ids_dir).mkdir(parents=True, exist_ok=True)
 points = []
 for ef in efs:
-    np.save(Path(a.ids_dir) / f"ids_ef{ef}.npy", ds.groundtruth[:, :k].astype(np.uint64))
+    ids = ds.groundtruth[:, :k].astype(np.uint64)
+    if a.variant is not None and os.environ.get("FAKE_DIFFER") == a.variant and ef == efs[-1]:
+        ids = ids[:, ::-1].copy()  # same set, different order: still a different result
+    np.save(Path(a.ids_dir) / f"ids_ef{ef}.npy", ids)
     points.append({
         "params": {"ef_search": ef}, "recall_at_k": float(os.environ.get("FAKE_RECALL", "1.0")),
         "recall_at_k_tie_aware": None, "unstable": False,
@@ -47,4 +51,6 @@ doc = {
                "ef_construction": int(a.ef_construction)},
     "build_seconds": 0.0, "build_stats": None, "points": points,
 }  # fmt: skip
+if a.variant is not None:
+    doc["variant"] = dict(item.split("=") for item in a.variant.split(","))
 Path(a.out).write_text(json.dumps(doc))

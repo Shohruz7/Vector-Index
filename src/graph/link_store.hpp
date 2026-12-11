@@ -82,6 +82,21 @@ class FlatLinkStore {
     replace_neighbors(id, level, std::vector<std::uint32_t>(ids.begin(), ids.end()));
   }
 
+  /// Heap bytes held: the layer-0 block array (paid for the full capacity up front), the slot
+  /// table, and every upper-layer vector's allocated capacity. Allocator overhead not included.
+  [[nodiscard]] std::size_t memory_bytes() const noexcept {
+    using List = std::vector<std::uint32_t>;
+    std::size_t bytes = ((layer0_.capacity() + upper_slot_.capacity()) * sizeof(std::uint32_t)) +
+                        (upper_.capacity() * sizeof(std::vector<List>));
+    for (const auto& levels : upper_) {
+      bytes += levels.capacity() * sizeof(List);
+      for (const List& list : levels) {
+        bytes += list.capacity() * sizeof(std::uint32_t);
+      }
+    }
+    return bytes;
+  }
+
  private:
   static constexpr std::uint32_t no_slot = std::numeric_limits<std::uint32_t>::max();
 
@@ -139,6 +154,20 @@ class NestedLinkStore {
 
   void set_neighbors(std::uint32_t id, std::size_t level, std::span<const std::uint32_t> ids) {
     replace_neighbors(id, level, std::vector<std::uint32_t>(ids.begin(), ids.end()));
+  }
+
+  /// Heap bytes held: the per-node tables and every list's allocated capacity (each list is its
+  /// own allocation). Allocator overhead not included.
+  [[nodiscard]] std::size_t memory_bytes() const noexcept {
+    using List = std::vector<std::uint32_t>;
+    std::size_t bytes = lists_.capacity() * sizeof(std::vector<List>);
+    for (const auto& levels : lists_) {
+      bytes += levels.capacity() * sizeof(List);
+      for (const List& list : levels) {
+        bytes += list.capacity() * sizeof(std::uint32_t);
+      }
+    }
+    return bytes;
   }
 
  private:

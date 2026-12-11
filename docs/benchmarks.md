@@ -16,7 +16,8 @@ uv run python analyze.py results/sweep-sift1m-sift1m-full-<date>-<sha>.json --pl
 - **Reading it:** each library's frontier pools all its builds; QPS at recall 0.95 is interpolated in (recall, log10 QPS) and never extrapolated. The headline ratio is vindex / hnswlib-shipped.
 - **Machine:** Linux pins every run with `taskset` and records the CPU's SMT siblings; macOS sets QoS user-interactive (a hint, not a pin). Host details (instance type and AMI via IMDSv2 on EC2, governor, turbo, SMT, power) go into the session file.
 - **Drift** is `max(start, end) / min(start, end) − 1` per library, so a slowdown and a speedup of the same size count the same.
-- **Citable** only when `analyze.py` finds no reason against it. It checks every run, not just the session header: one commit and a clean tree for every run, a `vindex-bench` built by `sweep.py` with no sanitizers, a known CPU model, no invocation on battery, unchanged pinning, a complete session, drift not flagged, and no unstable point in an interpolation.
+- **Citable** only when `analyze.py` finds no reason against it. It checks every run, not just the session header: one commit and a clean tree for every run, a `vindex-bench` built by `sweep.py` with no sanitizers, a known CPU model, no invocation on battery or with macOS Low Power Mode on (recorded from M4), unchanged pinning, a complete session, drift not flagged, and no unstable point in an interpolation.
+- **Ablations (M4):** `sweep.py --grid grids/sift1m-ablation.json` runs each vindex variant (link store, visited set, prefetch) as its own unit and fails the merge unless every variant returned the default's ids at every `ef`. `analyze.py --ablation` then compares them at equal `ef` (equal recall, ADR 0010 Amendment 3): QPS ratio to the default with a verdict that counts a difference only beyond both points' spreads, build time, link-store bytes, and mean work per query (distances, visited nodes, hops) next to FAISS's own counters. Counts come from a separate untimed pass, so they never slow the timed ones. A difference counts only beyond both points' spreads and a noise floor: the larger of 0.04 and the default's own change between its run before the variants and a second run after them (the `default-end` unit). Counter definitions match FAISS 1.16.1's `hnsw_stats`, except that vindex also counts the entry-point distance (+1 per query).
 
 ## M3: SIFT1M comparison (Apple M5, macOS, scalar kernels, local)
 File: `bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`. One session, commit bb0dddc, clean tree, AC power, drift 0.043; citable per `analyze.py`. Single thread, k = 10, all 9 (M, efC) builds pooled per library.
@@ -32,6 +33,8 @@ File: `bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`. One sessio
 
 ![Recall vs QPS, each library's frontier](img/sweep-sift1m-sift1m-full-20261210-bb0dddc-frontier.png)
 ![Same build for every library, M16 efC200](img/sweep-sift1m-sift1m-full-20261210-bb0dddc-m16-efc200.png)
+
+**Low Power Mode:** not recorded in this session (the field was added in M4). It was on during the M4 probes and was probably on here too, so absolute QPS may be low. It likely affected every library similarly (one session, stable conditions: drift 0.043), but that was not measured: a frequency cap can slow compute-bound and memory-bound code by different amounts.
 
 **Read with care:** hnswlib has no ARM SIMD, so on this Mac its distance loop is a serial add chain while ours keeps 8 partial sums. The ratio will look very different on x86 (M12), where hnswlib uses AVX-512 and we stay scalar until M5. Not a resume claim.
 

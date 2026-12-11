@@ -119,6 +119,20 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
         c.dataset(run, where)
         c.env(run, where)
     c.need(run, "distance_kernel", lambda x: x is None or _str(x), where)
+    # M4 (optional, checked when present): vindex variant, link-store bytes, peak RSS.
+    if "variant" in run:
+        variant = c.need(run, "variant", lambda x: x is None or _obj(x), where)
+        if isinstance(variant, dict):
+            allowed = {
+                "links": ("flat", "nested"),
+                "visited": ("generation", "unordered", "bitset"),
+                "prefetch": ("off", "next", "all"),
+            }
+            for key, values in allowed.items():
+                c.need(variant, key, lambda x, v=values: x in v, f"{where}.variant")
+    for key in ("links_bytes", "peak_rss_bytes"):
+        if key in run:
+            c.need(run, key, lambda x: x is None or (_int(x) and x >= 0), where)
     cfg = c.need(run, "config", _obj, where)
     if isinstance(cfg, dict):
         for key in ("k", "threads", "runs"):
@@ -156,6 +170,21 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
             if _int(reruns) and isinstance(earlier, list) and len(earlier) != reruns:
                 c.errs.append(f"{pw}.qps: earlier_samples must hold one list per rerun")
         c.latency(p, pw)
+        if "search_stats" in p:  # M4: mean per-query work; null when the library can't report it
+            st = c.need(p, "search_stats", lambda x: x is None or _obj(x), pw)
+            if isinstance(st, dict):
+                for key in ("distance_computations", "hops"):
+                    c.need(st, key, lambda x: _num(x) and x >= 0, f"{pw}.search_stats")
+                c.need(
+                    st, "visited", lambda x: x is None or (_num(x) and x >= 0), f"{pw}.search_stats"
+                )
+                if "hops_per_layer" in st:
+                    c.need(
+                        st,
+                        "hops_per_layer",
+                        lambda x: isinstance(x, list) and all(_num(v) and v >= 0 for v in x),
+                        f"{pw}.search_stats",
+                    )
 
 
 def _session_problems(c: _Checker, doc: dict) -> None:
@@ -170,6 +199,8 @@ def _session_problems(c: _Checker, doc: dict) -> None:
                 c.need(cloud, key, _str, "$.host.cloud")
         for key in ("kernel", "governor", "turbo", "smt", "power", "pinning"):
             c.need(host, key, _str, "$.host")
+        if "low_power_mode" in host:  # M4; absent in older sessions (not recorded)
+            c.need(host, "low_power_mode", lambda x: x is None or isinstance(x, bool), "$.host")
     cfg = c.need(doc, "config", _obj, "$")
     if isinstance(cfg, dict):
         c.need(cfg, "grid", _str, "$.config")

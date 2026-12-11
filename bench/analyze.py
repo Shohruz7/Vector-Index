@@ -13,8 +13,17 @@ Rules (ADR 0010):
 - Ratios: vindex / hnswlib-shipped is the headline; vindex / hnswlib-portable only when the
   portable build ran its full grid (on arm64 it runs one reference config, ADR 0010
   Amendment 1). FAISS is reported for reference, never used in a ratio.
-- Points flagged `unstable` are kept and marked; a session that is incomplete, drift-flagged or
-  from a dirty tree is labelled "not citable" in the output.
+- Points flagged `unstable` are kept and marked; a session that is incomplete, drift-flagged,
+  from a dirty tree, or with macOS Low Power Mode on is labelled "not citable" in the output.
+
+--ablation (M4) reads a session of vindex variants instead (bench/grids/sift1m-ablation.json):
+- Variants return identical ids (sweep.py checks this at merge), so they are compared at equal
+  ef, which is equal recall (ADR 0010). Each ratio is variant QPS / default QPS at one ef.
+- A verdict says "faster" or "slower" only when the gap is larger than both points' own QPS
+  spreads and than the noise floor; otherwise "no measurable difference". The floor is the larger
+  of --noise-floor (default 0.04: above M3b's between-run noise, where two builds of the same
+  hnswlib code differed by up to 3.1% and the median sample spread was 3.4%) and the default's
+  own start-to-end change in this session (sweep.py runs the default again after the variants).
 """
 
 from __future__ import annotations
@@ -30,6 +39,8 @@ from pathlib import Path
 import schema
 
 TARGET = 0.95
+NOISE_FLOOR = 0.04  # see the module docstring
+CLOSING = "default-end"  # sweep.py's unit for the default run again after the variants
 HEADLINE_BASELINE = "hnswlib-shipped"
 LIBRARY_ORDER = ("vindex", "hnswlib-shipped", "hnswlib-portable", "faiss")
 # Fixed categorical order, validated light-mode slots 1-4 (dataviz reference palette); the
@@ -59,13 +70,38 @@ class Point:
         return f"M={self.m} efC={self.ef_construction} ef={self.ef_search}"
 
 
+def variant_name(run: dict) -> str:
+    """ "" for the default vindex graph (or a run without a variant field); else the one thing
+    the variant changes, as in sweep.py's unit keys: nested, unordered, bitset, prefetch-next."""
+    if run.get("sweep_unit", "").startswith("vindex[default-end]"):
+        return CLOSING  # the default, run again after the variants
+    v = run.get("variant") or {}
+    if v.get("links", "flat") != "flat":
+        return v["links"]
+    if v.get("visited", "generation") != "generation":
+        return v["visited"]
+    if v.get("prefetch", "off") != "off":
+        return f"prefetch-{v['prefetch']}"
+    return ""
+
+
 def library_key(run: dict) -> str:
     lib = run["library"]
     if lib["name"] == "hnswlib":
         return f"hnswlib-{lib['build']}" if lib.get("build") else "hnswlib"
     if lib["name"].startswith("faiss"):
         return "faiss"
+    if lib["name"] == "vindex" and variant_name(run):
+        return f"vindex[{variant_name(run)}]"
     return lib["name"]
+
+
+def low_power_note(session: dict) -> str | None:
+    """A note when no invocation recorded Low Power Mode (sessions before M4)."""
+    hosts = session["session"].get("hosts") or [session["host"]]
+    if all("low_power_mode" not in h for h in hosts):
+        return "Low Power Mode not recorded (session predates M4)."
+    return None
 
 
 def points_by_library(session: dict) -> dict[str, list[Point]]:
@@ -159,7 +195,7 @@ def citability(session: dict, at_target: dict[str, AtTarget] | None = None) -> l
         reasons.append("runs from more than one commit")
     if env.get("cpu_model", "unknown") == "unknown":
         reasons.append("CPU model unknown")
-    vindex = [r for r in runs if library_key(r) == "vindex"]
+    vindex = [r for r in runs if r["library"]["name"] == "vindex"]  # every variant
     if vindex:
         if not ses.get("vindex_bench_built_by_sweep"):
             reasons.append("vindex-bench not built by sweep.py (binary may not match the commit)")
@@ -176,6 +212,11 @@ def citability(session: dict, at_target: dict[str, AtTarget] | None = None) -> l
     hosts = ses.get("hosts") or [session["host"]]
     if any(h.get("power") == "battery" for h in hosts):
         reasons.append("ran on battery for at least one invocation")
+    if any(h.get("low_power_mode") is True for h in hosts):
+        reasons.append("Low Power Mode was on for at least one invocation")
+    on_mac = str(env.get("os", "")).startswith("Darwin")
+    if on_mac and any("low_power_mode" in h and h["low_power_mode"] is None for h in hosts):
+        reasons.append("Low Power Mode unknown for at least one invocation (pmset unreadable)")
     if len({h.get("pinning") for h in hosts}) > 1:
         reasons.append("pinning changed between invocations")
     for lib, r in (at_target or {}).items():
@@ -217,6 +258,8 @@ def report(session: dict, target: float = TARGET) -> tuple[str, dict]:
     reasons = citability(session, results)
     if reasons:
         lines.append(f"**Not citable:** {', '.join(reasons)}.")
+    if note := low_power_note(session):
+        lines.append(note)
     lines += [
         "",
         "| Library | QPS @ target (interpolated) | Between | Fastest measured ≥ target | Max recall |",
@@ -356,11 +399,194 @@ def plot(session: dict, out_dir: Path, target: float = TARGET) -> list[Path]:
     return paths
 
 
+class AblationError(ValueError):
+    pass
+
+
+def _verdict(ratio: float, spread_variant: float, spread_default: float, floor: float = 0.0) -> str:
+    gap = abs(ratio - 1.0)
+    if gap <= max(spread_variant, spread_default, floor) + 1e-12:  # a gap at the bound is noise
+        return "same"  # "no measurable difference"
+    return "faster" if ratio > 1.0 else "slower"
+
+
+def ablation(session: dict, noise_floor: float = NOISE_FLOOR) -> tuple[str, dict]:
+    """Markdown ablation report (M4) and the numbers behind it, keyed by variant name."""
+    runs = [r for r in session["runs"] if r["library"]["name"] == "vindex"]
+    faiss = [r for r in session["runs"] if library_key(r) == "faiss"]
+    builds = sorted({(r["config"]["M"], r["config"]["ef_construction"]) for r in runs})
+    if not runs:
+        raise AblationError("no vindex runs in this session")
+    lines = [
+        f"## {session['name']}: vindex ablation (each variant vs the default, equal ef)",
+        "",
+        (
+            f"{session['dataset']['name']} on {session['env'].get('cpu_model', 'unknown')}, "
+            f"{session['env'].get('arch')}, single thread, "
+            f"commit {session['env'].get('git_commit', '')[:7]}."
+        ),
+    ]
+    reasons = citability(session)
+    if reasons:
+        lines.append(f"**Not citable:** {', '.join(reasons)}.")
+    if note := low_power_note(session):
+        lines.append(note)
+    data: dict = {}
+    for m, efc in builds:
+        mine = {
+            variant_name(r): r
+            for r in runs
+            if (r["config"]["M"], r["config"]["ef_construction"]) == (m, efc)
+        }
+        if "" not in mine:
+            raise AblationError(f"M={m} efC={efc}: no default-variant run to compare with")
+        base = mine[""]
+        base_pts = {p["params"]["ef_search"]: p for p in base["points"]}
+        efs = sorted(base_pts)
+        order = [""] + [n for n in mine if n not in ("", CLOSING)]  # grid (run) order
+        if CLOSING in mine:
+            order.append(CLOSING)
+        # How far the default itself moved between the start and the end of the variants.
+        drift = (
+            max(
+                abs(p["qps"]["median"] / base_pts[p["params"]["ef_search"]]["qps"]["median"] - 1)
+                for p in mine[CLOSING]["points"]
+            )
+            if CLOSING in mine
+            else None
+        )
+        floor = max(noise_floor, drift or 0.0)
+        table = {}
+        for name in order:
+            r = mine[name]
+            pts = {p["params"]["ef_search"]: p for p in r["points"]}
+            if sorted(pts) != efs:
+                raise AblationError(f"{library_key(r)}: ef values differ from the default's")
+            per_ef = {}
+            for ef in efs:
+                p, b = pts[ef], base_pts[ef]
+                if p["recall_at_k"] != b["recall_at_k"]:
+                    raise AblationError(
+                        f"{library_key(r)} ef={ef}: recall {p['recall_at_k']} differs from the "
+                        f"default's {b['recall_at_k']}; variants must return identical results"
+                    )
+                ratio = p["qps"]["median"] / b["qps"]["median"]
+                per_ef[ef] = {
+                    "qps": p["qps"]["median"],
+                    "ratio": ratio,
+                    "verdict": _verdict(ratio, p["qps"]["spread"], b["qps"]["spread"], floor),
+                    "unstable": bool(p.get("unstable")),
+                }
+            build_ratio = (
+                r["build_seconds"] / base["build_seconds"]
+                if r.get("build_seconds") and base.get("build_seconds")
+                else None
+            )
+            table[name] = {
+                "per_ef": per_ef,
+                "build_seconds": r.get("build_seconds"),
+                "build_ratio": build_ratio,
+                "links_bytes": r.get("links_bytes"),
+                "peak_rss_bytes": r.get("peak_rss_bytes"),
+            }
+        data[(m, efc)] = table
+        data[(m, efc, "floor")] = {"floor": floor, "default_drift": drift}
+
+        def label(name: str) -> str:
+            return {"": "default", CLOSING: "default (again, at the end)"}.get(name, name)
+
+        lines += [
+            "",
+            f"### M={m}, efC={efc}",
+            "",
+            (
+                "QPS ratio to the default at each ef: + faster, − slower (only when the gap "
+                "exceeds both points' spreads and the noise floor), = no measurable difference; "
+                "! unstable point."
+            ),
+            "",
+            "| Variant | "
+            + " | ".join(f"ef {ef}" for ef in efs)
+            + " | Build s (ratio) | Links MiB |",
+            "|---|" + "---|" * len(efs) + "---|---|",
+        ]
+        floor_note = (
+            f"Noise floor {floor:.3f}: the larger of {noise_floor:.3f} and the default's "
+            + (
+                f"start-to-end change in this session ({drift:.3f})."
+                if drift is not None
+                else "start-to-end change (not measured: no closing default run)."
+            )
+        )
+        mark = {"faster": "+", "slower": "−", "same": "="}
+        for name in order:
+            row = table[name]
+            cells = []
+            for ef in efs:
+                c = row["per_ef"][ef]
+                flag = "!" if c["unstable"] else ""
+                if name == "":
+                    cells.append(f"{c['qps']:,.0f}{flag}")
+                elif name == CLOSING:  # the drift measurement itself: no verdict
+                    cells.append(f"{c['ratio']:.3f}{flag}")
+                else:
+                    cells.append(f"{c['ratio']:.3f} {mark[c['verdict']]}{flag}")
+            build = (
+                f"{row['build_seconds']:.1f}"
+                + (f" ({row['build_ratio']:.2f}×)" if name and row["build_ratio"] else "")
+                if row["build_seconds"] is not None
+                else "—"
+            )
+            links = f"{row['links_bytes'] / 2**20:,.1f}" if row["links_bytes"] else "—"
+            lines.append(f"| {label(name)} | " + " | ".join(cells) + f" | {build} | {links} |")
+        lines.append("")
+        lines.append(floor_note)
+        lines.append(
+            "Default row: QPS. Recall at each ef (identical for every variant): "
+            + ", ".join(f"ef {ef}: {base_pts[ef]['recall_at_k']:.4f}" for ef in efs)
+            + "."
+        )
+        # Work per query: the same for every variant (identical searches), shown once, with
+        # FAISS's own counters at the same build when the session has it.
+        rows = [("vindex", base)] + [
+            ("faiss", f)
+            for f in faiss
+            if (f["config"]["M"], f["config"]["ef_construction"]) == (m, efc)
+        ]
+        if any(p.get("search_stats") for _, r in rows for p in r["points"]):
+            lines += [
+                "",
+                (
+                    "Mean work per query (untimed counting pass). Same definitions as FAISS "
+                    "1.16.1's hnsw_stats (greedy-sweep and newly visited layer-0 distances; one "
+                    "hop per neighbour-list scan), except that vindex also counts the entry-point "
+                    "distance (+1 per query). FAISS does not count visited nodes:"
+                ),
+                "",
+                "| Library | ef | Recall | Distances | Visited | Hops |",
+                "|---|---|---|---|---|---|",
+            ]
+            for lib, r in rows:
+                for p in r["points"]:
+                    st = p.get("search_stats")
+                    if not st:
+                        continue
+                    visited = "—" if st.get("visited") is None else f"{st['visited']:,.1f}"
+                    lines.append(
+                        f"| {lib} | {p['params']['ef_search']} | {p['recall_at_k']:.4f} | "
+                        f"{st['distance_computations']:,.1f} | {visited} | {st['hops']:,.1f} |"
+                    )
+    return "\n".join(lines) + "\n", data
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("session", type=Path)
     p.add_argument("--target", type=float, default=TARGET)
     p.add_argument("--plots", type=Path, default=None, help="write PNGs here (e.g. ../docs/img)")
+    p.add_argument("--ablation", action="store_true", help="M4: compare vindex variants")
+    p.add_argument("--noise-floor", type=float, default=NOISE_FLOOR,
+                   help="ablation: smallest gap that can count as a difference")  # fmt: skip
     a = p.parse_args(argv)
     try:
         session = json.loads(a.session.read_text())
@@ -372,6 +598,14 @@ def main(argv: list[str] | None = None) -> int:
         print("analyze.py: expected a sweep session file (kind: session)", file=sys.stderr)
         return 2
     session["_source"] = str(a.session)
+    if a.ablation:
+        try:
+            text, _ = ablation(session, a.noise_floor)
+        except AblationError as e:
+            print(f"analyze.py: {e}", file=sys.stderr)
+            return 2
+        print(text)
+        return 0
     text, _ = report(session, a.target)
     print(text)
     if a.plots:

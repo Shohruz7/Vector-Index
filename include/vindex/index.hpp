@@ -52,6 +52,21 @@ struct IndexStats {
   std::vector<std::size_t> level_counts;
 };
 
+/// The work one search did (Index::search_with_stats). Counted per call and returned, never stored
+/// on the index.
+struct SearchStats {
+  std::size_t distance_computations = 0;  // every distance computed, on every layer
+  std::size_t visited = 0;                // nodes newly visited on layer 0 (entry point included)
+  /// Neighbour lists scanned, per layer: greedy steps on upper layers, expanded candidates on
+  /// layer 0. Size top_level + 1 (1 for an empty index).
+  std::vector<std::size_t> hops_per_layer;
+};
+
+struct SearchWithStats {
+  std::vector<Neighbor> neighbors;  // exactly what search() returns
+  SearchStats stats;
+};
+
 class Index {
  public:
   /// Throws InvalidArgument (naming the field) if a parameter is out of range.
@@ -80,6 +95,12 @@ class Index {
   /// per-index scratch; see the top of this file).
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
+
+  /// search(), plus the work it did. Same arguments, checks, errors and results as search(); the
+  /// counting is compiled only into this call, so plain search() pays nothing for it. Not safe to
+  /// call concurrently (same reason as search()).
+  [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
+                                                  std::size_t ef) const;
 
   /// search() for every row of `queries` (see SearchResult for padding). Not concurrent-safe.
   [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k,

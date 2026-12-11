@@ -1,20 +1,27 @@
 #pragma once
 
-// The two policy interfaces of HnswGraph (ADR 0001): where neighbour lists live, and how a
-// traversal remembers visited nodes. Defaults: FlatLinkStore + GenerationVisited. The other
-// implementations exist for the M4 ablations and must give identical results
-// (tests/hnsw_variants_test.cpp).
+// The policy interfaces of HnswGraph:
+//  - ADR 0001: where neighbour lists live (LinkStore) and how a traversal remembers visited nodes
+//    (VisitedSet). Defaults: FlatLinkStore + GenerationVisited.
+//  - M4: whether search_layer prefetches neighbour vectors (PrefetchPolicy). Default: NoPrefetch.
+//  - M4: per-search counters (SearchStatsPolicy), a parameter of the search *functions*, not of
+//    the graph, so plain search() is compiled with NoStats and contains no counting code.
+// Every non-default implementation must give identical results (tests/hnsw_variants_test.cpp).
 //
 // The concepts require exactly the operations HnswGraph uses, nothing more, so every required
 // operation has one meaning across implementations. Extra members (contains, set_neighbors) are
 // test conveniences.
 
+#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
 #include <vector>
+
+#include "distance/prefetch.hpp"
+#include "vindex/matrix.hpp"
 
 namespace vindex::graph {
 
@@ -27,6 +34,8 @@ concept LinkStore =
       { cs.max_degree(level) } noexcept -> std::same_as<std::size_t>;
       { cs.neighbors(id, level) } -> std::same_as<std::span<const std::uint32_t>>;
       { s.replace_neighbors(id, level, std::move(list)) } noexcept;  // the insert's commit step
+      // Heap bytes held (allocated capacity, not just size). O(nodes): not for hot loops.
+      { cs.memory_bytes() } noexcept -> std::same_as<std::size_t>;
     };
 
 template <class V>
@@ -35,5 +44,92 @@ concept VisitedSet = std::constructible_from<V, std::size_t> &&  // (capacity)
                        { v.reset() } noexcept;                  // forget every visited id
                        { v.insert(id) } -> std::same_as<bool>;  // true if newly visited
                      };
+
+// ---- prefetch (M4) ---------------------------------------------------------------------------
+
+/// search_layer calls before_scan(list) once before scanning a node's neighbour list, and
+/// before_visit(list, i) before checking list[i].
+template <class P>
+concept PrefetchPolicy =
+    requires(std::span<const std::uint32_t> list, std::size_t i, const Matrix<float>& vectors) {
+      { P::before_scan(list, vectors) } noexcept;
+      { P::before_visit(list, i, vectors) } noexcept;
+    };
+
+/// Today's behaviour: no software prefetch.
+struct NoPrefetch {
+  static void before_scan(std::span<const std::uint32_t> /*list*/,
+                          const Matrix<float>& /*vectors*/) noexcept {}
+  static void before_visit(std::span<const std::uint32_t> /*list*/, std::size_t /*i*/,
+                           const Matrix<float>& /*vectors*/) noexcept {}
+};
+
+/// SPEC §6.1: while scanning a list, prefetch the next neighbour's vector (as hnswlib does).
+struct NextNeighborPrefetch {
+  static void before_scan(std::span<const std::uint32_t> /*list*/,
+                          const Matrix<float>& /*vectors*/) noexcept {}
+  static void before_visit(std::span<const std::uint32_t> list, std::size_t i,
+                           const Matrix<float>& vectors) noexcept {
+    if (i + 1 < list.size()) {
+      distance::prefetch_row(vectors, list[i + 1]);
+    }
+  }
+};
+
+/// Prefetch every neighbour's vector before the first distance of the list is computed, so the
+/// loads overlap each other instead of one load per distance.
+struct AllNeighborsPrefetch {
+  static void before_scan(std::span<const std::uint32_t> list,
+                          const Matrix<float>& vectors) noexcept {
+    for (const std::uint32_t id : list) {
+      distance::prefetch_row(vectors, id);
+    }
+  }
+  static void before_visit(std::span<const std::uint32_t> /*list*/, std::size_t /*i*/,
+                           const Matrix<float>& /*vectors*/) noexcept {}
+};
+
+// ---- per-search counters (M4, SPEC §9) ---------------------------------------------------------
+
+/// begin(layers) is called once per search, before any other hook. distance() for every distance
+/// computed; visit() for every node newly added to the visited set; hop(layer) for every
+/// neighbour list scanned (greedy steps on upper layers, expanded candidates on layer 0).
+template <class S>
+concept SearchStatsPolicy = requires(S s, std::size_t layer) {
+  s.begin(layer);
+  { s.distance() } noexcept;
+  { s.visit() } noexcept;
+  { s.hop(layer) } noexcept;
+};
+
+/// Counts nothing. Its hooks are empty, so a search instantiated with it has no counting code.
+struct NoStats {
+  static constexpr void begin(std::size_t /*layers*/) noexcept {}
+  static constexpr void distance() noexcept {}
+  static constexpr void visit() noexcept {}
+  static constexpr void hop(std::size_t /*layer*/) noexcept {}
+};
+
+struct SearchCounters {
+  std::size_t distance_computations = 0;
+  std::size_t visited = 0;
+  std::vector<std::size_t> hops_per_layer;  // [layer], sized top level + 1 by begin()
+
+  void begin(std::size_t layers) {
+    distance_computations = 0;
+    visited = 0;
+    hops_per_layer.assign(layers, 0);
+  }
+  void distance() noexcept { ++distance_computations; }
+  void visit() noexcept { ++visited; }
+  void hop(std::size_t layer) noexcept {
+    assert(layer < hops_per_layer.size());
+    ++hops_per_layer[layer];
+  }
+};
+
+static_assert(SearchStatsPolicy<NoStats> && SearchStatsPolicy<SearchCounters>);
+static_assert(PrefetchPolicy<NoPrefetch> && PrefetchPolicy<NextNeighborPrefetch> &&
+              PrefetchPolicy<AllNeighborsPrefetch>);
 
 }  // namespace vindex::graph

@@ -1,6 +1,7 @@
-// ADR 0001: every (link store, visited set) combination must be an exact equivalent of the
-// default. Same inputs, same seed -> same levels, same tree, same neighbour lists in the same
-// order, and identical (==) search results at every ef. M4 then measures only their cost.
+// ADR 0001: every (link store, visited set) combination, and both prefetch policies (M4), must be
+// an exact equivalent of the default. Same inputs, same seed -> same levels, same tree, same
+// neighbour lists in the same order, identical (==) search results at every ef, and identical
+// per-search counters. M4 then measures only their cost.
 #include <gtest/gtest.h>
 // rapidcheck/gtest.h requires gtest.h first.
 #include <rapidcheck/gtest.h>
@@ -23,36 +24,42 @@ namespace {
 
 using vindex::Matrix;
 using vindex::Metric;
+using vindex::graph::AllNeighborsPrefetch;
 using vindex::graph::BitsetVisited;
 using vindex::graph::FlatLinkStore;
 using vindex::graph::GenerationVisited;
 using vindex::graph::GraphParams;
 using vindex::graph::HnswGraph;
 using vindex::graph::NestedLinkStore;
+using vindex::graph::NextNeighborPrefetch;
 using vindex::graph::UnorderedSetVisited;
 using Reference = HnswGraph<FlatLinkStore, GenerationVisited>;
 using vindex::test::Probe;
 
-// Builds the five non-default combinations and diffs each against the default; returns the first
+// Builds the seven non-default combinations and diffs each against the default; returns the first
 // failure, or "".
 std::string compare_all_variants(const GraphParams& params, const Matrix<float>& data,
                                  const std::vector<Probe>& probes) {
   const auto ref = vindex::test::build_graph<Reference>(params, data);
   std::string err;
-  auto check = [&]<class L, class V>(const char* name) {
+  auto check = [&]<class G>(const char* name) {
     if (err.empty()) {
-      const std::string e = vindex::test::graph_diff(
-          ref, vindex::test::build_graph<HnswGraph<L, V>>(params, data), data, probes);
+      const std::string e =
+          vindex::test::graph_diff(ref, vindex::test::build_graph<G>(params, data), data, probes);
       if (!e.empty()) {
         err = std::format("{}: {}", name, e);
       }
     }
   };
-  check.template operator()<FlatLinkStore, BitsetVisited>("Flat+Bitset");
-  check.template operator()<FlatLinkStore, UnorderedSetVisited>("Flat+UnorderedSet");
-  check.template operator()<NestedLinkStore, GenerationVisited>("Nested+Generation");
-  check.template operator()<NestedLinkStore, BitsetVisited>("Nested+Bitset");
-  check.template operator()<NestedLinkStore, UnorderedSetVisited>("Nested+UnorderedSet");
+  check.template operator()<HnswGraph<FlatLinkStore, BitsetVisited>>("Flat+Bitset");
+  check.template operator()<HnswGraph<FlatLinkStore, UnorderedSetVisited>>("Flat+UnorderedSet");
+  check.template operator()<HnswGraph<NestedLinkStore, GenerationVisited>>("Nested+Generation");
+  check.template operator()<HnswGraph<NestedLinkStore, BitsetVisited>>("Nested+Bitset");
+  check.template operator()<HnswGraph<NestedLinkStore, UnorderedSetVisited>>("Nested+UnorderedSet");
+  check.template operator()<HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>>(
+      "Flat+Generation+NextNeighborPrefetch");
+  check.template operator()<HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>>(
+      "Flat+Generation+AllNeighborsPrefetch");
   return err;
 }
 

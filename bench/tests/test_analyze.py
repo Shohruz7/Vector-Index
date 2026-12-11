@@ -211,3 +211,161 @@ def test_main_rejects_a_run_file(tmp_path: Path) -> None:
     bad = tmp_path / "x.json"
     bad.write_text(json.dumps({"schema_version": 2, "kind": "nope"}))
     assert analyze.main([str(bad)]) == 2
+
+
+# ---- M4: Low Power Mode and the ablation report ----
+
+
+@pytest.mark.parametrize(("value", "uncitable"), [(True, True), (False, False), (None, False)])
+def test_low_power_mode_on_is_not_citable(tmp_path: Path, value, uncitable: bool) -> None:
+    s = _session(tmp_path)
+    s["session"]["hosts"][0]["low_power_mode"] = value
+    reasons = analyze.citability(s)
+    assert any("Low Power Mode was on" in r for r in reasons) is uncitable
+    text, _ = analyze.report(s)
+    assert "Low Power Mode not recorded" not in text  # recorded (even as null): no note
+
+
+def test_unreadable_low_power_mode_on_macos_is_not_citable(tmp_path: Path) -> None:
+    s = _session(tmp_path)
+    s["session"]["hosts"][0]["low_power_mode"] = None
+    assert analyze.citability(s) == []  # Linux (or no OS recorded): null is expected
+    s["env"]["os"] = "Darwin 25.6.0"
+    assert any("Low Power Mode unknown" in r for r in analyze.citability(s))
+    s["session"]["hosts"][0]["low_power_mode"] = False
+    assert analyze.citability(s) == []
+
+
+def test_missing_low_power_mode_is_a_note_not_a_refusal(tmp_path: Path) -> None:
+    s = _session(tmp_path)  # predates M4: no low_power_mode anywhere (like M3b)
+    text, _ = analyze.report(s)
+    assert "Low Power Mode not recorded (session predates M4)." in text
+    assert "Not citable" not in text
+
+
+def _variant_run(variant: dict | None, qps: list[float], spread: list[float], **kw) -> dict:
+    run = {
+        "name": "vindex",
+        "library": {"name": "vindex", "version": "1", "build": None, "build_flags": None},
+        "config": {"k": 10, "M": 16, "ef_construction": 200},
+        "producer_env": {
+            "git_commit": "abcdef0123",
+            "git_dirty": False,
+            "sanitizers": "",
+            "build_type": "Release",
+        },
+        "build_seconds": kw.get("build", 100.0),
+        "links_bytes": kw.get("links", 2**20),
+        "points": [
+            {
+                "params": {"ef_search": ef},
+                "recall_at_k": r,
+                "qps": {"median": q, "spread": sp},
+                "unstable": False,
+                "search_stats": {"distance_computations": 10.0 * ef, "visited": 9.0 * ef,
+                                 "hops": float(ef), "hops_per_layer": [float(ef)]},
+            }
+            for ef, r, q, sp in zip((32, 64), (0.94, 0.97), qps, spread, strict=True)
+        ],
+    }  # fmt: skip
+    if variant is not None:
+        run["variant"] = {"links": "flat", "visited": "generation", "prefetch": "off", **variant}
+    return run
+
+
+def _ablation_session(tmp_path: Path) -> dict:
+    s = _session(tmp_path)
+    s["session"]["hosts"][0]["low_power_mode"] = False
+    faiss = copy.deepcopy(s["runs"][4])
+    faiss["points"][0]["search_stats"] = {"distance_computations": 250.0, "visited": None,
+                                          "hops": 20.0}  # fmt: skip
+    s["runs"] = [
+        _variant_run({}, [1000.0, 500.0], [0.02, 0.02]),
+        # 10% slower at both ef, spreads 2-3%: a real difference.
+        _variant_run({"links": "nested"}, [900.0, 450.0], [0.03, 0.02], build=110.0),
+        # 1% and 4% faster with 5% spread: inside the noise.
+        _variant_run({"prefetch": "all"}, [1010.0, 520.0], [0.05, 0.05]),
+        faiss,
+    ]
+    return s
+
+
+def test_variants_are_labelled_in_the_normal_report(tmp_path: Path) -> None:
+    s = _ablation_session(tmp_path)
+    keys = [analyze.library_key(r) for r in s["runs"]]
+    assert keys == ["vindex", "vindex[nested]", "vindex[prefetch-all]", "faiss"]
+    assert analyze.library_key({**s["runs"][0], "variant": None}) == "vindex"
+
+
+def test_ablation_ratios_and_verdicts(tmp_path: Path) -> None:
+    text, data = analyze.ablation(_ablation_session(tmp_path), noise_floor=0.0)
+    t = data[(16, 200)]
+    assert t["nested"]["per_ef"][32]["ratio"] == pytest.approx(0.9)
+    assert t["nested"]["per_ef"][32]["verdict"] == "slower"
+    assert t["nested"]["build_ratio"] == pytest.approx(1.1)
+    assert t["prefetch-all"]["per_ef"][32]["verdict"] == "same"
+    assert t["prefetch-all"]["per_ef"][64]["ratio"] == pytest.approx(1.04)
+    assert t["prefetch-all"]["per_ef"][64]["verdict"] == "same"  # 4% < 5% spread
+    assert "| nested | 0.900 − | 0.900 − | 110.0 (1.10×) | 1.0 |" in text
+    assert "| default | 1,000 | 500 |" in text
+    assert "| faiss | 16 | 0.8000 | 250.0 | — | 20.0 |" in text
+    assert "| vindex | 32 | 0.9400 | 320.0 | 288.0 | 32.0 |" in text
+    assert "Not citable" not in text
+
+
+def test_noise_floor_and_closing_default(tmp_path: Path) -> None:
+    s = _ablation_session(tmp_path)
+    # Default floor 0.04: nested's 10% gap still counts.
+    _, data = analyze.ablation(s)
+    assert data[(16, 200)]["nested"]["per_ef"][32]["verdict"] == "slower"
+    assert data[(16, 200, "floor")] == {"floor": 0.04, "default_drift": None}
+    # The default, run again at the end, came back 12% slower: the floor becomes 0.12 and the
+    # 10% gap is no longer a measurable difference.
+    end = _variant_run({}, [880.0, 500.0], [0.02, 0.02])
+    end["sweep_unit"] = "vindex[default-end]-M16-efc200"
+    s["runs"].insert(3, end)
+    text, data = analyze.ablation(s)
+    assert data[(16, 200, "floor")]["floor"] == pytest.approx(0.12)
+    assert data[(16, 200)]["nested"]["per_ef"][32]["verdict"] == "same"
+    assert "| default (again, at the end) | 0.880 | 1.000 |" in text
+    assert "Noise floor 0.120: the larger of 0.040 and" in text
+
+
+def test_ablation_keeps_grid_order(tmp_path: Path) -> None:
+    s = _ablation_session(tmp_path)
+    s["runs"][1], s["runs"][2] = s["runs"][2], s["runs"][1]  # prefetch-all before nested
+    text, data = analyze.ablation(s)
+    assert list(data[(16, 200)]) == ["", "prefetch-all", "nested"]
+    assert text.index("| prefetch-all |") < text.index("| nested |")
+
+
+def test_ablation_just_beyond_the_spread_is_a_verdict(tmp_path: Path) -> None:
+    assert analyze._verdict(1.051, 0.05, 0.02) == "faster"
+    assert analyze._verdict(1.05, 0.05, 0.02) == "same"  # at the spread: not measurable
+    assert analyze._verdict(0.94, 0.02, 0.05) == "slower"
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda s: s["runs"].pop(0), "no default-variant run"),
+        (
+            lambda s: s["runs"][1]["points"][0].__setitem__("recall_at_k", 0.95),
+            "identical results",
+        ),
+        (lambda s: s["runs"][2]["points"].pop(), "ef values differ"),
+        (lambda s: s.__setitem__("runs", [s["runs"][3]]), "no vindex runs"),
+    ],
+)
+def test_ablation_refuses_what_is_not_an_ablation(tmp_path: Path, mutate, message: str) -> None:
+    s = _ablation_session(tmp_path)
+    mutate(s)
+    with pytest.raises(analyze.AblationError, match=message):
+        analyze.ablation(s)
+
+
+def test_ablation_marks_low_power_mode(tmp_path: Path) -> None:
+    s = _ablation_session(tmp_path)
+    s["session"]["hosts"][0]["low_power_mode"] = True
+    text, _ = analyze.ablation(s)
+    assert "**Not citable:** Low Power Mode was on for at least one invocation." in text

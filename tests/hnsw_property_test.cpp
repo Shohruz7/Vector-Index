@@ -92,6 +92,43 @@ RC_GTEST_PROP(HnswProperty, ExhaustiveSearchEqualsBruteForce, ()) {
   }
 }
 
+// M4: search_with_stats returns exactly what search returns (labels and distances), and its
+// counters are consistent: every result was visited, every visited node had its distance computed,
+// and there is one hop count per layer.
+RC_GTEST_PROP(HnswProperty, SearchWithStatsEqualsSearch, ()) {
+  const Case c = gen_case();
+  Index idx(IndexParams{.dims = c.dims,
+                        .metric = c.metric,
+                        .m = c.m,
+                        .ef_construction = c.ef_construction,
+                        .capacity = c.n,
+                        .seed = c.seed});
+  for (std::size_t i = 0; i < c.n; ++i) {
+    idx.add(c.data.row(i), 1000 + i);
+  }
+  const std::size_t k = *rc::gen::inRange<std::size_t>(1, c.n + 3);
+  const auto extra = *rc::gen::container<std::vector<int>>(c.dims, rc::gen::inRange(-3, 4));
+  const std::vector<std::vector<float>> queries{
+      std::vector<float>(c.data.row(0).begin(), c.data.row(0).end()),
+      std::vector<float>(extra.begin(), extra.end())};
+  for (const auto& q : queries) {
+    for (const std::size_t ef : {std::size_t{1}, k, c.n}) {
+      const std::vector<vindex::Neighbor> plain = idx.search(q, k, ef);
+      const vindex::SearchWithStats counted = idx.search_with_stats(q, k, ef);
+      RC_ASSERT(counted.neighbors.size() == plain.size());
+      for (std::size_t i = 0; i < plain.size(); ++i) {
+        RC_ASSERT(counted.neighbors[i].label == plain[i].label);
+        RC_ASSERT(counted.neighbors[i].distance == plain[i].distance);
+      }
+      const vindex::SearchStats& st = counted.stats;
+      RC_ASSERT(st.hops_per_layer.size() == idx.stats().top_level + 1);
+      RC_ASSERT(st.visited >= plain.size());
+      RC_ASSERT(st.distance_computations >= st.visited);
+      RC_ASSERT(st.hops_per_layer.at(0) >= 1U);
+    }
+  }
+}
+
 RC_GTEST_PROP(HnswProperty, SameSeedBuildsSameGraph, ()) {
   const Case c = gen_case();
   Graph a(graph_params(c));

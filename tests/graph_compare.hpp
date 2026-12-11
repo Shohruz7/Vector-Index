@@ -1,7 +1,8 @@
 #pragma once
 
-// Helpers to check that two HnswGraph instantiations (different link stores / visited sets) built
-// the same graph and answer searches the same way (ADR 0001 equivalence).
+// Helpers to check that two HnswGraph instantiations (different link stores / visited sets /
+// prefetch) built the same graph and answer searches the same way (ADR 0001 equivalence), and that
+// the counting search returns exactly what the plain search returns (M4).
 
 #include <algorithm>
 #include <cstddef>
@@ -33,7 +34,9 @@ G build_graph(const graph::GraphParams& p, const Matrix<float>& data) {
 
 /// First difference between graphs a and b, or "" if they are identical: invariants of b, then
 /// size, entry point, top level, fallback count, every level, parent and neighbour list (in
-/// order), then the results of every probe (ids and distances compared with ==).
+/// order), then the results of every probe (ids and distances compared with ==). For each probe,
+/// both graphs' counting searches must also return the plain result, with equal counters (the
+/// variants do the same work; they only store it differently).
 template <class A, class B>
 std::string graph_diff(const A& a, const B& b, const Matrix<float>& data,
                        const std::vector<Probe>& probes) {
@@ -55,8 +58,19 @@ std::string graph_diff(const A& a, const B& b, const Matrix<float>& data,
     }
   }
   for (const Probe& p : probes) {
-    if (b.search(p.query, p.k, p.ef, data) != a.search(p.query, p.k, p.ef, data)) {
+    const auto plain = a.search(p.query, p.k, p.ef, data);
+    if (b.search(p.query, p.k, p.ef, data) != plain) {
       return std::format("search k={} ef={} differs", p.k, p.ef);
+    }
+    graph::SearchCounters ca;
+    graph::SearchCounters cb;
+    if (a.search(p.query, p.k, p.ef, data, ca) != plain ||
+        b.search(p.query, p.k, p.ef, data, cb) != plain) {
+      return std::format("counting search k={} ef={} differs from plain search", p.k, p.ef);
+    }
+    if (ca.distance_computations != cb.distance_computations || ca.visited != cb.visited ||
+        ca.hops_per_layer != cb.hops_per_layer) {
+      return std::format("counters k={} ef={} differ", p.k, p.ef);
     }
   }
   return {};
