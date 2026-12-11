@@ -239,7 +239,7 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 ---
 
 ## 9. Observability (library + server)
-- Library: an optional `stats()` per search (visited nodes, distance computations, hops per layer) behind a compile-time option (`VINDEX_STATS`), so production builds pay nothing. The benchmarks use it to explain *why* one config is faster.
+- Library: per-search counters (visited nodes, distance computations, hops per layer) returned by a separate call, `search_with_stats()`. Plain `search()` is compiled without counting, so normal searches pay nothing, and nothing is stored on the index, so it stays correct under concurrent search. The benchmarks use it to explain *why* one config is faster. (Changed in M4 from a `VINDEX_STATS` build option.)
 - Server: Prometheus metrics (§6.8), structured logs, a `/collections/{name}/stats` endpoint with memory breakdown, level histogram, average degree and tombstone ratio.
 
 ---
