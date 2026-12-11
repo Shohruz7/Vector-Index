@@ -3,6 +3,9 @@
 // Single-threaded HNSW graph (SPEC §4, Malkov & Yashunin Algorithms 1-4), with two project rules:
 //  - ADR 0001: the link store and visited set are policies (src/graph/policies.hpp); the defaults
 //    are a flat layer 0 and a generation-stamped array, the simple variants serve M4's ablations.
+//    M4 adds a third policy, software prefetch in search_layer (default: none).
+//  - Per-search counters (M4) are a template parameter of search(), not of the graph: the
+//    three-argument search() uses NoStats and so contains no counting code.
 //  - ADR 0012: layer 0 keeps a protected bidirectional spanning tree, so it is strongly connected
 //    after every insert and no node can become unreachable.
 //
@@ -91,7 +94,7 @@ std::vector<std::uint32_t> select_neighbors(std::span<const Candidate> candidate
   return out;
 }
 
-template <LinkStore Links, VisitedSet Visited>
+template <LinkStore Links, VisitedSet Visited, PrefetchPolicy Prefetch = NoPrefetch>
 class HnswGraph {
  public:
   explicit HnswGraph(const GraphParams& p)
@@ -127,16 +130,17 @@ class HnswGraph {
 
     // ---- phase 1: prepare ----
     const std::span<const float> q = vectors.row(id);
+    NoStats none;
     Candidate ep{dist_to(q, entry_, vectors), entry_};
     for (std::size_t lc = top_; lc > level; --lc) {
-      ep = greedy(q, ep, lc, vectors);
+      ep = greedy(q, ep, lc, vectors, none);
     }
     std::uint32_t parent = no_parent;
     bool fallback = false;
     std::vector<ListUpdate> updates;
     std::vector<Candidate> eps{ep};
     for (std::size_t lc = std::min(level, top_) + 1; lc-- > 0;) {
-      std::vector<Candidate> w = search_layer(q, eps, params_.ef_construction, lc, vectors);
+      std::vector<Candidate> w = search_layer(q, eps, params_.ef_construction, lc, vectors, none);
       std::vector<std::uint32_t> selected =
           select_neighbors(std::span<const Candidate>(w), params_.m, {}, node_dist(vectors));
       if (lc == 0) {
@@ -171,15 +175,27 @@ class HnswGraph {
   /// The k nearest nodes to q (ascending (distance, id)), searching layer 0 with max(ef, k).
   [[nodiscard]] std::vector<Candidate> search(std::span<const float> q, std::size_t k,
                                               std::size_t ef, const Matrix<float>& vectors) const {
+    NoStats none;
+    return search(q, k, ef, vectors, none);
+  }
+
+  /// The same search, reporting its work to `stats` (begin(top_level() + 1) is called first, even
+  /// on an empty graph). Results are identical to the three-argument search() for every Stats.
+  template <SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search(std::span<const float> q, std::size_t k,
+                                              std::size_t ef, const Matrix<float>& vectors,
+                                              Stats& stats) const {
+    stats.begin(top_ + 1);
     if (size_ == 0) {
       return {};
     }
+    stats.distance();
     Candidate ep{dist_to(q, entry_, vectors), entry_};
     for (std::size_t lc = top_; lc > 0; --lc) {
-      ep = greedy(q, ep, lc, vectors);
+      ep = greedy(q, ep, lc, vectors, stats);
     }
     const std::array<Candidate, 1> start{ep};
-    std::vector<Candidate> w = search_layer(q, start, std::max(ef, k), 0, vectors);
+    std::vector<Candidate> w = search_layer(q, start, std::max(ef, k), 0, vectors, stats);
     if (w.size() > k) {
       w.resize(k);
     }
@@ -200,6 +216,8 @@ class HnswGraph {
   [[nodiscard]] std::size_t child_cap() const noexcept { return child_cap_; }
   /// Inserts whose parent came from the full-scan fallback (ADR 0012), not from the candidates.
   [[nodiscard]] std::size_t parent_fallbacks() const noexcept { return parent_fallbacks_; }
+  /// Heap bytes held by the neighbour lists (LinkStore::memory_bytes). O(size()).
+  [[nodiscard]] std::size_t links_bytes() const noexcept { return links_.memory_bytes(); }
 
   /// Levels are stored as uint8. Unreachable in practice: U has 53 bits, so the largest level
   /// the generator can return is floor(53 ln 2 / ln M) <= 53 (for M >= 2).
@@ -218,12 +236,15 @@ class HnswGraph {
   }
 
   // Greedy descent on one upper layer (ef = 1). Strictly decreasing (distance, id): terminates.
+  template <SearchStatsPolicy Stats>
   [[nodiscard]] Candidate greedy(std::span<const float> q, Candidate ep, std::size_t lc,
-                                 const Matrix<float>& vectors) const {
+                                 const Matrix<float>& vectors, Stats& stats) const {
     bool changed = true;
     while (changed) {
       changed = false;
+      stats.hop(lc);
       for (const std::uint32_t e : links_.neighbors(ep.second, lc)) {
+        stats.distance();
         const Candidate c{dist_to(q, e, vectors), e};
         if (c < ep) {
           ep = c;
@@ -237,15 +258,17 @@ class HnswGraph {
   // SEARCH-LAYER: candidate min-heap + result max-heap bounded by ef. Stops when the closest
   // candidate is farther than the farthest result and the result is full (hnswlib's rule), so
   // with ef >= size() it explores every node reachable on this layer. Returns ascending order.
+  template <SearchStatsPolicy Stats>
   [[nodiscard]] std::vector<Candidate> search_layer(std::span<const float> q,
                                                     std::span<const Candidate> eps, std::size_t ef,
-                                                    std::size_t lc,
-                                                    const Matrix<float>& vectors) const {
+                                                    std::size_t lc, const Matrix<float>& vectors,
+                                                    Stats& stats) const {
     visited_.reset();
     std::priority_queue<Candidate, std::vector<Candidate>, std::greater<>> candidates;
     std::priority_queue<Candidate> results;
     for (const Candidate& e : eps) {
       if (visited_.insert(e.second)) {
+        stats.visit();
         candidates.push(e);
         results.push(e);
         if (results.size() > ef) {
@@ -259,10 +282,17 @@ class HnswGraph {
         break;
       }
       candidates.pop();
-      for (const std::uint32_t e : links_.neighbors(c.second, lc)) {
+      stats.hop(lc);
+      const std::span<const std::uint32_t> list = links_.neighbors(c.second, lc);
+      Prefetch::before_scan(list, vectors);
+      for (std::size_t i = 0; i < list.size(); ++i) {
+        Prefetch::before_visit(list, i, vectors);
+        const std::uint32_t e = list[i];
         if (!visited_.insert(e)) {
           continue;
         }
+        stats.visit();
+        stats.distance();
         const Candidate ce{dist_to(q, e, vectors), e};
         if (results.size() < ef || ce < results.top()) {
           candidates.push(ce);
@@ -357,6 +387,8 @@ class HnswGraph {
                             node_dist(vectors));
   }
 
+  friend struct GraphTestAccess;  // tests only: hand-built graphs (tests/graph_test_access.hpp)
+
   GraphParams params_;
   std::size_t child_cap_;
   LevelGenerator level_gen_;
@@ -371,8 +403,11 @@ class HnswGraph {
   std::size_t parent_fallbacks_ = 0;
 };
 
-// Every combination is compiled once, in hnsw.cpp (ADR 0001: the default plus the M4 ablations).
+// Every combination in use is compiled once, in hnsw.cpp (ADR 0001: the default plus the M4
+// ablations). Prefetch variants exist only on the default store and visited set.
 extern template class HnswGraph<FlatLinkStore, GenerationVisited>;
+extern template class HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>;
+extern template class HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>;
 extern template class HnswGraph<FlatLinkStore, BitsetVisited>;
 extern template class HnswGraph<FlatLinkStore, UnorderedSetVisited>;
 extern template class HnswGraph<NestedLinkStore, GenerationVisited>;
