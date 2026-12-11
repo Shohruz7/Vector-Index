@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import resource
 import sys
 import time
 from dataclasses import dataclass, field
@@ -53,6 +54,11 @@ class Adapter(Protocol):
 
     def single(self, query: np.ndarray, k: int) -> None: ...
 
+    def search_stats(self, queries: np.ndarray, k: int) -> dict | None:
+        """Mean per-query work at the current ef (an untimed pass), or None if the library
+        exposes no counters. Keys: distance_computations, visited (or None), hops."""
+        ...
+
 
 @dataclass(frozen=True)
 class Config:
@@ -73,6 +79,12 @@ class Config:
             raise ValueError("m >= 2, ef_construction >= 1, k >= 1 and runs >= 1 are required")
         if not self.efs or min(self.efs) < self.k:
             raise ValueError(f"every ef must be >= k ({self.k}), got {list(self.efs)}")
+
+
+def peak_rss_bytes() -> int:
+    """Peak resident set size of this process (ru_maxrss: bytes on macOS, KiB on Linux)."""
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(rss if sys.platform == "darwin" else rss * 1024)
 
 
 def run(
@@ -120,6 +132,7 @@ def run(
         if ids_dir is not None:
             ids_dir.mkdir(parents=True, exist_ok=True)
             np.save(ids_dir / f"ids_ef{ef}.npy", ids.astype(np.uint64))
+        search_stats = adapter.search_stats(ds.queries, cfg.k)
         points.append(
             {
                 "params": {"ef_search": ef},
@@ -133,6 +146,7 @@ def run(
                     "n": len(latencies),
                     "pooled_over_runs": cfg.runs,
                 },
+                "search_stats": search_stats,
             }
         )
 
@@ -173,6 +187,8 @@ def run(
         },
         "build_seconds": build_seconds,
         "build_stats": None,
+        "links_bytes": None,
+        "peak_rss_bytes": peak_rss_bytes(),
         "points": points,
     }
     schema.validate(doc)

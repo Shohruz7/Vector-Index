@@ -60,6 +60,7 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
               "build_flags": "-O3 (Release)"},    // or null if unknown
   "algorithm": "hnsw",
   "distance_kernel": "scalar",                    // vindex: kernel chosen at run time; else null
+  "variant": {"links": "flat", "visited": "generation", "prefetch": "off"},  // M4, vindex only
   "dataset": {…as v1…}, "env": {…as v1…},          // run files only
   "config": {"k": 10, "threads": 1, "runs": 3, "warmup": 1,
              "min_sample_seconds": 1.0,           // each QPS sample repeats the queries until ≥ this
@@ -68,6 +69,8 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
   "build_seconds": 523.1,
   "build_stats": {"size": 1000000, "top_level": 4, "parent_fallbacks": 0,
                   "level_counts": […]},           // vindex only; null otherwise
+  "links_bytes": 141000000,                       // M4: neighbour-list heap bytes; vindex only, else null
+  "peak_rss_bytes": 905000000,                    // M4: peak resident memory of the producer process
   "points": [{
     "params": {"ef_search": 64},
     "recall_at_k": 0.987,                         // id-based (headline)
@@ -76,7 +79,13 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
     "qps": {"median": 6012.3, "samples": [5998.1, 6012.3, 6040.0],   // final attempt
             "spread": 0.007,                      // (max - min) / median of samples
             "reruns": 0, "earlier_samples": []},  // one list per discarded attempt (kept, not used)
-    "latency_us": {"p50": 160.2, "p99": 310.4, "n": 30000, "pooled_over_runs": 3}
+    "latency_us": {"p50": 160.2, "p99": 310.4, "n": 30000, "pooled_over_runs": 3},
+    "search_stats": {                             // M4: mean per query, from an untimed pass
+      "distance_computations": 1203.4,            // vindex: search_with_stats; FAISS: hnsw_stats.ndis
+      "visited": 1180.2,                          // layer-0 nodes visited (null for FAISS)
+      "hops": 95.1,                               // neighbour lists scanned
+      "hops_per_layer": [91.0, 2.1, 1.0, 1.0]}    // vindex only
+                                                  // search_stats is null for hnswlib (no counters)
   }]
 }
 
@@ -90,6 +99,7 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
                                                   //     "region", "availability_zone", "ami_id"} (IMDSv2)
     "kernel": "6.8.0-1018-aws", "governor": "performance", "turbo": "on",
     "smt": "on", "power": "ac",                   // "unknown" when it can't be read
+    "low_power_mode": false,                      // M4: macOS `pmset -g`; null on Linux / unreadable
     "pinning": "taskset:2 (sibling 6 idle)"       // or "none (macOS QoS user-interactive)"
   },
   "config": {"grid": "sift1m-full", "grid_sha256": "…", "grid_content": {…the grid file…}},
@@ -112,4 +122,5 @@ v2 rules (in addition to the v1 rules above):
 - **QPS sampling.** A point is rerun when `spread > spread_threshold`, at most `max_reruns` times. Earlier attempts are kept in `earlier_samples`; `median` and `spread` describe the final attempt. If it is still above the threshold, `unstable` is `true` and the point is kept.
 - **Tie-aware recall** follows ann-benchmarks. A returned id counts when its distance to the query is at most the true k-th neighbour's distance + 1e-3. Distances are recomputed in float64 from the vectors (true Euclidean distance for `l2`, 1 − cos for `cosine`), never taken from a library.
 - **Drift.** `max_change` is the largest `|end − start| / start` over libraries. `flagged` is true when it exceeds `threshold`; the file is still written.
-- **Citability (ADR 0010).** A number is citable only from a session with `git_dirty: false`, `complete: true`, and `drift.flagged: false`.
+- **Citability (ADR 0010).** A number is citable only from a session with `git_dirty: false`, `complete: true`, and `drift.flagged: false`. From M4, also no invocation with `low_power_mode: true`; sessions that predate the field (M3b) are reported as "Low Power Mode not recorded".
+- **M4 fields** (`variant`, `links_bytes`, `peak_rss_bytes`, `search_stats`, `host.low_power_mode`) are optional, so older files stay valid; when present they are checked.

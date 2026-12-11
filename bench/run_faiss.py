@@ -66,6 +66,18 @@ class FaissAdapter:
     def single(self, query: np.ndarray, k: int) -> None:
         self._index.search(self._prep(query[np.newaxis, :]), k)
 
+    def search_stats(self, queries: np.ndarray, k: int) -> dict:
+        """FAISS's own HNSW counters over one untimed batch: ndis (distances) and nhops."""
+        stats = self._faiss.cvar.hnsw_stats
+        stats.reset()
+        self._index.search(self._prep(queries), k)
+        n = len(queries)
+        return {
+            "distance_computations": stats.ndis / n,
+            "visited": None,  # FAISS does not count visited nodes separately
+            "hops": stats.nhops / n,
+        }
+
 
 if __name__ == "__main__":
     sys.exit(producer.main(FaissAdapter, __doc__))

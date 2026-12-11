@@ -30,6 +30,22 @@ def test_producer_writes_valid_v2_run_and_ids(
     assert all(p["recall_at_k_tie_aware"] is None for p in doc["points"])
     ids = np.load(tmp_path / "ids" / "ids_ef64.npy")
     assert ids.dtype == np.uint64 and ids.shape == (20, 10)
+    assert doc["peak_rss_bytes"] > 0 and doc["links_bytes"] is None
+
+
+def test_faiss_reports_its_own_counters(tiny_siftsmall: Path) -> None:
+    ds = datasets.load("siftsmall", tiny_siftsmall)
+    doc = producer.run(run_faiss.FaissAdapter(), ds, _cfg())
+    small, large = (p["search_stats"] for p in doc["points"])
+    for st in (small, large):
+        assert st["distance_computations"] > 0 and st["hops"] > 0 and st["visited"] is None
+    assert large["distance_computations"] > small["distance_computations"]  # ef 64 vs ef 10
+
+
+def test_hnswlib_has_no_counters(tiny_siftsmall: Path) -> None:
+    ds = datasets.load("siftsmall", tiny_siftsmall)
+    doc = producer.run(run_hnswlib.HnswlibAdapter(), ds, _cfg())
+    assert all(p["search_stats"] is None for p in doc["points"])
 
 
 def test_ef_below_k_or_k_too_wide_fails_before_building(tiny_siftsmall: Path) -> None:

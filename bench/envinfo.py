@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -203,6 +204,19 @@ def _power(sys_root: Path, pmset: str | None) -> str:
     return "battery" if battery else "unknown"
 
 
+_LOW_POWER_MODE = re.compile(r"^\s*lowpowermode\s+(\d+)\s*$", re.MULTILINE)
+
+
+def low_power_mode(pmset_settings: str | None) -> bool | None:
+    """macOS Low Power Mode from `pmset -g` (the settings in force now): True or False, or None
+    when it can't be read. It caps CPU speed, so a session with it on is not citable (ADR 0010).
+    """
+    if pmset_settings is None:
+        return None
+    m = _LOW_POWER_MODE.search(pmset_settings)
+    return None if m is None else m.group(1) != "0"
+
+
 def host_info(
     pinning: str,
     *,
@@ -210,14 +224,21 @@ def host_info(
     sys_root: Path = Path("/"),
     imds_url: str | None = IMDS_URL,
     pmset_output: str | None = None,
+    pmset_settings: str | None = None,
 ) -> dict:
-    """The session's "host" block. Values that can't be read are "unknown" (cloud: None).
+    """The session's "host" block. Values that can't be read are "unknown" (cloud: None;
+    low_power_mode: None, which is also its value on Linux).
 
-    IMDS is only tried on Linux (EC2); pass imds_url=None to skip it.
+    IMDS is only tried on Linux (EC2); pass imds_url=None to skip it. `pmset_output` is
+    `pmset -g batt` (power source), `pmset_settings` is `pmset -g` (Low Power Mode); on macOS
+    each is read when not given.
     """
     on_linux = sys.platform.startswith("linux")
-    if sys.platform == "darwin" and pmset_output is None:
+    on_mac = sys.platform == "darwin"
+    if on_mac and pmset_output is None:
         pmset_output = _run("pmset", "-g", "batt")
+    if on_mac and pmset_settings is None:
+        pmset_settings = _run("pmset", "-g")
     return {
         "cloud": cloud_metadata(imds_url) if (imds_url and on_linux) else None,
         "kernel": platform.release() or "unknown",
@@ -225,5 +246,6 @@ def host_info(
         "turbo": _turbo(sys_root) if on_linux else "unknown",
         "smt": _smt(sys_root) if on_linux else "unknown",
         "power": _power(sys_root, pmset_output),
+        "low_power_mode": low_power_mode(pmset_settings) if on_mac else None,
         "pinning": pinning,
     }

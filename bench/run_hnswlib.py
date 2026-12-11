@@ -49,6 +49,9 @@ class HnswlibAdapter:
         # Includes one Python call (a few µs); recorded as such in bench/SCHEMA.md.
         self._index.knn_query(query[np.newaxis, :], k=k, num_threads=1)
 
+    def search_stats(self, queries: np.ndarray, k: int) -> None:
+        """hnswlib's Python API exposes no per-search counters."""
+
 
 if __name__ == "__main__":
     sys.exit(producer.main(HnswlibAdapter, __doc__))

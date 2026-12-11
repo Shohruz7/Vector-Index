@@ -158,6 +158,22 @@ CLOUD = {
 def test_valid_v2_documents_pass() -> None:
     schema.validate(VALID_RUN)
     schema.validate(VALID_SESSION)
+    # M4 fields are optional; when present they validate (null counters: hnswlib).
+    m4 = copy.deepcopy(VALID_SESSION)
+    m4["host"]["low_power_mode"] = False
+    m4["runs"][0]["variant"] = {"links": "nested", "visited": "generation", "prefetch": "off"}
+    m4["runs"][0]["links_bytes"] = 4096
+    m4["runs"][0]["peak_rss_bytes"] = None
+    m4["runs"][0]["points"][0]["search_stats"] = {
+        "distance_computations": 300.5,
+        "visited": 290.0,
+        "hops": 21.0,
+        "hops_per_layer": [20.0, 1.0],
+    }
+    schema.validate(m4)
+    m4["host"]["low_power_mode"] = None
+    m4["runs"][0]["points"][0]["search_stats"] = None
+    schema.validate(m4)
     with_cloud = copy.deepcopy(VALID_SESSION)
     with_cloud["host"]["cloud"] = dict(CLOUD)
     schema.validate(with_cloud)
@@ -177,6 +193,19 @@ def test_valid_v2_documents_pass() -> None:
         (lambda d: d["points"][0]["qps"].__setitem__("earlier_samples", [[]]), "earlier_samples"),
         (lambda d: d["points"][0]["qps"].__setitem__("spread", -1), "spread: invalid"),
         (lambda d: d.pop("env"), r"\$\.env: missing"),
+        (lambda d: d.__setitem__("variant", {"links": "flat"}), "visited: missing"),
+        (lambda d: d.__setitem__("links_bytes", -1), "links_bytes: invalid"),
+        (lambda d: d.__setitem__("peak_rss_bytes", 1.5), "peak_rss_bytes: invalid"),
+        (
+            lambda d: d["points"][0].__setitem__("search_stats", {"hops": 1.0, "visited": None}),
+            "distance_computations: missing",
+        ),
+        (
+            lambda d: d["points"][0].__setitem__(
+                "search_stats", {"distance_computations": 1.0, "hops": -1.0, "visited": None}
+            ),
+            "hops: invalid",
+        ),
     ],
 )
 def test_v2_run_violations_are_reported(mutate, message: str) -> None:
@@ -201,6 +230,7 @@ def test_v2_run_violations_are_reported(mutate, message: str) -> None:
             "must be set",
         ),
         (lambda d: d.__setitem__("schema_version", 0), "supported"),
+        (lambda d: d["host"].__setitem__("low_power_mode", "on"), "low_power_mode: invalid"),
     ],
 )
 def test_v2_session_violations_are_reported(mutate, message: str) -> None:
