@@ -116,6 +116,9 @@ nlohmann::json peak_rss_bytes() {
   if (getrusage(RUSAGE_SELF, &ru) != 0) {
     return nullptr;
   }
+  // glibc declares rusage's fields inside anonymous unions; ru_maxrss is still the documented
+  // way to read peak RSS (macOS declares a plain field, so this only fires on Linux).
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
   const auto max_rss = static_cast<std::size_t>(ru.ru_maxrss);
 #ifdef __APPLE__
   return max_rss;
