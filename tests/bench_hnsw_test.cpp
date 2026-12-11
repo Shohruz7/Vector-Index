@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -352,6 +353,104 @@ TEST(BenchEnv, PinningIsDescribed) {
 #ifdef __APPLE__
   EXPECT_TRUE(p.starts_with("none (macOS QoS")) << p;
 #endif
+}
+
+// ---- M4: --variant ----
+
+TEST(BenchVariant, DefaultsAndSuffixes) {
+  using vindex::bench::parse_variant;
+  using vindex::bench::Variant;
+  EXPECT_EQ(parse({"--dataset", "s", "--algorithm", "hnsw"}).variant, Variant{});
+  EXPECT_EQ(parse_variant("links=flat"), Variant{});
+  EXPECT_EQ(Variant{}.suffix(), "");
+  EXPECT_EQ(Variant{}.str(), "links=flat,visited=generation,prefetch=off");
+  EXPECT_EQ(parse_variant("links=nested").suffix(), "-nested");
+  EXPECT_EQ(parse_variant("visited=unordered").suffix(), "-unordered");
+  EXPECT_EQ(parse_variant("visited=bitset,links=flat").suffix(), "-bitset");
+  EXPECT_EQ(parse_variant("prefetch=next").suffix(), "-prefetch-next");
+  EXPECT_EQ(parse_variant("prefetch=all,visited=generation").suffix(), "-prefetch-all");
+  // Every supported variant round-trips through its own str().
+  for (const Variant& v : vindex::bench::supported_variants()) {
+    EXPECT_EQ(parse_variant(v.str()), v) << v.str();
+  }
+  EXPECT_EQ(vindex::bench::supported_variants().front(), Variant{});
+  EXPECT_EQ(
+      parse({"--dataset", "s", "--algorithm", "hnsw", "--variant", "links=nested"}).variant.links,
+      "nested");
+}
+
+TEST(BenchVariant, Rejects) {
+  using vindex::bench::parse_variant;
+  for (const char* bad : {"", "links", "links=", "=flat", "links=flat,", "links=flat,links=flat",
+                          "links=tree", "visited=hash", "prefetch=on", "colour=red"}) {
+    EXPECT_THROW((void)parse_variant(bad), InvalidArgument) << bad;
+  }
+  // A combination that changes two things is not built; the message lists what is.
+  try {
+    (void)parse_variant("links=nested,visited=bitset");
+    ADD_FAILURE() << "expected InvalidArgument";
+  } catch (const InvalidArgument& e) {
+    EXPECT_NE(std::string(e.what()).find("prefetch=all"), std::string::npos) << e.what();
+  }
+  // Brute force has no graph to vary.
+  EXPECT_THROW((void)parse({"--dataset", "s", "--variant", "links=nested"}), InvalidArgument);
+}
+
+TEST_F(BenchHnswRunTest, RunDocumentHasM4Fields) {
+  const auto doc = vindex::bench::run_hnsw(args(), vindex::bench::collect_env());
+  EXPECT_EQ(doc["variant"]["links"], "flat");
+  EXPECT_EQ(doc["variant"]["visited"], "generation");
+  EXPECT_EQ(doc["variant"]["prefetch"], "off");
+  EXPECT_GT(doc["links_bytes"].get<std::size_t>(), 300U * 4U);  // >= one word per node
+  EXPECT_GT(doc["peak_rss_bytes"].get<std::size_t>(), 0U);
+  for (const auto& p : doc["points"]) {
+    const auto& st = p["search_stats"];
+    EXPECT_GT(st["distance_computations"].get<double>(), 0.0);
+    EXPECT_GE(st["distance_computations"].get<double>(), st["visited"].get<double>());
+    EXPECT_GE(st["visited"].get<double>(), 10.0);  // k = 10 results were all visited
+    double sum = 0.0;
+    for (const auto& h : st["hops_per_layer"]) {
+      sum += h.get<double>();
+    }
+    EXPECT_NEAR(sum, st["hops"].get<double>(), 1e-9);
+    EXPECT_EQ(st["hops_per_layer"].size(), doc["build_stats"]["top_level"].get<std::size_t>() + 1);
+  }
+  // ef = 300 >= size: every node is visited exactly once.
+  EXPECT_EQ(doc["points"][1]["search_stats"]["visited"], 300.0);
+}
+
+TEST_F(BenchHnswRunTest, EveryVariantReturnsTheSameIds) {
+  // ADR 0001 through the bench tool: same ids per ef, same recall and counters; names differ.
+  const auto ref_args = args();
+  const auto ref = vindex::bench::run_hnsw(ref_args, vindex::bench::collect_env());
+  const auto read = [](const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const fs::path ids_dir = ref_args.ids_dir.value_or(fs::path{});
+  ASSERT_FALSE(ids_dir.empty());
+  std::vector<std::string> ref_ids;
+  ref_ids.reserve(ref_args.ef_search.size());
+  for (const std::size_t ef : ref_args.ef_search) {
+    ref_ids.push_back(read(ids_dir / std::format("ids_ef{}.npy", ef)));
+  }
+  for (const auto& v : vindex::bench::supported_variants()) {
+    auto a = args();
+    a.variant = v;
+    const auto doc = vindex::bench::run_hnsw(a, vindex::bench::collect_env());
+    EXPECT_EQ(doc["name"], "vindex-siftsmall-M4-efc20" + v.suffix());
+    EXPECT_EQ(doc["variant"]["links"], v.links);
+    for (std::size_t i = 0; i < a.ef_search.size(); ++i) {
+      EXPECT_EQ(read(ids_dir / std::format("ids_ef{}.npy", a.ef_search[i])), ref_ids[i])
+          << v.str() << " ef " << a.ef_search[i];
+      EXPECT_EQ(doc["points"][i]["recall_at_k"], ref["points"][i]["recall_at_k"]) << v.str();
+      EXPECT_EQ(doc["points"][i]["search_stats"], ref["points"][i]["search_stats"]) << v.str();
+    }
+  }
+  auto bad = args();
+  bad.variant.links = "nested";
+  bad.variant.visited = "bitset";  // not built: run_hnsw refuses instead of guessing
+  EXPECT_THROW((void)vindex::bench::run_hnsw(bad, vindex::bench::collect_env()), InvalidArgument);
 }
 
 // ---- siftsmall: the bench tool reports exactly what the index gives ----

@@ -1,5 +1,7 @@
 #include "bench_run.hpp"
 
+#include <sys/resource.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,6 +13,7 @@
 #include <vector>
 
 #include "distance/distance.hpp"
+#include "index_core.hpp"
 #include "vindex/brute_force.hpp"
 #include "vindex/data.hpp"
 #include "vindex/error.hpp"
@@ -104,6 +107,48 @@ std::string build_flags() {
 #else
   return "unknown";
 #endif
+}
+
+// Peak resident set size of this process so far (getrusage: bytes on macOS, KiB on Linux).
+std::size_t peak_rss_bytes() {
+  rusage ru{};
+  if (getrusage(RUSAGE_SELF, &ru) != 0) {
+    return 0;
+  }
+  const auto max_rss = static_cast<std::size_t>(ru.ru_maxrss);
+#ifdef __APPLE__
+  return max_rss;
+#else
+  return max_rss * 1024;
+#endif
+}
+
+// Mean per-query work at one ef, from search_with_stats over every query (an untimed pass).
+template <class Core>
+nlohmann::json mean_search_stats(const Core& index, const Matrix<float>& queries, std::size_t k,
+                                 std::size_t ef) {
+  double distances = 0.0;
+  double visited = 0.0;
+  double hops = 0.0;
+  std::vector<double> per_layer;
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    const SearchWithStats r = index.search_with_stats(queries.row(q), k, ef);
+    distances += static_cast<double>(r.stats.distance_computations);
+    visited += static_cast<double>(r.stats.visited);
+    per_layer.resize(std::max(per_layer.size(), r.stats.hops_per_layer.size()), 0.0);
+    for (std::size_t l = 0; l < r.stats.hops_per_layer.size(); ++l) {
+      per_layer[l] += static_cast<double>(r.stats.hops_per_layer[l]);
+      hops += static_cast<double>(r.stats.hops_per_layer[l]);
+    }
+  }
+  const auto n = static_cast<double>(queries.rows());
+  for (double& h : per_layer) {
+    h /= n;
+  }
+  return {{"distance_computations", distances / n},
+          {"visited", visited / n},
+          {"hops", hops / n},
+          {"hops_per_layer", per_layer}};
 }
 
 }  // namespace
@@ -303,7 +348,12 @@ nlohmann::json run_bruteforce(const BenchArgs& args, const nlohmann::json& env) 
   };
 }
 
-nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
+namespace {
+
+// One variant's run. Core is detail::IndexCore<Graph>: the public Index's own code path, with the
+// variant's graph (run_hnsw picks it).
+template <class Core>
+nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
   const DatasetFiles files = resolve_dataset(args.dataset, args.data_dir);
   if (files.hdf5) {
     (void)load_hdf5_f32(files.base, "train");  // throws a clear error until the reader exists
@@ -324,12 +374,12 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
     gt = head(gt, *args.max_queries);
   }
 
-  Index index(IndexParams{.dims = base.dims(),
-                          .metric = files.metric,
-                          .m = args.m,
-                          .ef_construction = args.ef_construction,
-                          .capacity = base.rows(),
-                          .seed = args.seed});
+  Core index(IndexParams{.dims = base.dims(),
+                         .metric = files.metric,
+                         .m = args.m,
+                         .ef_construction = args.ef_construction,
+                         .capacity = base.rows(),
+                         .seed = args.seed});
   const auto build_start = Clock::now();
   index.add_batch(base);
   const double build_seconds = seconds_since(build_start);
@@ -369,6 +419,8 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
     if (args.ids_dir) {
       write_npy_u64(last.labels, *args.ids_dir / std::format("ids_ef{}.npy", ef));
     }
+    // Untimed: what each search did (distances, visited nodes, hops), to explain the QPS.
+    nlohmann::json search_stats = mean_search_stats(index, queries, args.k, ef);
     points.push_back({
         {"params", {{"ef_search", ef}}},
         {"recall_at_k", recall},
@@ -385,19 +437,25 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
           {"p99", percentile(latencies, 99)},
           {"n", latencies.size()},
           {"pooled_over_runs", args.runs}}},
+        {"search_stats", std::move(search_stats)},
     });
   }
 
   return {
       {"schema_version", schema_version_v2},
       {"kind", "run"},
-      {"name", std::format("vindex-{}-M{}-efc{}", files.name, args.m, args.ef_construction)},
+      {"name", std::format("vindex-{}-M{}-efc{}{}", files.name, args.m, args.ef_construction,
+                           args.variant.suffix())},
       {"library",
        {{"name", "vindex"},
         {"version", env.value("library_version", "unknown")},
         {"build", nullptr},
         {"build_flags", build_flags()}}},
       {"algorithm", "hnsw"},
+      {"variant",
+       {{"links", args.variant.links},
+        {"visited", args.variant.visited},
+        {"prefetch", args.variant.prefetch}}},
       {"distance_kernel", distance::active_kernel()},
       {"dataset",
        {{"name", files.name},
@@ -425,8 +483,36 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
         {"top_level", stats.top_level},
         {"parent_fallbacks", stats.parent_fallbacks},
         {"level_counts", stats.level_counts}}},
+      {"links_bytes", index.links_bytes()},
+      {"peak_rss_bytes", peak_rss_bytes()},
       {"points", points},
   };
+}
+
+}  // namespace
+
+nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
+  using detail::IndexCore;
+  const Variant& v = args.variant;
+  if (std::ranges::find(supported_variants(), v) == supported_variants().end()) {
+    throw InvalidArgument(std::format("run_hnsw: variant {} is not built", v.str()));
+  }
+  if (v.links == "nested") {
+    return run_hnsw_with<IndexCore<detail::NestedGraph>>(args, env);
+  }
+  if (v.visited == "unordered") {
+    return run_hnsw_with<IndexCore<detail::UnorderedGraph>>(args, env);
+  }
+  if (v.visited == "bitset") {
+    return run_hnsw_with<IndexCore<detail::BitsetGraph>>(args, env);
+  }
+  if (v.prefetch == "next") {
+    return run_hnsw_with<IndexCore<detail::NextPrefetchGraph>>(args, env);
+  }
+  if (v.prefetch == "all") {
+    return run_hnsw_with<IndexCore<detail::AllPrefetchGraph>>(args, env);
+  }
+  return run_hnsw_with<IndexCore<DefaultGraph>>(args, env);
 }
 
 fs::path default_output_path(const BenchArgs& args, const nlohmann::json& env) {
@@ -436,8 +522,8 @@ fs::path default_output_path(const BenchArgs& args, const nlohmann::json& env) {
   std::erase(date, '-');
   date = date.substr(0, 8);
   if (args.algorithm == "hnsw") {
-    return args.out_dir / std::format("vindex-hnsw-{}-M{}-efc{}-{}-{}.json", args.dataset, args.m,
-                                      args.ef_construction, date, sha);
+    return args.out_dir / std::format("vindex-hnsw-{}-M{}-efc{}{}-{}-{}.json", args.dataset, args.m,
+                                      args.ef_construction, args.variant.suffix(), date, sha);
   }
   return args.out_dir /
          std::format("bruteforce-{}-t{}-{}-{}.json", args.dataset, args.threads, date, sha);

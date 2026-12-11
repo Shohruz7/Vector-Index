@@ -120,7 +120,10 @@ std::string usage() {
          "0)\n"
          "  --spread-threshold F    resample a point whose QPS spread exceeds F (default: 0.10)\n"
          "  --max-reruns N      resamples before a point is marked unstable (default: 2)\n"
-         "  --ids-dir DIR       write each point's result ids to DIR/ids_ef<ef>.npy\n";
+         "  --ids-dir DIR       write each point's result ids to DIR/ids_ef<ef>.npy\n"
+         "  --variant SPEC      M4 ablation, e.g. links=nested or prefetch=all (keys links,\n"
+         "                      visited, prefetch; default links=flat,visited=generation,\n"
+         "                      prefetch=off)\n";
 }
 
 BenchArgs parse_args(std::span<const std::string_view> args) {
@@ -130,7 +133,7 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
     const std::string_view flag = args[i];
     if (flag == "--m" || flag == "--ef-construction" || flag == "--ef-search" || flag == "--seed" ||
         flag == "--min-sample-seconds" || flag == "--spread-threshold" || flag == "--max-reruns" ||
-        flag == "--ids-dir") {
+        flag == "--ids-dir" || flag == "--variant") {
       hnsw_only_flag = hnsw_only_flag.empty() ? flag : hnsw_only_flag;
     }
     if (flag == "-h" || flag == "--help") {
@@ -184,6 +187,8 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
       a.max_reruns = parse_count(flag, value, 0);
     } else if (flag == "--ids-dir") {
       a.ids_dir = std::filesystem::path(value);
+    } else if (flag == "--variant") {
+      a.variant = parse_variant(value);
     } else {
       throw InvalidArgument(std::format("unknown flag '{}'", flag));
     }

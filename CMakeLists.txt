@@ -54,6 +54,7 @@ target_link_libraries(vindex PRIVATE vindex_options)
 # so the tests can drive it without spawning a process.
 add_library(vindex_bench_lib STATIC
   tools/bench_args.cpp
+  tools/bench_variant.cpp
   tools/bench_env.cpp
   tools/bench_run.cpp
 )
