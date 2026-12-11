@@ -40,6 +40,7 @@ add_library(vindex
   src/data/recall.cpp
   src/graph/hnsw.cpp
   src/index.cpp
+  src/index_core.cpp
 )
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
