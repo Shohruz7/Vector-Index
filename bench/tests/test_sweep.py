@@ -43,6 +43,7 @@ class FakeSweep(sweep.Sweep):
             "--ef-search", ",".join(map(str, efs)), "--ids-dir", str(ids), "--out", str(out),
             "--m", str(unit.m), "--ef-construction", str(unit.ef_construction),
             "--k", str(self.grid["k"]), "--runs", str(self.grid["runs"]),
+            *(["--variant", unit.variant_spec] if unit.variant else []),
         ]  # fmt: skip
 
 
@@ -68,6 +69,27 @@ def make(tmp_path: Path, data_dir: Path, grid: dict = GRID, **kw) -> FakeSweep:
         (lambda g: g["builds"].__setitem__("M", [1]), "builds.M"),
         (lambda g: g["libraries"].__setitem__("annoy", {}), "unknown library"),
         (lambda g: g["libraries"]["vindex"].__setitem__("x", 1), "configs_by_arch"),
+        (lambda g: g["libraries"]["vindex"].__setitem__("variants", []), "non-empty list"),
+        (lambda g: g["libraries"]["vindex"].__setitem__("variants", [{}, {}]), "twice"),
+        (
+            lambda g: g["libraries"]["vindex"].__setitem__("variants", [{"links": "nested"}]),
+            "must include the default",
+        ),
+        (
+            lambda g: g["libraries"]["vindex"].__setitem__("variants", [{}, {"links": "tree"}]),
+            "not built",
+        ),
+        (
+            lambda g: g["libraries"]["vindex"].__setitem__(
+                "variants", [{}, {"links": "nested", "visited": "bitset"}]
+            ),
+            "not built",
+        ),
+        (
+            lambda g: g["libraries"]["vindex"].__setitem__("variants", [{}, {"colour": "red"}]),
+            "keys from",
+        ),
+        (lambda g: g["libraries"]["hnswlib-portable"].__setitem__("variants", [{}]), "allowed"),
         (lambda g: g["drift"].__setitem__("threshold", 0), "drift.threshold"),
         (lambda g: g["drift"].__setitem__("ef_search", 4), "drift.ef_search"),
         (lambda g: g.__setitem__("spread", {"threshold": 0.1, "x": 1}), "spread"),
@@ -91,6 +113,52 @@ def test_units_follow_configs_by_arch() -> None:
     x86 = [u.key for u in sweep.units_for(GRID, "x86_64")]
     assert arm == ["vindex-M8-efc50", "vindex-M16-efc50", "hnswlib-portable-M16-efc50"]
     assert x86[-2:] == ["hnswlib-portable-M8-efc50", "hnswlib-portable-M16-efc50"]
+
+
+VARIANT_GRID = {
+    **GRID,
+    "builds": {"M": [8], "ef_construction": [50]},
+    "libraries": {"vindex": {"variants": [{}, {"links": "nested"}, {"prefetch": "all"}]}},
+}
+
+
+def test_variant_units_and_commands(tmp_path: Path) -> None:
+    units = sweep.units_for(VARIANT_GRID, "arm64")
+    assert [u.key for u in units] == [
+        "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-all]-M8-efc50",
+    ]  # fmt: skip
+    assert units[1].variant_spec == "links=nested,visited=generation,prefetch=off"
+    s = sweep.Sweep(
+        VARIANT_GRID, b"{}", "siftsmall", data_dir=tmp_path, work_root=tmp_path / "w",
+        vindex_bench=tmp_path / "vb", cpu=None, build_vindex=False, log=lambda *_: None,
+    )  # fmt: skip
+    base = s.command_for(units[0], "siftsmall", [16], tmp_path / "o", tmp_path / "i")
+    nested = s.command_for(units[1], "siftsmall", [16], tmp_path / "o", tmp_path / "i")
+    assert "--variant" not in base  # the default runs exactly as in M3
+    assert nested[-2:] == ["--variant", units[1].variant_spec]
+    # Every name in VARIANTS round-trips through its spec, as vindex-bench parses it.
+    for name, spec in sweep.VARIANTS.items():
+        assert sweep.variant_name(spec) == name
+
+
+def test_variants_with_identical_ids_merge(tiny_siftsmall: Path, tmp_path: Path) -> None:
+    s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
+    _, doc = s.run(tmp_path / "out")
+    # The default gets no --variant (same command as M3), so the fake reports none for it.
+    assert [r.get("variant", {}).get("links") for r in doc["runs"]] == [None, "nested", "flat"]
+    assert doc["runs"][2]["variant"]["prefetch"] == "all"
+    assert set(doc["session"]["drift"]["start"]) == {"vindex"}  # drift: the default only
+    drift_units = sorted(p.name for p in (s.work / "drift-start").iterdir())
+    assert drift_units == ["vindex"]
+
+
+def test_variant_with_different_ids_fails_the_merge(
+    tiny_siftsmall: Path, tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("FAKE_DIFFER", sweep.Unit("vindex", 8, 50, "prefetch-all").variant_spec)
+    s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
+    with pytest.raises(ValueError, match=r"vindex\[prefetch-all\]-M8-efc50: ids at ef64 differ"):
+        s.run(tmp_path / "out")
 
 
 def test_drift_at_9_percent_passes_and_11_percent_is_flagged() -> None:

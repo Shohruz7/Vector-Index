@@ -1,0 +1,23 @@
+{
+  "name": "sift1m-ablation",
+  "k": 10,
+  "runs": 3,
+  "warmup": 1,
+  "min_sample_seconds": 1.0,
+  "seed": 100,
+  "ef_search": [32, 48, 64, 96, 128],
+  "builds": {"M": [16], "ef_construction": [200]},
+  "libraries": {
+    "vindex": {"variants": [
+      {},
+      {"links": "nested"},
+      {"visited": "unordered"},
+      {"visited": "bitset"},
+      {"prefetch": "next"},
+      {"prefetch": "all"}
+    ]},
+    "faiss": {}
+  },
+  "drift": {"dataset": "siftsmall", "M": 16, "ef_construction": 200, "ef_search": 64, "threshold": 0.10},
+  "spread": {"threshold": 0.10, "max_reruns": 2}
+}
