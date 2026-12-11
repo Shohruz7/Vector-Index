@@ -47,6 +47,7 @@
 
 ### How to read these numbers
 - **This is a Mac result, with scalar kernels.** hnswlib has no ARM SIMD, so its distance loop is a serial add chain; ours keeps 8 partial sums. Much of the 1.77× is that loop, not the graph. On x86 (M12) hnswlib uses AVX/AVX-512 and we stay scalar until M5, so expect a very different ratio there.
+- **Low Power Mode was not recorded** (the field was added in M4). It was on during the M4 probes, set for both AC and battery, so it was probably on here too: absolute QPS may be low. Ratios are unaffected, since every library ran in the same session under the same conditions (drift 0.043). From M4 on it is recorded, and a session with it on is not citable.
 - macOS can only hint the scheduler (QoS), not pin. Nothing in the session suggests a move to the efficiency cores (3.1–3.7× slower in the M3 probes, `docs/tasks/M3.md` risk 4): drift was 0.043 and only 3 of 308 points exceeded a 10% spread.
 - Single thread, k = 10, L2, SIFT1M only. No GloVe yet.
 

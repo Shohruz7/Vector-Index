@@ -1,7 +1,7 @@
 # 0010. Benchmark methodology: equal-recall comparison, single-thread headline
 
 Status: accepted
-Date: 2026-12-10 (accepted 2026-12-10; amended 2026-12-10, see Amendments)
+Date: 2026-12-10 (accepted 2026-12-10; amended 2026-12-10 and 2026-12-11, see Amendments)
 
 ## Context
 M3 produces the project's headline claims (SPEC §12.1): "recall 0.95 at N QPS" and "within X% of hnswlib". The method decides whether those claims are true or flattering. Three libraries are compared: this index (C++, through `vindex-bench`), hnswlib and FAISS `IndexHNSWFlat` (Python harness, native batch search).
@@ -93,7 +93,7 @@ M3 builds the harness so that M12 only adds infrastructure:
 - Cloud results come back through S3 into `bench/results/` through the runner only, and are never edited by hand.
 
 ## Amendments
-Both amendments were approved by the human on 2026-12-10, based on probes recorded in `docs/tasks/M3.md` (Risks 1 and 2).
+Amendments 1 and 2 were approved by the human on 2026-12-10, based on probes recorded in `docs/tasks/M3.md` (Risks 1 and 2). Amendment 3 was approved with the M4a plan on 2026-12-11.
 
 1. **Portable hnswlib on ARM: reference configuration only.**
    - hnswlib's hand-written SIMD is x86 only. On arm64, the shipped and portable builds compile the same plain loop, and measured the same at 100K: builds of 38.1 s and 35.5 s, searches of 199.6 and 199.9 µs per query at ef = 64.
@@ -103,6 +103,7 @@ Both amendments were approved by the human on 2026-12-10, based on probes record
 2. **The drift check runs on siftsmall.**
    - As first written, the check rebuilt a 1M-point index twice per library, which costs about 1.5 h on SIFT1M.
    - It measures the machine, not the dataset, so a siftsmall reference built and measured at the start and end of the session serves the same purpose in seconds.
+3. **Equal-`ef` comparison between proven-identical variants (M4).** Variants of our own graph that return byte-identical ids at every `ef` (checked at merge by `sweep.py`, which fails otherwise) have identical recall, so comparing them at equal `ef` is comparing them at equal recall. This applies only to such variants; libraries are still compared on the frontier at recall 0.95. A session with macOS Low Power Mode on for any invocation is not citable.
 
 ## Consequences
 - Easier:

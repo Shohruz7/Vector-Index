@@ -34,6 +34,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-10 | M3 harness: `sweep.py` builds what it measures; citability is decided per run, not per session; drift is symmetric (max/min − 1) | [0010](adr/0010-benchmark-methodology.md) |
 | 2026-12-10 | Per-search counters come from a separate `search_with_stats()` call, not a `VINDEX_STATS` build option: plain `search()` has no counting code, and nothing is stored on the index, so it stays correct under concurrent search (M6). SPEC §9 updated | — ([`tasks/M4.md`](tasks/M4.md)) |
 | 2026-12-10 | macOS Low Power Mode is recorded and makes a session not citable (it was on during the M4 probes and probably during M3b) | [0010](adr/0010-benchmark-methodology.md) (applied in M4a) |
+| 2026-12-11 | M4 measures two prefetch strategies (next neighbour, SPEC §6.1; all neighbours before any distance), chosen after the 200K probe; the ablation session adds one FAISS unit so both libraries' counters come from one session. Equal-`ef` comparison is allowed only between variants proven to return identical ids | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).

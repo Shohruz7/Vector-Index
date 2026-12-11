@@ -106,3 +106,11 @@ jobs:
           uv run python sweep.py --grid grids/siftsmall-smoke.json --dataset siftsmall \
             --out-dir "$RUNNER_TEMP/sweep" --work-root "$RUNNER_TEMP/work" || [ $? -eq 3 ]
           uv run python analyze.py "$RUNNER_TEMP"/sweep/*.json --plots "$RUNNER_TEMP/img"
+      # M4 ablation smoke: the six vindex variants (plus FAISS) on siftsmall. sweep.py exits 4 if
+      # any variant returns different ids from the default; analyze.py prints the ratio table.
+      - name: Ablation smoke sweep + report
+        timeout-minutes: 15
+        run: |
+          uv run python sweep.py --grid grids/siftsmall-ablation-smoke.json --dataset siftsmall \
+            --out-dir "$RUNNER_TEMP/ablation" --work-root "$RUNNER_TEMP/work-ablation" || [ $? -eq 3 ]
+          uv run python analyze.py --ablation "$RUNNER_TEMP"/ablation/*.json
