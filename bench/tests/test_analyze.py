@@ -303,6 +303,14 @@ def test_ablation_ratios_and_verdicts(tmp_path: Path) -> None:
     assert "Not citable" not in text
 
 
+def test_ablation_keeps_grid_order(tmp_path: Path) -> None:
+    s = _ablation_session(tmp_path)
+    s["runs"][1], s["runs"][2] = s["runs"][2], s["runs"][1]  # prefetch-all before nested
+    text, data = analyze.ablation(s)
+    assert list(data[(16, 200)]) == ["", "prefetch-all", "nested"]
+    assert text.index("| prefetch-all |") < text.index("| nested |")
+
+
 def test_ablation_just_beyond_the_spread_is_a_verdict(tmp_path: Path) -> None:
     assert analyze._verdict(1.051, 0.05, 0.02) == "faster"
     assert analyze._verdict(1.05, 0.05, 0.02) == "same"  # at the spread: not measurable

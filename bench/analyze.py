@@ -433,7 +433,7 @@ def ablation(session: dict) -> tuple[str, dict]:
         base = mine[""]
         base_pts = {p["params"]["ef_search"]: p for p in base["points"]}
         efs = sorted(base_pts)
-        order = [""] + sorted(set(mine) - {""})
+        order = [""] + [name for name in mine if name]  # grid (run) order
         table = {}
         for name in order:
             r = mine[name]
