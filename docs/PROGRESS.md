@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M4 done (M4a merged in PR #7; M4b indicative only, branch `task/M4b-sift1m-ablation`, PR next). Citable ablation moved to M12. Next: M5 (SIMD distance kernels). Task: [`tasks/M4.md`](tasks/M4.md). Details: [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
+**Current task:** none; M4 closed 2026-12-12. Next: M5 (SIMD distance kernels), starting with `/task M5`.
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -9,11 +9,11 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).
 - **M3a** (2026-12-10): the comparison harness. `sweep.py` runs vindex, hnswlib (shipped and portable) and FAISS over a grid in one resumable, headless session (the command M12 will run on AWS); `analyze.py` gives QPS at recall 0.95 and decides citability from every run's provenance. Smoke-tested end to end on siftsmall, in CI on every PR. Merged (PR #5).
 - **M3b** (2026-12-10): SIFT1M, all four libraries, one citable session (`bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`). QPS at recall@10 0.95, single thread, Apple M5, scalar kernels: **vindex 6,191**, hnswlib shipped 3,493 (**1.77×**), FAISS 7,210. 0 parent fallbacks at 1M; pinned tree links cost no measurable recall. Mac-only and flattered by hnswlib's scalar ARM loop: not a resume claim. Merged (PR #6). See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
+- **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 
 ## Next
-1. **M4a:** flat-vs-nested and visited-set variants selectable in `vindex-bench`, prefetch as a graph policy, `search_with_stats()`, Low Power Mode recorded (not citable when on), FAISS counters, ablation grids and `analyze.py --ablation`; smoke run in CI.
-2. **M4b (indicative):** round-robin rounds in `sweep.py`/`analyze.py`; three SIFT1M sessions on the Mac all failed the drift check (1.069, 0.686, 1.033) and are committed as evidence. Indicative: prefetch-all 1.16–1.20× search, 0.88× build; nested and `unordered_set` slower; bitset a wash. vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; the citable run and the ADR 0001 default decision move to M12 (AWS).
-3. Then M5 (SIMD kernels).
+1. **M5:** SIMD distance kernels (AVX2, AVX-512, NEON) with runtime dispatch, each property-tested against scalar (SPEC §14). This is also the likely cause of FAISS's M3b lead.
+2. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -39,6 +39,8 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
+- Local benchmarks: the Mac failed the drift check three times (up to 2× speed swings, AC, Low Power Mode off, idle overnight). Are Mac numbers acceptable as indicative only until M12, or should M12 move earlier for anything citable? (Assumed: indicative until M12.)
+- CI lint takes 11–21 min (clang-tidy over 8 graph instantiations). Worth caching clang-tidy results in CI?
 
 ## Later / ideas (not in scope yet)
 - **M12:** run `bench/grids/sift1m-ablation.json` (3 rounds) on c7i and c7g; decide the visited-set and prefetch defaults from it as an ADR 0001 amendment (Mac sessions are indicative only)
