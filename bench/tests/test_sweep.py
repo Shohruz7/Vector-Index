@@ -378,3 +378,34 @@ def test_merge_failure_is_not_resumable(tmp_path: Path, monkeypatch) -> None:
     rc = sweep.main(["--grid", str(grid), "--dataset", "siftsmall", "--vindex-bench", "/bin/sh",
                      "--work-root", str(tmp_path / "w"), "--out-dir", str(tmp_path / "o")])  # fmt: skip
     assert rc == sweep.EXIT_NOT_RESUMABLE
+
+
+ROUNDS_GRID = {**VARIANT_GRID, "rounds": 3}
+
+
+def test_rounds_alternate_order_and_skip_the_closing_default() -> None:
+    keys = [u.key for u in sweep.units_for(ROUNDS_GRID, "arm64")]
+    assert keys == [
+        "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-all]-M8-efc50",
+        "vindex[prefetch-all]-M8-efc50-round2", "vindex[nested]-M8-efc50-round2",
+        "vindex-M8-efc50-round2",
+        "vindex-M8-efc50-round3", "vindex[nested]-M8-efc50-round3",
+        "vindex[prefetch-all]-M8-efc50-round3",
+    ]  # fmt: skip
+    with pytest.raises(sweep.GridError, match="only for an ablation"):
+        sweep.validate_grid({**GRID, "rounds": 2})
+    with pytest.raises(sweep.GridError, match="rounds"):
+        sweep.validate_grid({**ROUNDS_GRID, "rounds": 0})
+
+
+def test_rounds_session_merges_and_checks_every_round(
+    tiny_siftsmall: Path, tmp_path: Path, monkeypatch
+) -> None:
+    s = make(tmp_path, tiny_siftsmall, grid=ROUNDS_GRID)
+    _, doc = s.run(tmp_path / "out")
+    assert sorted({r["sweep_round"] for r in doc["runs"]}) == [1, 2, 3]
+    # A later round of the default that returns different ids fails the merge too.
+    monkeypatch.setenv("FAKE_DIFFER", sweep.Unit("vindex", 8, 50, "nested").variant_spec)
+    bad = make(tmp_path / "b", tiny_siftsmall, grid=ROUNDS_GRID)
+    with pytest.raises(ValueError, match=r"vindex\[nested\]-M8-efc50: ids at ef64 differ"):
+        bad.run(tmp_path / "out2")

@@ -12,7 +12,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Next
 1. **M4a:** flat-vs-nested and visited-set variants selectable in `vindex-bench`, prefetch as a graph policy, `search_with_stats()`, Low Power Mode recorded (not citable when on), FAISS counters, ablation grids and `analyze.py --ablation`; smoke run in CI.
-2. **M4b:** the SIFT1M ablation run (about 70 min; AC power, Low Power Mode off; ask first), the write-up and an ADR 0001 amendment with the default decisions.
+2. **M4b:** the SIFT1M ablation run, 3 round-robin rounds (about 2–2.5 h; AC power, Low Power Mode off, Mac idle; two single-pass sessions failed the drift check and are kept as records), the write-up and an ADR 0001 amendment with the default decisions.
 3. Then M5 (SIMD kernels).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.

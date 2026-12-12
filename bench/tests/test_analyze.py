@@ -369,3 +369,51 @@ def test_ablation_marks_low_power_mode(tmp_path: Path) -> None:
     s["session"]["hosts"][0]["low_power_mode"] = True
     text, _ = analyze.ablation(s)
     assert "**Not citable:** Low Power Mode was on for at least one invocation." in text
+
+
+def _rounds_session(tmp_path: Path, nested: list[float], defaults: list[float]) -> dict:
+    """Three rounds; the default's QPS swings by `defaults`, nested runs at `nested` x it."""
+    s = _ablation_session(tmp_path)
+    runs = []
+    for rnd, (scale, d) in enumerate(zip(nested, defaults, strict=True), start=1):
+        for variant, k in (({}, 1.0), ({"links": "nested"}, scale)):
+            r = _variant_run(variant, [1000.0 * d * k, 500.0 * d * k], [0.01, 0.01],
+                             build=100.0 * d * (1.1 if variant else 1.0))  # fmt: skip
+            r["sweep_round"] = rnd
+            runs.append(r)
+    s["runs"] = runs
+    return s
+
+
+def test_rounds_pair_within_each_round(tmp_path: Path) -> None:
+    # The machine doubles in speed across rounds, nested is 10% slower in every round.
+    s = _rounds_session(tmp_path, nested=[0.9, 0.9, 0.9], defaults=[1.0, 1.5, 2.0])
+    text, data = analyze.ablation(s)
+    c = data[(16, 200)]["nested"]["per_ef"][32]
+    assert c["ratio"] == pytest.approx(0.9) and c["verdict"] == "slower"
+    assert data[(16, 200)]["nested"]["build_ratios"] == pytest.approx([1.1, 1.1, 1.1])
+    assert data[(16, 200, "default_swing")] == pytest.approx(1.0)
+    assert "3 rounds" in text and "0.900 − [0.90–0.90]" in text
+
+
+@pytest.mark.parametrize(
+    ("nested", "verdict"),
+    [
+        ([1.10, 1.12, 0.98], "same"),  # one round disagrees
+        ([1.03, 1.02, 1.03], "same"),  # consistent but inside the 4% floor
+        ([1.08, 1.10, 1.06], "faster"),
+    ],
+)
+def test_rounds_verdict_needs_every_round_and_the_floor(
+    tmp_path: Path, nested: list[float], verdict: str
+) -> None:
+    s = _rounds_session(tmp_path, nested=nested, defaults=[1.0, 1.0, 1.0])
+    _, data = analyze.ablation(s)
+    assert data[(16, 200)]["nested"]["per_ef"][32]["verdict"] == verdict
+
+
+def test_rounds_refuse_a_missing_round(tmp_path: Path) -> None:
+    s = _rounds_session(tmp_path, nested=[0.9, 0.9, 0.9], defaults=[1.0, 1.0, 1.0])
+    s["runs"].pop()  # nested, round 3
+    with pytest.raises(analyze.AblationError, match="missing in round 3"):
+        analyze.ablation(s)
