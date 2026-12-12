@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M4a done on `task/M4-ablations` (PR next); then M4b. Task: [`tasks/M4.md`](tasks/M4.md). Details: [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
+**Current task:** M4 done (M4a merged in PR #7; M4b indicative only, branch `task/M4b-sift1m-ablation`, PR next). Citable ablation moved to M12. Next: M5 (SIMD distance kernels). Task: [`tasks/M4.md`](tasks/M4.md). Details: [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -12,7 +12,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Next
 1. **M4a:** flat-vs-nested and visited-set variants selectable in `vindex-bench`, prefetch as a graph policy, `search_with_stats()`, Low Power Mode recorded (not citable when on), FAISS counters, ablation grids and `analyze.py --ablation`; smoke run in CI.
-2. **M4b:** the SIFT1M ablation run (about 70 min; AC power, Low Power Mode off; ask first), the write-up and an ADR 0001 amendment with the default decisions.
+2. **M4b (indicative):** round-robin rounds in `sweep.py`/`analyze.py`; three SIFT1M sessions on the Mac all failed the drift check (1.069, 0.686, 1.033) and are committed as evidence. Indicative: prefetch-all 1.16–1.20× search, 0.88× build; nested and `unordered_set` slower; bitset a wash. vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; the citable run and the ADR 0001 default decision move to M12 (AWS).
 3. Then M5 (SIMD kernels).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -35,11 +35,13 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-10 | Per-search counters come from a separate `search_with_stats()` call, not a `VINDEX_STATS` build option: plain `search()` has no counting code, and nothing is stored on the index, so it stays correct under concurrent search (M6). SPEC §9 updated | — ([`tasks/M4.md`](tasks/M4.md)) |
 | 2026-12-10 | macOS Low Power Mode is recorded and makes a session not citable (it was on during the M4 probes and probably during M3b) | [0010](adr/0010-benchmark-methodology.md) (applied in M4a) |
 | 2026-12-11 | M4 measures two prefetch strategies (next neighbour, SPEC §6.1; all neighbours before any distance), chosen after the 200K probe; the ablation session adds one FAISS unit so both libraries' counters come from one session. Equal-`ef` comparison is allowed only between variants proven to return identical ids | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
+| 2026-12-12 | Ablation grids may run in round-robin rounds, each variant paired with the same round's default. Three Mac SIFT1M sessions failed the drift check, so the citable ablation and the default decision move to the AWS run (M12); defaults stay unchanged | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
 
 ## Later / ideas (not in scope yet)
+- **M12:** run `bench/grids/sift1m-ablation.json` (3 rounds) on c7i and c7g; decide the visited-set and prefetch defaults from it as an ADR 0001 amendment (Mac sessions are indicative only)
 - C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
 - Brute-force MT scaling: 10 threads ≈ 1.43× one thread on SIFT1M. Measure whether that's bandwidth or P/E-core imbalance (thread sweep), then consider query-blocked scanning or work stealing
 

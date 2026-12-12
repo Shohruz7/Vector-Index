@@ -5,6 +5,7 @@
   "warmup": 1,
   "min_sample_seconds": 1.0,
   "seed": 100,
+  "rounds": 3,
   "ef_search": [32, 48, 64, 96, 128],
   "builds": {"M": [16], "ef_construction": [200]},
   "libraries": {

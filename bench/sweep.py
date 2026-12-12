@@ -54,7 +54,7 @@ BENCH = Path(__file__).resolve().parent
 LIBRARIES = ("vindex", "hnswlib-shipped", "hnswlib-portable", "faiss")
 GRID_KEYS = {
     "name", "k", "runs", "warmup", "min_sample_seconds", "seed", "ef_search", "builds",
-    "libraries", "drift", "spread", "max_queries",
+    "libraries", "drift", "spread", "max_queries", "rounds",
 }  # fmt: skip
 EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT, EXIT_NOT_RESUMABLE = 1, 2, 3, 4
 
@@ -136,6 +136,9 @@ def validate_grid(grid: object) -> dict:
     _posint(grid["runs"], "runs")
     _posint(grid["warmup"], "warmup", 0)
     _posint(grid.get("seed", 100), "seed", 0)
+    rounds = _posint(grid.get("rounds", 1), "rounds")
+    if rounds > 1 and len(grid.get("libraries", {}).get("vindex", {}).get("variants", [])) < 2:
+        raise GridError("rounds: only for an ablation (libraries.vindex.variants with 2 or more)")
     _number(grid.get("min_sample_seconds", 0.0), "min_sample_seconds", positive=False)
     if "max_queries" in grid:
         _posint(grid["max_queries"], "max_queries")
@@ -209,11 +212,13 @@ class Unit:
     m: int
     ef_construction: int
     variant: str = ""  # vindex only: a VARIANTS name; "" is the default
+    round: int = 0  # ablations with rounds > 1: which round-robin pass (0-based)
 
     @property
     def key(self) -> str:
         lib = f"{self.library}[{self.variant}]" if self.variant else self.library
-        return f"{lib}-M{self.m}-efc{self.ef_construction}"
+        suffix = f"-round{self.round + 1}" if self.round else ""
+        return f"{lib}-M{self.m}-efc{self.ef_construction}{suffix}"
 
     @property
     def variant_dict(self) -> dict[str, str]:
@@ -236,10 +241,20 @@ def units_for(grid: dict, machine_arch: str) -> list[Unit]:
             else [(m, e) for m in grid["builds"]["M"] for e in grid["builds"]["ef_construction"]]
         )
         variants = [variant_name(v) for v in opts.get("variants", [{}])]
-        if len(variants) > 1:  # an ablation: the default runs again at the end
-            variants.append(CLOSING_DEFAULT)
-        # Variants of one build run back to back, so they share the machine's state.
-        out.extend(Unit(lib, m, e, v) for m, e in configs for v in variants)
+        rounds = grid.get("rounds", 1) if len(variants) > 1 else 1
+        for m, e in configs:
+            if rounds == 1:
+                # Variants of one build run back to back; with more than one, the default runs
+                # again at the end to measure how much the machine moved meanwhile.
+                closing = [CLOSING_DEFAULT] if len(variants) > 1 else []
+                out.extend(Unit(lib, m, e, v) for v in variants + closing)
+                continue
+            # Round robin (ADR 0010 Amendment 3): every variant once per round, the order
+            # reversed in alternate rounds, so a machine that speeds up or slows down during the
+            # session moves every variant alike; analyze.py compares within each round.
+            for r in range(rounds):
+                order = variants if r % 2 == 0 else variants[::-1]
+                out.extend(Unit(lib, m, e, v, r) for v in order)
     return out
 
 
@@ -535,6 +550,7 @@ class Sweep:
             }
             run["producer_env"] = doc["env"]
             run["sweep_unit"] = unit.key
+            run["sweep_round"] = unit.round + 1
             merged.append(run)
         self.check_variants_agree([unit for unit, _ in runs])
         return {
@@ -581,9 +597,9 @@ class Sweep:
         """Every vindex variant must return the default's ids at every ef (ADR 0001); that is
         what makes comparing them at equal ef a comparison at equal recall (ADR 0010)."""
         for u in units:
-            if u.library != "vindex" or not u.variant:
-                continue
             base = Unit("vindex", u.m, u.ef_construction)
+            if u.library != "vindex" or u == base:
+                continue
             if base not in units:
                 raise ValueError(f"{u.key}: no default-variant unit {base.key} to compare with")
             for ef in self.grid["ef_search"]:

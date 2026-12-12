@@ -410,8 +410,172 @@ def _verdict(ratio: float, spread_variant: float, spread_default: float, floor: 
     return "faster" if ratio > 1.0 else "slower"
 
 
+def _median(xs: list[float]) -> float:
+    xs = sorted(xs)
+    mid = len(xs) // 2
+    return xs[mid] if len(xs) % 2 else (xs[mid - 1] + xs[mid]) / 2
+
+
+def ablation_rounds(session: dict, noise_floor: float = NOISE_FLOOR) -> tuple[str, dict]:
+    """Round-robin ablation (ADR 0010 Amendment 3): each variant is compared with the default
+    of the same round. A verdict needs every round's ratio on the same side of 1 and the
+    median ratio's gap above the noise floor; otherwise "no measurable difference"."""
+    runs = [r for r in session["runs"] if r["library"]["name"] == "vindex"]
+    lines = [
+        f"## {session['name']}: vindex ablation, round robin (paired within each round)",
+        "",
+        (
+            f"{session['dataset']['name']} on {session['env'].get('cpu_model', 'unknown')}, "
+            f"{session['env'].get('arch')}, single thread, "
+            f"commit {session['env'].get('git_commit', '')[:7]}."
+        ),
+    ]
+    reasons = citability(session)
+    if reasons:
+        lines.append(f"**Not citable:** {', '.join(reasons)}.")
+    data: dict = {}
+    for m, efc in sorted({(r["config"]["M"], r["config"]["ef_construction"]) for r in runs}):
+        cell: dict[tuple[str, int], dict] = {}
+        for r in runs:
+            if (r["config"]["M"], r["config"]["ef_construction"]) == (m, efc):
+                cell[(variant_name(r), r.get("sweep_round", 1))] = r
+        rounds = sorted({rnd for _, rnd in cell})
+        names = list(dict.fromkeys(n for n, _ in cell))  # first round's order
+        for n in names:
+            for rnd in rounds:
+                if (n, rnd) not in cell:
+                    raise AblationError(f"M={m} efC={efc}: {n or 'default'} missing in round {rnd}")
+        if "" not in names:
+            raise AblationError(f"M={m} efC={efc}: no default-variant run to compare with")
+        pts = {key: {p["params"]["ef_search"]: p for p in r["points"]} for key, r in cell.items()}
+        efs = sorted(pts[("", rounds[0])])
+        recall = {ef: pts[("", rounds[0])][ef]["recall_at_k"] for ef in efs}
+        for key, by_ef in pts.items():
+            if sorted(by_ef) != efs or any(by_ef[ef]["recall_at_k"] != recall[ef] for ef in efs):
+                raise AblationError(
+                    f"{key[0] or 'default'} round {key[1]}: ef values or recall differ from the "
+                    "default's; variants must return identical results"
+                )
+        table = {}
+        for n in names:
+            per_ef = {}
+            for ef in efs:
+                ratios = [
+                    pts[(n, rnd)][ef]["qps"]["median"] / pts[("", rnd)][ef]["qps"]["median"]
+                    for rnd in rounds
+                ]
+                med = _median(ratios)
+                verdict = "same"
+                if all(x > 1 for x in ratios) and med - 1 > noise_floor:
+                    verdict = "faster"
+                elif all(x < 1 for x in ratios) and 1 - med > noise_floor:
+                    verdict = "slower"
+                per_ef[ef] = {
+                    "ratios": ratios,
+                    "ratio": med,
+                    "verdict": verdict,
+                    "qps": _median([pts[(n, rnd)][ef]["qps"]["median"] for rnd in rounds]),
+                }
+            build = _median([cell[(n, rnd)]["build_seconds"] for rnd in rounds])
+            table[n] = {
+                "per_ef": per_ef,
+                "build_seconds": build,
+                "build_ratios": [
+                    cell[(n, rnd)]["build_seconds"] / cell[("", rnd)]["build_seconds"]
+                    for rnd in rounds
+                ],
+                "links_bytes": cell[(n, rounds[0])].get("links_bytes"),
+            }
+        data[(m, efc)] = table
+        default_qps = {ef: [pts[("", rnd)][ef]["qps"]["median"] for rnd in rounds] for ef in efs}
+        swing = max(max(v) / min(v) - 1 for v in default_qps.values())
+        lines += [
+            "",
+            f"### M={m}, efC={efc}: {len(rounds)} rounds",
+            "",
+            (
+                "Median over rounds of (variant QPS / same-round default QPS), with the range "
+                f"of the per-round ratios. + faster, − slower: every round agrees and the median "
+                f"gap exceeds {noise_floor:.2f}; = no measurable difference."
+            ),
+            "",
+            "| Variant | "
+            + " | ".join(f"ef {ef}" for ef in efs)
+            + " | Build (ratio) | Links MiB |",
+            "|---|" + "---|" * len(efs) + "---|---|",
+        ]
+        mark = {"faster": "+", "slower": "−", "same": "="}
+        for n in names:
+            row = table[n]
+            if n == "":
+                cells = [f"{row['per_ef'][ef]['qps']:,.0f}" for ef in efs]
+                build = f"{row['build_seconds']:.1f} s"
+            else:
+                cells = [
+                    f"{c['ratio']:.3f} {mark[c['verdict']]} "
+                    f"[{min(c['ratios']):.2f}–{max(c['ratios']):.2f}]"
+                    for c in (row["per_ef"][ef] for ef in efs)
+                ]
+                br = row["build_ratios"]
+                build = f"{row['build_seconds']:.1f} s ({_median(br):.2f}×)"
+            links = f"{row['links_bytes'] / 2**20:,.1f}" if row["links_bytes"] else "—"
+            lines.append(f"| {n or 'default'} | " + " | ".join(cells) + f" | {build} | {links} |")
+        lines += [
+            "",
+            (
+                f"Default row: median QPS over rounds. The default itself varied by up to "
+                f"{swing:.1%} across rounds; pairing within a round removes most of that."
+            ),
+            "Recall at each ef (identical for every variant and round): "
+            + ", ".join(f"ef {ef}: {recall[ef]:.4f}" for ef in efs)
+            + ".",
+        ]
+        data[(m, efc, "default_swing")] = swing
+        lines += _work_table(
+            [("vindex", cell[("", rounds[0])])]
+            + [
+                ("faiss", f)
+                for f in session["runs"]
+                if library_key(f) == "faiss"
+                and (f["config"]["M"], f["config"]["ef_construction"]) == (m, efc)
+            ]
+        )
+    return "\n".join(lines) + "\n", data
+
+
+def _work_table(rows: list[tuple[str, dict]]) -> list[str]:
+    """Mean work per query for each (library, run); empty when no run has counters."""
+    if not any(p.get("search_stats") for _, r in rows for p in r["points"]):
+        return []
+    out = [
+        "",
+        (
+            "Mean work per query (untimed counting pass). Same definitions as FAISS 1.16.1's "
+            "hnsw_stats (greedy-sweep and newly visited layer-0 distances; one hop per "
+            "neighbour-list scan), except that vindex also counts the entry-point distance "
+            "(+1 per query). FAISS does not count visited nodes:"
+        ),
+        "",
+        "| Library | ef | Recall | Distances | Visited | Hops |",
+        "|---|---|---|---|---|---|",
+    ]
+    for lib, r in rows:
+        for p in r["points"]:
+            st = p.get("search_stats")
+            if not st:
+                continue
+            visited = "—" if st.get("visited") is None else f"{st['visited']:,.1f}"
+            out.append(
+                f"| {lib} | {p['params']['ef_search']} | {p['recall_at_k']:.4f} | "
+                f"{st['distance_computations']:,.1f} | {visited} | {st['hops']:,.1f} |"
+            )
+    return out
+
+
 def ablation(session: dict, noise_floor: float = NOISE_FLOOR) -> tuple[str, dict]:
     """Markdown ablation report (M4) and the numbers behind it, keyed by variant name."""
+    if any(r.get("sweep_round", 1) > 1 for r in session["runs"]):
+        return ablation_rounds(session, noise_floor)
     runs = [r for r in session["runs"] if r["library"]["name"] == "vindex"]
     faiss = [r for r in session["runs"] if library_key(r) == "faiss"]
     builds = sorted({(r["config"]["M"], r["config"]["ef_construction"]) for r in runs})
