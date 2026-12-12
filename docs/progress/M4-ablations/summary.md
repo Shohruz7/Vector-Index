@@ -1,6 +1,6 @@
-# M4: what was built (M4a: ablation code, counters, harness)
+# M4: what was built (ablation code, counters, harness; SIFT1M indicative)
 
-Branch `task/M4-ablations` · task file `docs/tasks/M4.md` · ADRs 0001, 0010 (Amendment 3 added), 0011, 0012 · status: **M4a done, M4b (SIFT1M run) next**
+Branch `task/M4-ablations` · task file `docs/tasks/M4.md` · ADRs 0001, 0010 (Amendment 3 added), 0011, 0012 · status: **done** (PRs #7, #8; 2026-12-12). M4b's SIFT1M sessions are indicative only, see [results](results.md); the citable run is in M12
 
 ## The pieces
 | Piece | Where | What it does |
