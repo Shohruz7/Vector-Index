@@ -1,0 +1,11 @@
+# Keep normal operations subject to the session sandbox and approval policy.
+prefix_rule(pattern=["git", "push"], decision="forbidden")
+prefix_rule(pattern=["git", "reset", "--hard"], decision="forbidden")
+prefix_rule(pattern=["rm", ["-rf", "-fr"]], decision="forbidden")
+prefix_rule(pattern=["npx", "cdk", "destroy"], decision="forbidden")
+prefix_rule(pattern=["cdk", "destroy"], decision="forbidden")
+prefix_rule(pattern=["npx", "cdk", "deploy"], decision="prompt")
+prefix_rule(pattern=["cdk", "deploy"], decision="prompt")
+prefix_rule(pattern=["make", ["bench", "data"]], decision="prompt")
+prefix_rule(pattern=["curl"], decision="prompt")
+prefix_rule(pattern=["uv", "run", "python", "bench/cloud.py"], decision="prompt")
