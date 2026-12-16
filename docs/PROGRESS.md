@@ -4,6 +4,7 @@
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
+- Codex project setup (2026-12-16) added explicit skills for the shared workflows, reviewer and test-writer roles, formatting and fast-test hooks, and command rules. See [activation instructions](../AGENTS.md#codex-setup).
 - Starter kit (agent setup, SPEC, CI, C++20/CMake scaffold)
 - **M1** (2026-12-08): loaders, scalar distances, brute force, recall@k, `vindex-bench` JSON, `fetch_data.sh`, hnswlib harness. See [`progress/M1-loaders-bruteforce/`](progress/M1-loaders-bruteforce/summary.md).
 - **M2** (2026-12-09, PRs #3 and #4 merged): single-thread HNSW with flat layer 0, generation visited set and a guaranteed strongly connected layer 0. siftsmall recall@10 0.969 at ef = 16. The ablation variants (nested store, bitset and hash-set visited) are proven identical. See [`progress/M2-hnsw/`](progress/M2-hnsw/summary.md).

@@ -106,4 +106,22 @@ Step-by-step prompts live in `docs/prompts/`:
 | bench | `docs/prompts/bench.md` | Run a benchmark and record results honestly |
 | wrap | `docs/prompts/wrap.md` | Close out a task |
 
-In Claude Code these are slash commands (`/task M2`). In other tools: "Follow `docs/prompts/<name>.md` with argument X."
+In Claude Code these are slash commands (`/task M2`). In Codex, explicitly invoke
+`$task M5`, `$milestone M5`, `$review`, `$adr <topic>`, `$explain <module>`,
+`$bench <name>` or `$wrap`. Other tools can follow the prompt file directly.
+
+### Codex setup
+
+Start a fresh Codex session in this trusted repository. Use `/hooks` to review
+and trust both project hooks after installation or definition changes.
+The formatter handles `apply_patch` edits on a best-effort basis. The Stop hook
+runs `make test-fast` for pending code changes, including pre-existing changes.
+Fix failures and report anything unresolved even when the retry limit is reached.
+Run `python3 tests/test_codex_hooks.py` (Python 3.11+) to check the hooks.
+
+The reviewer must never edit files. The test-writer may edit only tests.
+Both inherit session permissions. These role limits, secret protection and
+the ban on editing benchmark results depend on instructions. Command rules
+cover specific prefixes only. Keep normal sandbox approvals in place.
+Ask before data downloads, curl, CDK deployments and benchmarks. Never run
+`git push`, `git reset --hard`, `rm -rf` or CDK destroy.
