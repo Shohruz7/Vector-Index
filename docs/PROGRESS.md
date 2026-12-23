@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M5 (SIMD kernels), code and write-up done 2026-12-23 on `task/M5-simd-kernels`; waiting for the first CI run (AVX-512 has only been compiled so far). See [`progress/M5-simd/`](progress/M5-simd/summary.md).
+**Current task:** M6 (concurrency), draft task file [`tasks/M6.md`](tasks/M6.md). Blocked until the human approves it and accepts [ADR 0003](adr/0003-concurrency-model.md) (proposed); no code before that.
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -11,11 +11,11 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M3a** (2026-12-10): the comparison harness. `sweep.py` runs vindex, hnswlib (shipped and portable) and FAISS over a grid in one resumable, headless session (the command M12 will run on AWS); `analyze.py` gives QPS at recall 0.95 and decides citability from every run's provenance. Smoke-tested end to end on siftsmall, in CI on every PR. Merged (PR #5).
 - **M3b** (2026-12-10): SIFT1M, all four libraries, one citable session (`bench/results/sweep-sift1m-sift1m-full-20261210-bb0dddc.json`). QPS at recall@10 0.95, single thread, Apple M5, scalar kernels: **vindex 6,191**, hnswlib shipped 3,493 (**1.77×**), FAISS 7,210. 0 parent fallbacks at 1M; pinned tree links cost no measurable recall. Mac-only and flattered by hnswlib's scalar ARM loop: not a resume claim. Merged (PR #6). See [`progress/M3-comparison-harness/`](progress/M3-comparison-harness/summary.md).
 - **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
+- **M5** (2026-12-23, PR #10 merged): AVX2, AVX-512 and NEON kernels with runtime dispatch, all run in CI (AVX-512 under Intel SDE); micro-benchmarks; callgrind gate (+5% limit). NEON is 1.22× scalar on L2² at 128 dims and 1.88× at 1536 on the Mac (`bench/results/kernels-20261223-f7743fb.json`); siftsmall ids unchanged. See [`progress/M5-simd/`](progress/M5-simd/summary.md).
 
 ## Next
-1. **M5:** human pushes; check the CI points in [`progress/M5-simd/review.md`](progress/M5-simd/review.md), then merge.
-2. **M6:** concurrency (parallel build, search during insert, TSan stress tests), starting with `/task M6`.
-3. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
+1. **M6:** concurrency (parallel build, search during insert, TSan stress tests).
+2. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 

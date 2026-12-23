@@ -14,4 +14,4 @@ The live dashboard (current task, next steps, resume numbers) is `docs/PROGRESS.
 | M2: single-thread HNSW (scalar) | ✅ merged (PR #3) | [M2-hnsw/](M2-hnsw/) |
 | M3: comparison harness + SIFT1M run | ✅ M3a merged (PR #5) · M3b done (PR pending) | [M3-comparison-harness/](M3-comparison-harness/) |
 | M4: ablations (layout, visited set, prefetch, counters) | ✅ done (M4b indicative; citable run in M12) | [M4-ablations/](M4-ablations/) |
-| M5: SIMD kernels, dispatch, callgrind gate | code done; first CI run pending | [M5-simd/](M5-simd/) |
+| M5: SIMD kernels, dispatch, callgrind gate | ✅ merged (PR #10) | [M5-simd/](M5-simd/) |

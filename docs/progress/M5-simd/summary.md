@@ -1,6 +1,6 @@
 # M5: what was built (SIMD kernels, dispatch, micro-benchmarks, callgrind gate)
 
-Branch `task/M5-simd-kernels` · task file `docs/tasks/M5.md` · ADRs 0002 (new), 0010 (Amendment 4), 0011 · status: **code done; first CI run pending**
+Branch `task/M5-simd-kernels` · task file `docs/tasks/M5.md` · ADRs 0002 (new), 0010 (Amendment 4), 0011 · status: **done** (PR #10 merged 2026-12-23)
 
 ## The pieces
 | Piece | Where | What it does |
@@ -19,6 +19,6 @@ Branch `task/M5-simd-kernels` · task file `docs/tasks/M5.md` · ADRs 0002 (new)
 |---|---|
 | NEON | Mac (ASan/UBSan, TSan, Release); Linux arm64 with gcc |
 | AVX2 | Mac through Rosetta; Linux x86-64 container with gcc (Release) and clang (ASan/UBSan) |
-| AVX-512 | **Compiled only** (gcc, clang). It first runs in CI, under SDE |
+| AVX-512 | CI under Intel SDE (gcc, Release): 5 of 5 kernel tests ran and passed |
 
-Acceptance criteria are ticked in `docs/tasks/M5.md`; the open ones need the first CI run.
+Acceptance criteria are ticked in `docs/tasks/M5.md`; only the optional SIFT1M run was not done.
