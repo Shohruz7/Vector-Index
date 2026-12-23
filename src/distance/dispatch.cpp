@@ -10,14 +10,15 @@ namespace vindex::distance {
 
 namespace {
 
+const Kernels* choose() noexcept {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): runs once, while active()'s static is initialised
+  const bool force = parse_force_scalar(std::getenv("VINDEX_FORCE_SCALAR"));
+  return kernels_for(best_target(cpu_features(), force));
+}
+
 const Kernels& active() noexcept {
-  static const Kernels& chosen = []() noexcept -> const Kernels& {
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, inside this static's initialisation
-    const bool force = parse_force_scalar(std::getenv("VINDEX_FORCE_SCALAR"));
-    const Kernels* best = kernels_for(best_target(cpu_features(), force));
-    return best != nullptr ? *best : scalar_kernels;
-  }();
-  return chosen;
+  static const Kernels* const chosen = choose();
+  return *chosen;
 }
 
 }  // namespace
@@ -25,6 +26,13 @@ const Kernels& active() noexcept {
 CpuFeatures cpu_features() noexcept {
 #ifdef __aarch64__
   return {.neon = true};
+#elif defined(__x86_64__)
+  // These also check that the OS saves the wider registers.
+  CpuFeatures cpu;
+  cpu.avx2 = __builtin_cpu_supports("avx2");
+  cpu.fma = __builtin_cpu_supports("fma");
+  cpu.avx512f = __builtin_cpu_supports("avx512f");
+  return cpu;
 #else
   return {};
 #endif
@@ -69,6 +77,12 @@ const Kernels* kernels_for(Target target) noexcept {
 #ifdef __aarch64__
     case Target::neon:
       return &neon_kernels;
+#endif
+#ifdef __x86_64__
+    case Target::avx2:
+      return &avx2_kernels;
+    case Target::avx512:
+      return &avx512_kernels;
 #endif
     default:
       return nullptr;

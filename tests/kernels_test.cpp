@@ -166,6 +166,6 @@ TEST_P(KernelTest, SiftsmallDistancesAreIdenticalToScalar) {
 INSTANTIATE_TEST_SUITE_P(AllTargets, KernelTest,
                          testing::Values(Target::scalar, Target::neon, Target::avx2,
                                          Target::avx512),
-                         [](const auto& info) { return target_name(info.param); });
+                         [](const auto& test) { return target_name(test.param); });
 
 }  // namespace
