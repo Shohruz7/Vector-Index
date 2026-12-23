@@ -10,6 +10,8 @@
 | Build time, median of 9 | 0.4835 s | 0.4871 s | +0.7% |
 | Search time at ef 64, median of 9 | 17.50 µs | 17.73 µs | +1.3% |
 
+**x86 differs, and CI caught it.** On GitHub's runner (gcc 15.2, AVX2) the first PR run measured insert at +7.56%, over the 5% limit; the arm64 figures above come from gcc 13.3. gcc 15 had stopped inlining `Matrix::row()` into neighbour selection, because its error message was formatted inline. Moving that into its own function took insert from +4.76% to +1.25% in a local x86 container with the same compiler (search +1.30%).
+
 The single-thread graph is identical (pinned digest) on the Mac and on Linux x86 and ARM.
 
 ## Recall of parallel builds (25 builds each, recall@10)
