@@ -43,6 +43,26 @@ double recall_at(const vindex::Index& index, const vindex::Matrix<float>& querie
   return vindex::recall_at_k(ids, gt, k);
 }
 
+/// FNV-1a over everything that defines the graph: entry point, levels, parents and lists.
+template <class Graph>
+std::uint64_t graph_digest(const Graph& g) {
+  std::uint64_t h = 14695981039346656037U;
+  const auto mix = [&h](std::uint64_t x) { h = (h ^ x) * 1099511628211U; };
+  mix(g.entry_point());
+  for (std::uint32_t id = 0; id < g.size(); ++id) {
+    mix(g.level(id));
+    mix(g.parent(id));
+    for (std::size_t lc = 0; lc <= g.level(id); ++lc) {
+      const auto list = g.neighbors(id, lc);
+      mix(list.size());
+      for (const std::uint32_t n : list) {
+        mix(n);
+      }
+    }
+  }
+  return h;
+}
+
 constexpr std::size_t asserted_ef = 16;
 
 TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
@@ -79,6 +99,8 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   // Exact: SIFT distances don't round, so every kernel builds the same graph (ADR 0002).
   EXPECT_NEAR(recall_at(index, queries, gt, asserted_ef), 0.969, 1e-9) << "at ef=" << asserted_ef;
   EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");
+  // One thread must keep building exactly the graph it built before M6 (recorded at 35c4a6f).
+  EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(index)), 6757497226474417450U);
 }
 
 }  // namespace
