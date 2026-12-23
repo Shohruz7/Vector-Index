@@ -206,12 +206,16 @@ TEST(ParallelBuildErrors, AFailingWorkerStopsTheBuildAndLeavesAValidIndex) {
     EXPECT_EQ(vindex::test::check_invariants(index.graph(), true), "");
     EXPECT_EQ(index.stats().size, index.size());
     // The documented way to finish the batch: every row again, with its original label.
+    const std::size_t inserted = index.size();
+    std::size_t duplicates = 0;
     for (std::size_t i = 0; i < base.rows(); ++i) {
       try {
         index.add(base.row(i), i);
-      } catch (const vindex::InvalidArgument&) {  // already in
+      } catch (const vindex::InvalidArgument&) {
+        ++duplicates;
       }
     }
+    EXPECT_EQ(duplicates, inserted);
     EXPECT_EQ(index.size(), 400U);
     EXPECT_EQ(vindex::test::check_invariants(index.graph(), true), "");
     EXPECT_EQ(index.search(base.row(0), 500, 500).size(), 400U);
