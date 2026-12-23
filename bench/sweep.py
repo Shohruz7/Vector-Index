@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -59,8 +60,10 @@ GRID_KEYS = {
 EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT, EXIT_NOT_RESUMABLE = 1, 2, 3, 4
 
 # M4 ablations (ADR 0001): the vindex variants vindex-bench builds, by unit-key name ("" is the
-# default). Each changes one thing; mirrors supported_variants() in tools/bench_variant.cpp.
-BASELINE = {"links": "flat", "visited": "generation", "prefetch": "off"}
+# default). Each changes one thing; mirrors supported_variants() in tools/bench_variant.cpp, except
+# "kernel" (M5): "scalar" runs the default graph with VINDEX_FORCE_SCALAR=1. Its ids match the
+# default's only on integer data such as SIFT, where L2² is exact in float (ADR 0010).
+BASELINE = {"links": "flat", "visited": "generation", "prefetch": "off", "kernel": "auto"}
 VARIANTS = {
     "": BASELINE,
     "nested": {**BASELINE, "links": "nested"},
@@ -68,6 +71,7 @@ VARIANTS = {
     "bitset": {**BASELINE, "visited": "bitset"},
     "prefetch-next": {**BASELINE, "prefetch": "next"},
     "prefetch-all": {**BASELINE, "prefetch": "all"},
+    "scalar": {**BASELINE, "kernel": "scalar"},
 }
 
 
@@ -222,7 +226,9 @@ class Unit:
 
     @property
     def variant_dict(self) -> dict[str, str]:
-        return BASELINE if self.variant == CLOSING_DEFAULT else VARIANTS[self.variant]
+        """What vindex-bench must report as its variant: every key except the kernel."""
+        full = BASELINE if self.variant == CLOSING_DEFAULT else VARIANTS[self.variant]
+        return {k: v for k, v in full.items() if k != "kernel"}
 
     @property
     def variant_spec(self) -> str:
@@ -405,8 +411,13 @@ class Sweep:
         cmd = self.taskset + self.command_for(unit, dataset, efs, out, ids)
         self.log(f"  run  {unit.key} ({dataset})")
         start = time.perf_counter()
+        env = {k: v for k, v in os.environ.items() if k != "VINDEX_FORCE_SCALAR"}
+        if unit.variant == "scalar":
+            env["VINDEX_FORCE_SCALAR"] = "1"
         with (where / "log.txt").open("w") as log:
-            rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+            rc = subprocess.run(
+                cmd, stdout=log, stderr=subprocess.STDOUT, env=env, check=False
+            ).returncode
         (where / "elapsed_s").write_text(f"{time.perf_counter() - start:.3f}\n")
         if rc != 0 or not out.exists():
             raise RuntimeError(f"{unit.key} on {dataset} failed (exit {rc}); see {where}/log.txt")
@@ -542,6 +553,10 @@ class Sweep:
                 raise ValueError(
                     f"{unit.key}: the run reports variant {doc.get('variant')}, "
                     f"expected {unit.variant_dict}"
+                )
+            if unit.variant == "scalar" and doc["distance_kernel"] != "scalar":
+                raise ValueError(
+                    f"{unit.key}: the run reports kernel {doc['distance_kernel']}, expected scalar"
                 )
             run = {
                 key: v
