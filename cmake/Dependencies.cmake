@@ -36,6 +36,17 @@ FetchContent_Declare(rapidcheck
   GIT_TAG        2c3c4365aca21ef4e612768fdc95b1ce8b39a651  # master, 2026-12-08
   SYSTEM
 )
+# Google Benchmark: per-kernel micro-benchmarks (M5, SPEC §6.2). Alternative considered: hand-written
+# timing loops, which would need their own calibration and repetition statistics.
+FetchContent_Declare(googlebenchmark
+  GIT_REPOSITORY https://github.com/google/benchmark.git
+  GIT_TAG        192ef10025eb2c4cdd392bc502f0c852196baa48  # v1.9.5
+  SYSTEM
+)
+set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googlebenchmark)
+
 set(RC_ENABLE_GTEST ON CACHE BOOL "" FORCE)
 set(RC_INSTALL_ALL_EXTRAS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(rapidcheck)

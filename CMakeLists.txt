@@ -84,6 +84,15 @@ target_link_libraries(vindex_bench_lib PUBLIC vindex nlohmann_json::nlohmann_jso
 add_executable(vindex-bench tools/vindex_bench.cpp)
 target_link_libraries(vindex-bench PRIVATE vindex_bench_lib vindex_options)
 
+# ---- micro-benchmarks ----------------------------------------------------
+# Run through bench/kernels.py (`make bench-kernels`), which records the environment.
+if(VINDEX_BUILD_TESTS)
+  add_executable(vindex-bench-kernels benchmarks/distance_bench.cpp)
+  target_include_directories(vindex-bench-kernels PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(vindex-bench-kernels PRIVATE vindex_bench_lib vindex_options
+    benchmark::benchmark)
+endif()
+
 # ---- tests ---------------------------------------------------------------
 if(VINDEX_BUILD_TESTS)
   enable_testing()

@@ -27,6 +27,8 @@ jobs:
       CC: ${{ matrix.compiler.cc }}
       CXX: ${{ matrix.compiler.cxx }}
       VINDEX_REQUIRE_DATA: "1"   # the siftsmall recall test fails instead of skipping
+      # This runner's SIMD kernels must run; a skip would hide an untested kernel.
+      VINDEX_REQUIRE_KERNELS: ${{ matrix.os == 'ubuntu-24.04-arm' && 'neon' || 'avx2' }}
       # gcc's ASan stack-use-after-return check is pathologically slow on ARM: this job took 75 min
       # in CI. In an ubuntu:24.04 arm64 container (gcc 13.3), turning it off took the loader test
       # from 202 s to 0.33 s and the whole suite to 13.4 s. Off for this one job only; x86 gcc
@@ -48,6 +50,32 @@ jobs:
         run: cmake --preset dev && cmake --build --preset dev && ctest --preset dev --timeout 600
       - name: Release (catches optimiser-only bugs)
         run: cmake --preset release && cmake --build --preset release && ctest --preset release --timeout 600
+      - name: Release, scalar kernels forced
+        run: VINDEX_FORCE_SCALAR=1 ctest --preset release --timeout 600
+      # The lint job is x86, where neon.cpp compiles to nothing.
+      - uses: astral-sh/setup-uv@v5
+        if: matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'clang'
+      - name: Lint neon.cpp
+        if: matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'clang'
+        run: make tidy SOURCES=src/distance/neon.cpp
+      # GitHub doesn't guarantee a runner with AVX-512, so these tests run under Intel's emulator
+      # (Intel Simplified Software License). If SDE fails to attach, the program runs natively and
+      # still exits 0; VINDEX_REQUIRE_KERNELS turns the resulting skips into failures.
+      - name: AVX-512 kernels under Intel SDE
+        if: matrix.os == 'ubuntu-latest' && matrix.compiler.cc == 'gcc'
+        timeout-minutes: 10
+        env:
+          VINDEX_REQUIRE_KERNELS: avx512
+          SDE_URL: https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
+          SDE_SHA512: 9c6d0d012648cb50eadb63d9fcb5813ae0d5dd253ac86201618e88742dfe5a30d6d184c8255243cb8a2047d6c36c772f40aa6fca5676c2858c30ef6b667cda43
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
+          echo "$SDE_SHA512  $RUNNER_TEMP/sde.tar.xz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/sde"
+          tar -xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
+          echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
+          "$RUNNER_TEMP/sde/sde64" -spr -- build/release/vindex_tests \
+            --gtest_filter='*KernelTest*avx512:Dispatch.*'
 
   tsan:
     runs-on: ubuntu-latest

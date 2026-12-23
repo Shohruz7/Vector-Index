@@ -79,7 +79,8 @@ class KernelTest : public testing::TestWithParam<Target> {
     if (kernels_ == nullptr) {
       const std::string name = target_name(GetParam());
       if (required(name)) {
-        ADD_FAILURE() << name << " is in VINDEX_REQUIRE_KERNELS but can't run here";
+        // Fatal: after a non-fatal failure gtest would still run the test body.
+        FAIL() << name << " is in VINDEX_REQUIRE_KERNELS but can't run here";
       }
       GTEST_SKIP() << "this CPU or build can't run " << name;
     }
