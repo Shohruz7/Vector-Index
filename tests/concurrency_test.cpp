@@ -280,6 +280,22 @@ TEST(ConcurrentAdd, BatchesAndSingleAddsKeepOutOfEachOthersWay) {
   }
 }
 
+TEST(ConcurrentAdd, CannotTakeALabelFromARunningBatch) {
+  const Matrix<float> batch = random_matrix(2000, 8, 10);
+  Index index({.dims = 8, .capacity = 2001});
+  run_together(2, [&](std::size_t t) {
+    if (t == 0) {
+      EXPECT_NO_THROW(index.add_batch(batch, 2));
+      return;
+    }
+    while (index.size() == 0) {  // until the batch has passed its checks
+      std::this_thread::yield();
+    }
+    EXPECT_THROW(index.add(batch.row(0), 1999), vindex::InvalidArgument);  // the batch's last label
+  });
+  EXPECT_EQ(index.size(), 2000U);
+}
+
 /// What is wrong with a result list, or "": every label must be a row of `base`, listed once, in
 /// order, with exactly the distance to that row (so the vector was complete when it was read).
 std::string check_result(const std::vector<Neighbor>& found, std::span<const float> query,
