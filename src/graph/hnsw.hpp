@@ -1,6 +1,7 @@
 #pragma once
 
-// Single-threaded HNSW graph (SPEC §4, Malkov & Yashunin Algorithms 1-4), with two project rules:
+// HNSW graph (SPEC §4, Malkov & Yashunin Algorithms 1-4). Any number of searches may run at once,
+// but not during an insert (M6 lifts this, ADR 0003). Project rules:
 //  - ADR 0001: the link store and visited set are policies (src/graph/policies.hpp); the defaults
 //    are a flat layer 0 and a generation-stamped array, the simple variants serve M4's ablations.
 //    M4 adds a third policy, software prefetch in search_layer (default: none).
@@ -33,6 +34,7 @@
 #include "graph/link_store.hpp"
 #include "graph/policies.hpp"
 #include "graph/visited.hpp"
+#include "scratch_pool.hpp"
 #include "vindex/matrix.hpp"
 #include "vindex/metric.hpp"
 
@@ -102,7 +104,7 @@ class HnswGraph {
         child_cap_(p.child_cap != 0 ? p.child_cap : p.m0 / 2),
         level_gen_(p.seed, 1.0 / std::log(static_cast<double>(p.m))),
         links_(p.capacity, p.m, p.m0),
-        visited_(p.capacity),
+        visited_pool_(p.capacity),
         levels_(p.capacity, 0),
         parent_(p.capacity, no_parent),
         children_(p.capacity, 0) {
@@ -266,11 +268,13 @@ class HnswGraph {
                                                     std::span<const Candidate> eps, std::size_t ef,
                                                     std::size_t lc, const Matrix<float>& vectors,
                                                     Stats& stats) const {
-    visited_.reset();
+    const auto lease = visited_pool_.borrow();
+    Visited& visited = *lease;
+    visited.reset();
     std::priority_queue<Candidate, std::vector<Candidate>, std::greater<>> candidates;
     std::priority_queue<Candidate> results;
     for (const Candidate& e : eps) {
-      if (visited_.insert(e.second)) {
+      if (visited.insert(e.second)) {
         stats.visit();
         candidates.push(e);
         results.push(e);
@@ -291,7 +295,7 @@ class HnswGraph {
       for (std::size_t i = 0; i < list.size(); ++i) {
         Prefetch::before_visit(list, i, vectors);
         const std::uint32_t e = list[i];
-        if (!visited_.insert(e)) {
+        if (!visited.insert(e)) {
           continue;
         }
         stats.visit();
@@ -396,7 +400,7 @@ class HnswGraph {
   std::size_t child_cap_;
   LevelGenerator level_gen_;
   Links links_;
-  mutable Visited visited_;  // single-threaded scratch (M6 makes it per thread)
+  ScratchPool<Visited> visited_pool_;  // one per running search_layer
   std::vector<std::uint8_t> levels_;
   std::vector<std::uint32_t> parent_;
   std::vector<std::uint32_t> children_;

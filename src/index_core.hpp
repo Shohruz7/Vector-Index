@@ -19,6 +19,7 @@
 
 #include "distance/distance.hpp"
 #include "graph/hnsw.hpp"
+#include "scratch_pool.hpp"
 #include "vindex/error.hpp"
 #include "vindex/index.hpp"
 #include "vindex/matrix.hpp"
@@ -45,7 +46,7 @@ class IndexCore {
       : params_(validated(p)),
         vectors_(p.capacity, p.dims),
         graph_(graph_params(p)),
-        scratch_(1, p.dims) {
+        query_pool_(p.dims) {
     labels_.reserve(p.capacity);
   }
 
@@ -167,11 +168,18 @@ class IndexCore {
       throw InvalidArgument(std::format("{}: k must be >= 1", what));
     }
     check_vector(query, params_.dims, what);
+    typename ScratchPool<std::vector<float>>::Lease normalized;  // cosine only
+    if (params_.metric == Metric::cosine) {
+      normalized = query_pool_.borrow();
+      std::ranges::copy(query, normalized->begin());
+      distance::normalize(*normalized);
+      query = *normalized;
+    }
     const auto found = [&] {
       if constexpr (std::same_as<Stats, graph::NoStats>) {
-        return graph_.search(prepare_query(query), k, ef, vectors_);  // the plain path
+        return graph_.search(query, k, ef, vectors_);  // the plain path
       } else {
-        return graph_.search(prepare_query(query), k, ef, vectors_, stats);
+        return graph_.search(query, k, ef, vectors_, stats);
       }
     }();
     std::vector<Neighbor> out;
@@ -180,16 +188,6 @@ class IndexCore {
       out.push_back({.label = labels_[id], .distance = d});
     }
     return out;
-  }
-
-  // Copies q into scratch (normalised for cosine) and returns it; otherwise returns q itself.
-  [[nodiscard]] std::span<const float> prepare_query(std::span<const float> q) const {
-    if (params_.metric != Metric::cosine) {
-      return q;
-    }
-    std::ranges::copy(q, scratch_.row(0).begin());
-    distance::normalize(scratch_.row(0));
-    return scratch_.row(0);
   }
 
   // Strong guarantee: if this throws, the index is unchanged. The row written is past size(),
@@ -217,7 +215,7 @@ class IndexCore {
   std::vector<std::uint64_t> labels_;  // node id -> label
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
   Graph graph_;
-  mutable Matrix<float> scratch_;  // normalised query (cosine); single-threaded, like the graph
+  ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
 };
 
 // Compiled once, in index_core.cpp: the default and the M4 ablation variants vindex-bench runs.

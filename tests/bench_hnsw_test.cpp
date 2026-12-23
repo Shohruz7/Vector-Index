@@ -2,6 +2,7 @@
 // the .npy writer, and the run document on a tiny dataset. The siftsmall check runs only in
 // optimised builds (see tests/recall_hnsw_siftsmall_test.cpp for why).
 #include <gtest/gtest.h>
+#include <unistd.h>  // getpid: ctest may run tests in parallel
 
 #include <cstdint>
 #include <filesystem>
@@ -208,7 +209,8 @@ TEST(MeasureQps, RejectsZeroRunsOrQueries) {
 // ---- .npy writer ----
 
 TEST(WriteNpy, HeaderAndLittleEndianData) {
-  const fs::path path = fs::temp_directory_path() / "vindex-npy-test" / "ids.npy";
+  const fs::path path =
+      fs::temp_directory_path() / std::format("vindex-npy-test-{}", ::getpid()) / "ids.npy";
   fs::remove_all(path.parent_path());
   vindex::Matrix<std::uint64_t> m(2, 3);
   m.row(0)[0] = 1;
@@ -251,7 +253,7 @@ TEST(WriteNpy, HeaderAndLittleEndianData) {
 class BenchHnswRunTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    dir_ = fs::temp_directory_path() / "vindex-bench-hnsw-test";
+    dir_ = fs::temp_directory_path() / std::format("vindex-bench-hnsw-test-{}", ::getpid());
     fs::remove_all(dir_);
     std::mt19937 rng(11);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed, reproducible test
     std::uniform_real_distribution<float> u(-1.0F, 1.0F);

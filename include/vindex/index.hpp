@@ -1,7 +1,7 @@
 #pragma once
 
-// The public HNSW index (SPEC §5). Single-threaded in M2: one Index must not be used from two
-// threads at once, not even for two searches (search reuses per-index scratch; M6 lifts this).
+// The public HNSW index (SPEC §5). Any number of threads may call the const
+// members of one Index at once, but nothing else may run while add() or add_batch() does.
 
 #include <cstddef>
 #include <cstdint>
@@ -92,18 +92,19 @@ class Index {
 
   /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order.
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
-  /// on a value add() would reject. `const`, but NOT safe to call concurrently (it reuses
-  /// per-index scratch; see the top of this file).
+  /// on a value add() would reject. Safe to call from several threads at once (see the top
+  /// of this file).
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
 
   /// search(), plus the work it did. Same arguments, checks, errors and results as search(); the
-  /// counting is compiled only into this call, so plain search() pays nothing for it. Not safe to
-  /// call concurrently (same reason as search()).
+  /// counting is compiled only into this call, so plain search() pays nothing for it. Thread
+  /// safety as for search().
   [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
                                                   std::size_t ef) const;
 
-  /// search() for every row of `queries` (see SearchResult for padding). Not concurrent-safe.
+  /// search() for every row of `queries` (see SearchResult for padding). Runs on the
+  /// calling thread; thread safety as for search().
   [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k,
                                     std::size_t ef) const;
 
