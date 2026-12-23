@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M5a (SIMD kernels, dispatch, CI), task file [`tasks/M5.md`](tasks/M5.md), approved 2026-12-23. [ADR 0002](adr/0002-simd-strategy.md) (SIMD strategy) is accepted; next is the implementation plan (`/milestone M5a`).
+**Current task:** M5 (SIMD kernels, dispatch, CI, micro-benchmarks, callgrind gate), task file [`tasks/M5.md`](tasks/M5.md), approved 2026-12-23. [ADR 0002](adr/0002-simd-strategy.md) (SIMD strategy) is accepted; next is the implementation plan (`/milestone M5`).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -13,9 +13,8 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 
 ## Next
-1. **M5a:** AVX2, AVX-512 and NEON kernels with runtime dispatch, each property-tested against scalar (SPEC §14).
-2. **M5b:** micro-benchmarks, `kernel=scalar` variant, callgrind gate. Also tests whether SIMD explains FAISS's M3b lead: on ARM the compiler already vectorises our scalar kernels, so it may not.
-3. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
+1. **M5:** AVX2, AVX-512 and NEON kernels with runtime dispatch, each property-tested against scalar (SPEC §14). Then micro-benchmarks, `kernel=scalar` variant, callgrind gate. Also tests whether SIMD explains FAISS's M3b lead: on ARM the compiler already vectorises our scalar kernels, so it may not.
+2. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 

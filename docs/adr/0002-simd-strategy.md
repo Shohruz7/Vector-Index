@@ -48,7 +48,7 @@ The rules:
 - **Selection:** AVX-512F, else AVX2 and FMA together, else scalar; NEON on aarch64. Only AVX-512F is required, so any AVX-512 CPU qualifies. The rule is a pure function of CPU features, so it can be tested anywhere.
 - **Dispatch:** a table of function pointers in a function-local `static`, read on each distance call. `VINDEX_FORCE_SCALAR` (anything except empty or `0`) selects scalar. The choice is fixed for the life of the process.
 
-**Why dispatch per distance call and not once per search?** It leaves the graph code untouched. The cost is a check that the static is initialised plus an indirect call. We haven't measured it. M5b does, at 96 to 1536 dims, by comparing the public functions with direct kernel calls.
+**Why dispatch per distance call and not once per search?** It leaves the graph code untouched. The cost is a check that the static is initialised plus an indirect call. We haven't measured it. M5 does, at 96 to 1536 dims, by comparing the public functions with direct kernel calls.
 
 ## Consequences
 - Easier: one binary for all CPUs; new targets are one file and one table entry; tests can run every supported kernel in one process.
@@ -60,7 +60,7 @@ The rules:
   - This is not entirely new. The scalar kernels already compile to fused multiply-adds on ARM, which baseline x86-64 doesn't have, so the two architectures can already round differently. What is new is that two x86 CPUs running the same binary can differ.
   - SIFT is unaffected: all of SIFT1M's base and query values are integers with squared norms up to 261,482, so its L2² distances are exact in float.
 - Revisit if:
-  - M5b shows dispatch taking more than 5% of a 128-dim distance call (then choose the kernel once per search and pass it down);
+  - M5 shows dispatch taking more than 5% of a 128-dim distance call (then choose the kernel once per search and pass it down);
   - hand-written NEON doesn't measurably beat the compiler's version (then drop `neon.cpp` and keep scalar on ARM);
   - AVX-512 is slower than AVX2 end to end on c7i in M12 (then change the preference order);
   - more targets such as SVE are needed (then reconsider Highway).
