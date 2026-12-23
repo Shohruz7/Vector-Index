@@ -71,9 +71,12 @@ bench: release
 bench-kernels: release
 	cd bench && uv run python kernels.py $(ARGS)
 
-# Deterministic instruction-count gate with callgrind (Linux only; added in M5).
+# Deterministic instruction-count gate with callgrind (Linux only): this tree against its merge
+# base with PERF_BASE.
+PERF_BASE := origin/main
 perf:
-	@echo "make perf: available from M5 (callgrind gate; Linux/CI only)"; exit 1
+	@command -v valgrind >/dev/null || { echo "make perf needs Valgrind (Linux only)"; exit 1; }
+	python3 bench/perf_gate.py --base $$(git merge-base $(PERF_BASE) HEAD)
 
 bench-up:
 	cd infra && npx cdk deploy BenchStack

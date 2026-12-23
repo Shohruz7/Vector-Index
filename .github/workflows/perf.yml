@@ -1,0 +1,21 @@
+name: perf
+on: pull_request
+
+jobs:
+  # Instruction counts, not time, so runner noise doesn't matter (SPEC §8.3). Valgrind has no
+  # AVX-512, so this measures the AVX2 kernels.
+  callgrind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the gate builds the merge base too
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build valgrind
+      - name: Cache siftsmall
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
+      - run: ./scripts/fetch_data.sh siftsmall
+      - run: make perf PERF_BASE=origin/${{ github.base_ref }}
