@@ -116,7 +116,7 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 - **Prefetch:** when scanning a node's neighbours, issue software prefetch for the next neighbour's vector (`__builtin_prefetch`, which maps to `prefetcht0` / `prfm`). Measure the effect.
 
 ### 6.2 Distance kernels (`src/distance/`, raw pointers and intrinsics allowed)
-- Kernels: L2² and dot product for f32×f32, and int8×int8 (i32 accumulation) or f32×int8 (asymmetric).
+- Kernels: L2² and dot product for f32×f32 (M5), and int8×int8 (i32 accumulation) or f32×int8 (asymmetric) (M7, where they are first used).
 - Implementations: scalar reference; x86 AVX2+FMA; AVX-512 (if available); aarch64 NEON. Each x86 kernel lives in its own translation unit compiled with its own target flags (`-mavx2 -mfma`, `-mavx512f`), so **the binary never assumes a CPU it may not run on** (no `-march=native`).
 - **Runtime dispatch:** detect CPU features once (`__builtin_cpu_supports("avx2")` on x86; NEON is baseline on aarch64) and store function pointers in a function-local `static` (thread-safe initialisation in C++11+). A `VINDEX_FORCE_SCALAR` environment variable forces the scalar path for tests and ablations.
 - Remainder handling for dims not divisible by lane width; alignment assumptions documented and asserted in debug builds.
@@ -334,7 +334,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 | M4 | Layout + visited-set ablations, prefetch | §12.4 rows from the M2 variants (flat vs. nested; generation vs. unordered_set vs. bitset) plus prefetch on/off; recall unchanged |
 | M5 | SIMD kernels | AVX2, AVX-512, NEON + dispatch; property tests vs. scalar; CI on both arches; callgrind gate |
 | M6 | Concurrency | Parallel build, concurrent search during insert, stress tests clean under TSan |
-| M7 | Quantization + re-rank | int8 modes; §12.3 results |
+| M7 | Quantization + re-rank | int8 kernels and modes; §12.3 results |
 | M8 | Persistence | File format, atomic save, CRCs, mmap load, corruption tests, loader fuzz target |
 | M9 | Deletes + filtered search | Tombstones, compaction, Roaring filters, adaptive planner; §12.5 |
 | M10 | Python bindings + wheels + RAG demo | nanobind + cibuildwheel matrix; NumPy API; harness can use the bindings; `examples/rag_demo.py` (embed a small document set with a local embedding model, index, answer questions) |

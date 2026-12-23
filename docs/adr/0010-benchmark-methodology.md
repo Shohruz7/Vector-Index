@@ -93,7 +93,7 @@ M3 builds the harness so that M12 only adds infrastructure:
 - Cloud results come back through S3 into `bench/results/` through the runner only, and are never edited by hand.
 
 ## Amendments
-Amendments 1 and 2 were approved by the human on 2026-12-10, based on probes recorded in `docs/tasks/M3.md` (Risks 1 and 2). Amendment 3 was approved with the M4a plan on 2026-12-11.
+Amendments 1 and 2 were approved by the human on 2026-12-10, based on probes recorded in `docs/tasks/M3.md` (Risks 1 and 2). Amendment 3 was approved with the M4a plan on 2026-12-11, and Amendment 4 with the M5 plan on 2026-12-23.
 
 1. **Portable hnswlib on ARM: reference configuration only.**
    - hnswlib's hand-written SIMD is x86 only. On arm64, the shipped and portable builds compile the same plain loop, and measured the same at 100K: builds of 38.1 s and 35.5 s, searches of 199.6 and 199.9 µs per query at ef = 64.
@@ -104,6 +104,7 @@ Amendments 1 and 2 were approved by the human on 2026-12-10, based on probes rec
    - As first written, the check rebuilt a 1M-point index twice per library, which costs about 1.5 h on SIFT1M.
    - It measures the machine, not the dataset, so a siftsmall reference built and measured at the start and end of the session serves the same purpose in seconds.
 3. **Equal-`ef` comparison between proven-identical variants (M4).** Variants of our own graph that return byte-identical ids at every `ef` (checked at merge by `sweep.py`, which fails otherwise) have identical recall, so comparing them at equal `ef` is comparing them at equal recall. This applies only to such variants; libraries are still compared on the frontier at recall 0.95. A variant counts as faster or slower only when the gap exceeds both points' sample spreads and a noise floor: the larger of 0.04 (above M3b's between-run noise of up to 3.1% and its 3.4% median spread) and the default's own change between a run before the variants and a second run after them. With `rounds` > 1 in the grid (added 2026-12-11 after two SIFT1M ablation sessions on the Mac failed the drift check at 1.069 and 0.686), every variant runs once per round, in reversed order on alternate rounds, and is compared with the default of the same round: a verdict then needs every round's ratio on the same side of 1 and a median gap above the 0.04 floor. A session with macOS Low Power Mode on, or unreadable on macOS, for any invocation is not citable.
+4. **SIMD on/off is an equal-`ef` comparison on integer data only (M5).** The `kernel=scalar` variant runs the default graph with `VINDEX_FORCE_SCALAR=1`. On SIFT every L2² distance is exact in float, so all kernels return identical ids and Amendment 3 applies (still checked at merge). On real-valued data such as GloVe, kernels round differently and ids can differ, so `sweep.py` rejects that combination. "Scalar" means our portable C++ compiled for the baseline CPU, which the compiler may itself vectorise.
 
 ## Consequences
 - Easier:

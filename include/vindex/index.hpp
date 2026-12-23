@@ -22,6 +22,7 @@ struct IndexParams {
   std::size_t ef_construction = 200;  // candidate list size while inserting; >= 1
   std::size_t capacity = 0;           // max number of vectors; >= 1, < 2^32 - 1
   std::uint64_t seed = 100;           // level generator seed: same seed + same inserts = same graph
+                                      // (on the same distance kernel and build, ADR 0002)
 };
 
 /// Label used to pad batch results when the index holds fewer than k vectors. Reserved: add()

@@ -42,7 +42,8 @@ for ef in efs:
 doc = {
     "schema_version": 2, "kind": "run", "name": f"fake-M{a.m}", "algorithm": "hnsw",
     "library": {"name": "fake", "version": "0", "build": None, "build_flags": None},
-    "distance_kernel": None,
+    "distance_kernel": os.environ.get(
+        "FAKE_KERNEL", "scalar" if os.environ.get("VINDEX_FORCE_SCALAR") == "1" else "neon"),
     "dataset": {"name": ds.name, "n_base": len(ds.base), "n_queries": len(ds.queries),
                 "dims": ds.base.shape[1], "metric": ds.metric},
     "env": envinfo.collect_env(packages=()),

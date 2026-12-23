@@ -12,6 +12,7 @@
 #include <cstddef>
 
 #include "distance/distance.hpp"
+#include "distance/kernels.hpp"
 
 namespace vindex::distance {
 
@@ -23,13 +24,9 @@ float sum_lanes(const std::array<float, lanes>& acc) noexcept {
   return ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7]));
 }
 
-}  // namespace
-
-const char* active_kernel() noexcept { return "scalar"; }
-
-float l2_sq(std::span<const float> a, std::span<const float> b) noexcept {
-  assert(a.size() == b.size());
-  const std::size_t n = a.size();
+// SAFETY (both kernels): the caller passes two pointers to at least n readable floats (the public
+// wrappers take them from equal-length spans); every index below is < n.
+float scalar_l2_sq(const float* a, const float* b, std::size_t n) noexcept {
   const std::size_t body = n - (n % lanes);
   std::array<float, lanes> acc{};
   for (std::size_t i = 0; i < body; i += lanes) {
@@ -45,9 +42,7 @@ float l2_sq(std::span<const float> a, std::span<const float> b) noexcept {
   return sum_lanes(acc);
 }
 
-float dot(std::span<const float> a, std::span<const float> b) noexcept {
-  assert(a.size() == b.size());
-  const std::size_t n = a.size();
+float scalar_dot(const float* a, const float* b, std::size_t n) noexcept {
   const std::size_t body = n - (n % lanes);
   std::array<float, lanes> acc{};
   for (std::size_t i = 0; i < body; i += lanes) {
@@ -60,6 +55,10 @@ float dot(std::span<const float> a, std::span<const float> b) noexcept {
   }
   return sum_lanes(acc);
 }
+
+}  // namespace
+
+const Kernels scalar_kernels{.name = "scalar", .l2_sq = scalar_l2_sq, .dot = scalar_dot};
 
 void normalize(std::span<float> v) noexcept {
   // Accumulate the norm in double: normalisation runs once per vector, not in the hot loop.

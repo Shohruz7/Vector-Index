@@ -1,4 +1,4 @@
-.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench perf bench-up bench-down clean
+.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench bench-kernels perf bench-up bench-down clean
 
 SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 
@@ -67,9 +67,16 @@ py:
 bench: release
 	cd bench && uv run python run.py --dataset $(DATASET)
 
-# Deterministic instruction-count gate with callgrind (Linux only; added in M5).
+# Distance kernel micro-benchmarks (Google Benchmark); writes bench/results/. Extra flags: ARGS=...
+bench-kernels:
+	cd bench && uv run python kernels.py $(ARGS)
+
+# Deterministic instruction-count gate with callgrind (Linux only): this tree against its merge
+# base with PERF_BASE.
+PERF_BASE := origin/main
 perf:
-	@echo "make perf: available from M5 (callgrind gate; Linux/CI only)"; exit 1
+	@command -v valgrind >/dev/null || { echo "make perf needs Valgrind (Linux only)"; exit 1; }
+	python3 bench/perf_gate.py --base $$(git merge-base $(PERF_BASE) HEAD)
 
 bench-up:
 	cd infra && npx cdk deploy BenchStack

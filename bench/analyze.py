@@ -75,6 +75,8 @@ def variant_name(run: dict) -> str:
     the variant changes, as in sweep.py's unit keys: nested, unordered, bitset, prefetch-next."""
     if run.get("sweep_unit", "").startswith("vindex[default-end]"):
         return CLOSING  # the default, run again after the variants
+    if run.get("sweep_unit", "").startswith("vindex[scalar]"):
+        return "scalar"  # M5: the default graph on scalar kernels
     v = run.get("variant") or {}
     if v.get("links", "flat") != "flat":
         return v["links"]

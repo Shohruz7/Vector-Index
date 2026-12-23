@@ -33,6 +33,10 @@ add_library(vindex
   src/version.cpp
   src/storage/aligned_alloc.cpp
   src/distance/scalar.cpp
+  src/distance/dispatch.cpp
+  src/distance/neon.cpp
+  src/distance/avx2.cpp
+  src/distance/avx512.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
   src/data/hdf5.cpp
@@ -42,6 +46,13 @@ add_library(vindex
   src/index.cpp
   src/index_core.cpp
 )
+# Only these two files may use instructions beyond the baseline CPU; dispatch.cpp decides at run time
+# whether to call them (ADR 0002). Never -march=native.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" OR CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+  set(VINDEX_X86 ON)
+  set_source_files_properties(src/distance/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+  set_source_files_properties(src/distance/avx512.cpp PROPERTIES COMPILE_OPTIONS "-mavx512f")
+endif()
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -73,6 +84,20 @@ target_link_libraries(vindex_bench_lib PUBLIC vindex nlohmann_json::nlohmann_jso
 add_executable(vindex-bench tools/vindex_bench.cpp)
 target_link_libraries(vindex-bench PRIVATE vindex_bench_lib vindex_options)
 
+# Workload for the callgrind gate (bench/perf_gate.py, `make perf`).
+add_executable(vindex-perf-driver tools/perf_driver.cpp)
+target_include_directories(vindex-perf-driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(vindex-perf-driver PRIVATE vindex vindex_options)
+
+# ---- micro-benchmarks ----------------------------------------------------
+# Run through bench/kernels.py (`make bench-kernels`), which records the environment.
+if(VINDEX_BUILD_TESTS)
+  add_executable(vindex-bench-kernels benchmarks/distance_bench.cpp)
+  target_include_directories(vindex-bench-kernels PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(vindex-bench-kernels PRIVATE vindex_bench_lib vindex_options
+    benchmark::benchmark)
+endif()
+
 # ---- tests ---------------------------------------------------------------
 if(VINDEX_BUILD_TESTS)
   enable_testing()
@@ -80,6 +105,8 @@ if(VINDEX_BUILD_TESTS)
     tests/version_test.cpp
     tests/matrix_test.cpp
     tests/distance_property_test.cpp
+    tests/dispatch_test.cpp
+    tests/kernels_test.cpp
     tests/loader_test.cpp
     tests/brute_force_test.cpp
     tests/recall_test.cpp
@@ -103,4 +130,18 @@ if(VINDEX_BUILD_TESTS)
     rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
+  # The kernels are chosen once per process, so forced scalar needs a process of its own.
+  add_test(NAME ForceScalarProcess
+    COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
+  set_tests_properties(ForceScalarProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
+  if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
+    add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS
+      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx>)
+    # The check must be able to fail: the graph code is full of templates.
+    add_test(NAME SimdSymbolCheckDetectsWeakFunctions COMMAND_EXPAND_LISTS
+      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,graph/hnsw>)
+    set_tests_properties(SimdSymbolCheckDetectsWeakFunctions PROPERTIES
+      PASS_REGULAR_EXPRESSION "defines weak functions")
+  endif()
 endif()

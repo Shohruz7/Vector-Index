@@ -17,6 +17,7 @@
 #include "bench_args.hpp"
 #include "bench_env.hpp"
 #include "bench_run.hpp"
+#include "distance/distance.hpp"
 #include "test_data.hpp"
 #include "vecs_writer.hpp"
 #include "vindex/brute_force.hpp"
@@ -293,7 +294,7 @@ TEST_F(BenchHnswRunTest, RunDocumentHasSchemaV2Fields) {
   EXPECT_EQ(doc["kind"], "run");
   EXPECT_EQ(doc["name"], "vindex-siftsmall-M4-efc20");
   EXPECT_EQ(doc["algorithm"], "hnsw");
-  EXPECT_EQ(doc["distance_kernel"], "scalar");
+  EXPECT_EQ(doc["distance_kernel"], vindex::distance::active_kernel());
   EXPECT_TRUE(doc["library"]["build"].is_null());
   EXPECT_TRUE(doc["library"]["build_flags"].is_string());
   EXPECT_EQ(doc["env"]["pinning"], "test");

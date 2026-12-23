@@ -241,6 +241,24 @@ def _session_problems(c: _Checker, doc: dict) -> None:
         _run_problems(c, run, f"$.runs[{i}]", in_session=True)
 
 
+def _kernels_problems(c: _Checker, doc: dict) -> None:
+    """Distance kernel micro-benchmarks (M5, bench/kernels.py)."""
+    c.env(doc, "$")
+    c.need(doc, "host", _obj, "$")
+    c.need(doc, "distance_kernel", _str, "$")
+    c.need(doc, "config", _obj, "$")
+    results = c.need(doc, "results", lambda x: _obj(x) and bool(x), "$")
+    for name, r in results.items() if isinstance(results, dict) else ():
+        where = f"$.results[{name}]"
+        if not isinstance(r, dict):
+            c.errs.append(f"{where}: expected an object")
+            continue
+        c.need(r, "median_ns", lambda x: _num(x) and x > 0, where)
+        c.need(r, "spread", lambda x: _num(x) and x >= 0, where)
+        c.need(r, "unstable", lambda x: isinstance(x, bool), where)
+        c.need(r, "samples_ns", _positive_list, where)
+
+
 def problems(doc: object) -> list[str]:
     """Returns every schema violation in doc (empty list = valid)."""
     if not isinstance(doc, dict):
@@ -251,7 +269,10 @@ def problems(doc: object) -> list[str]:
     if version != 2:
         return [f"$.schema_version: invalid value {version!r} (supported: {SUPPORTED_VERSIONS})"]
     c = _Checker()
-    kind = c.need(doc, "kind", lambda x: x in ("run", "session"), "$")
+    kind = c.need(doc, "kind", lambda x: x in ("run", "session", "kernels"), "$")
+    if kind == "kernels":
+        _kernels_problems(c, doc)
+        return c.errs
     if kind == "run":
         _run_problems(c, doc, "$", in_session=False)
     elif kind == "session":
