@@ -1,7 +1,7 @@
 #pragma once
 
-// Scalar distance kernels (internal). SIMD kernels (M5) must match these within the tolerances
-// stated in tests/distance_property_test.cpp.
+// Distances (internal). They run on the fastest kernels the CPU supports (kernels.hpp, ADR 0002);
+// every kernel matches scalar within the tolerances stated in tests/distance_property_test.cpp.
 
 #include <span>
 
@@ -9,8 +9,8 @@
 
 namespace vindex::distance {
 
-/// Name of the kernel set the distances below run on: "scalar" until M5 adds runtime dispatch
-/// (then "avx2", "avx512" or "neon"). Recorded in benchmark results (ADR 0010).
+/// Name of the kernels in use: "scalar", "neon", "avx2" or "avx512". Chosen once per process;
+/// VINDEX_FORCE_SCALAR=1 forces scalar. Recorded in benchmark results (ADR 0010).
 [[nodiscard]] const char* active_kernel() noexcept;
 
 /// Squared L2 distance. Precondition (asserted): a.size() == b.size().

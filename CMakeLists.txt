@@ -33,6 +33,7 @@ add_library(vindex
   src/version.cpp
   src/storage/aligned_alloc.cpp
   src/distance/scalar.cpp
+  src/distance/dispatch.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
   src/data/hdf5.cpp
@@ -80,6 +81,7 @@ if(VINDEX_BUILD_TESTS)
     tests/version_test.cpp
     tests/matrix_test.cpp
     tests/distance_property_test.cpp
+    tests/dispatch_test.cpp
     tests/loader_test.cpp
     tests/brute_force_test.cpp
     tests/recall_test.cpp
