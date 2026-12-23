@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M5 (SIMD kernels, dispatch, CI, micro-benchmarks, callgrind gate), task file [`tasks/M5.md`](tasks/M5.md), approved 2026-12-23. [ADR 0002](adr/0002-simd-strategy.md) (SIMD strategy) is accepted; next is the implementation plan (`/milestone M5`).
+**Current task:** M5 (SIMD kernels), code and write-up done 2026-12-23 on `task/M5-simd-kernels`; waiting for the first CI run (AVX-512 has only been compiled so far). See [`progress/M5-simd/`](progress/M5-simd/summary.md).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -13,8 +13,9 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 
 ## Next
-1. **M5:** AVX2, AVX-512 and NEON kernels with runtime dispatch, each property-tested against scalar (SPEC §14). Then micro-benchmarks, `kernel=scalar` variant, callgrind gate. Also tests whether SIMD explains FAISS's M3b lead: on ARM the compiler already vectorises our scalar kernels, so it may not.
-2. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
+1. **M5:** human pushes; check the CI points in [`progress/M5-simd/review.md`](progress/M5-simd/review.md), then merge.
+2. **M6:** concurrency (parallel build, search during insert, TSan stress tests), starting with `/task M6`.
+3. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -39,6 +40,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-12 | Ablation grids may run in round-robin rounds, each variant paired with the same round's default. Three Mac SIFT1M sessions failed the drift check, so the citable ablation and the default decision move to the AWS run (M12); defaults stay unchanged | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
 | 2026-12-23 | M5 is f32 only; int8 kernels move to M7, where they are first used. AVX-512 is tested in CI under Intel SDE (licence and download still to be checked). The callgrind gate builds the PR and its merge base in one job, with no stored baseline | — ([`tasks/M5.md`](tasks/M5.md)) |
 | 2026-12-23 | Hand-written intrinsics, one file per target, dispatched at run time through function pointers; kernels take raw pointers inside `src/distance/` only | [0002](adr/0002-simd-strategy.md) (accepted) |
+| 2026-12-23 | Dispatch stays per distance call: it costs over 5% of a 128-dim call but about 0.3 µs per query. ADR 0002's limit is now 1% of a query. SIMD does not explain FAISS's M3b lead on the Mac: it saves about 1 µs of a 23 µs gap (estimate) | [0002](adr/0002-simd-strategy.md), [M5 results](progress/M5-simd/results.md) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
@@ -46,6 +48,9 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - CI lint takes 11–21 min (clang-tidy over 8 graph instantiations). Worth caching clang-tidy results in CI?
 
 ## Later / ideas (not in scope yet)
+- FAISS's M3b lead: look at memory access next (prefetch, layout), not arithmetic
+- Add `{"kernel": "scalar"}` to `bench/grids/sift1m-ablation.json` for M12's SIMD on/off row on x86
+- Universal macOS wheels (M10) need AVX flags per architecture slice
 - **M12:** run `bench/grids/sift1m-ablation.json` (3 rounds) on c7i and c7g; decide the visited-set and prefetch defaults from it as an ADR 0001 amendment (Mac sessions are indicative only)
 - C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
 - Brute-force MT scaling: 10 threads ≈ 1.43× one thread on SIFT1M. Measure whether that's bandwidth or P/E-core imbalance (thread sweep), then consider query-blocked scanning or work stealing
