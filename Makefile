@@ -68,7 +68,7 @@ bench: release
 	cd bench && uv run python run.py --dataset $(DATASET)
 
 # Distance kernel micro-benchmarks (Google Benchmark); writes bench/results/. Extra flags: ARGS=...
-bench-kernels: release
+bench-kernels:
 	cd bench && uv run python kernels.py $(ARGS)
 
 # Deterministic instruction-count gate with callgrind (Linux only): this tree against its merge

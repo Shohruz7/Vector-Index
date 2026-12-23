@@ -434,3 +434,20 @@ def test_scalar_variant_must_report_the_scalar_kernel(
     s = make(tmp_path, tiny_siftsmall, KERNEL_GRID)
     with pytest.raises(ValueError, match="reports kernel neon, expected scalar"):
         s.run(tmp_path / "out")
+
+
+def test_default_on_scalar_kernels_is_no_simd_comparison(
+    tiny_siftsmall: Path, tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("FAKE_KERNEL", "scalar")
+    s = make(tmp_path, tiny_siftsmall, KERNEL_GRID)
+    with pytest.raises(ValueError, match="no SIMD to compare with"):
+        s.run(tmp_path / "out")
+
+
+def test_scalar_variant_is_rejected_on_real_valued_data(tmp_path: Path, capsys) -> None:
+    grid = tmp_path / "g.json"
+    grid.write_text(json.dumps(KERNEL_GRID))
+    args = ["--grid", str(grid), "--dataset", "glove100", "--out-dir", str(tmp_path)]
+    assert sweep.main(args) == sweep.EXIT_BAD_ARGS
+    assert "integer data" in capsys.readouterr().err

@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
   const auto env = vindex::bench::collect_env();
   benchmark::AddCustomContext("compiler", env.at("compiler").get<std::string>());
   benchmark::AddCustomContext("build_type", env.at("build_type").get<std::string>());
+  benchmark::AddCustomContext("sanitizers", env.at("sanitizers").get<std::string>());
   benchmark::RunSpecifiedBenchmarks();
   return 0;
 }

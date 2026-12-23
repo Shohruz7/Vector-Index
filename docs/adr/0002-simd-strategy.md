@@ -60,7 +60,7 @@ The rules:
   - This is not entirely new. The scalar kernels already compile to fused multiply-adds on ARM, which baseline x86-64 doesn't have, so the two architectures can already round differently. What is new is that two x86 CPUs running the same binary can differ.
   - SIFT is unaffected: all of SIFT1M's base and query values are integers with squared norms up to 261,482, so its L2² distances are exact in float.
 - Revisit if:
-  - M5 shows dispatch taking more than 5% of a 128-dim distance call (then choose the kernel once per search and pass it down);
+  - dispatch takes more than 1% of a query at 128 dims (then choose the kernel once per search and pass it down). Amended 2026-12-23, approved by the human: the limit was 5% of a single distance call, and M5 measured slightly more than that. But the cost is a fraction of a nanosecond per call and a SIFT1M query makes about 1,000 calls, so it is well under 1% of a query;
   - hand-written NEON doesn't measurably beat the compiler's version (then drop `neon.cpp` and keep scalar on ARM);
   - AVX-512 is slower than AVX2 end to end on c7i in M12 (then change the preference order);
   - more targets such as SVE are needed (then reconsider Highway).

@@ -4,6 +4,8 @@
 // A kernel this CPU can't run is skipped, unless it is named in VINDEX_REQUIRE_KERNELS (a
 // comma-separated list, set in CI), in which case its tests fail.
 #include <gtest/gtest.h>
+#include <sys/mman.h>
+#include <unistd.h>
 // rapidcheck/gtest.h requires gtest.h first.
 #include <rapidcheck/gtest.h>
 
@@ -11,6 +13,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -139,8 +142,26 @@ TEST_P(KernelTest, EveryLengthAndMisalignmentIsExact) {
   }
 }
 
+// The page after the vectors is unreadable, so any read past n crashes, in every build and also
+// where ASan can't see it (gcc doesn't check masked loads).
+TEST_P(KernelTest, NeverReadsPastTheEnd) {
+  const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  void* memory = mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  ASSERT_NE(memory, MAP_FAILED);
+  const std::span<float> readable(static_cast<float*>(memory), page / sizeof(float));
+  const std::span<float> both(static_cast<float*>(memory), 2 * page / sizeof(float));
+  ASSERT_EQ(mprotect(both.subspan(readable.size()).data(), page, PROT_NONE), 0);
+  for (std::size_t n = 0; n <= 130; ++n) {
+    const auto v = readable.last(n);
+    EXPECT_EQ(kernels().l2_sq(v.data(), v.data(), n), 0.0F);
+    EXPECT_EQ(kernels().dot(v.data(), v.data(), n), 0.0F);
+  }
+  EXPECT_EQ(munmap(memory, 2 * page), 0);
+}
+
 // SIFT values are small integers, so L2² is exact in float and every kernel must agree with
-// scalar bit for bit. Search and build see only these distances, so ids are identical too.
+// scalar bit for bit. That the resulting graphs and ids are identical too is checked end to end by
+// the kernel=scalar variant of the ablation smoke sweep (CI).
 TEST_P(KernelTest, SiftsmallDistancesAreIdenticalToScalar) {
   const auto dir = vindex::test::data_dir() / "siftsmall";
   for (const char* file : {"siftsmall_base.fvecs", "siftsmall_query.fvecs"}) {
@@ -162,6 +183,15 @@ TEST_P(KernelTest, SiftsmallDistancesAreIdenticalToScalar) {
     }
   }
   EXPECT_EQ(different, 0U);
+}
+
+TEST(RequireKernels, EveryNameIsKnown) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): no threads are running
+  const char* env = std::getenv("VINDEX_REQUIRE_KERNELS");
+  std::istringstream names(env != nullptr ? env : "");
+  for (std::string name; std::getline(names, name, ',');) {
+    EXPECT_TRUE(name == "scalar" || name == "neon" || name == "avx2" || name == "avx512") << name;
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(AllTargets, KernelTest,

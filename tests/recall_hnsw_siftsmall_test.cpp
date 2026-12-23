@@ -9,7 +9,7 @@
 //
 // Measured (M=16, efC=200, seed=100; identical in every build, since the build is deterministic):
 //   recall@10  ef=10: 0.935  ef=12: 0.954  ef=16: 0.969  ef=20: 0.979  ef=32: 0.993  ef=128: 0.999
-// The assertion uses ef=16 (0.969, margin ~0.02). The test prints the full curve.
+// The assertion is exactly 0.969 at ef=16. The test prints the full curve.
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -76,7 +76,8 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
       std::chrono::duration<double>(t1 - t0).count(),
       vindex::IndexInternals::graph(index).parent_fallbacks(), curve);
 
-  EXPECT_GE(recall_at(index, queries, gt, asserted_ef), 0.95) << "at ef=" << asserted_ef;
+  // Exact: SIFT distances don't round, so every kernel builds the same graph (ADR 0002).
+  EXPECT_NEAR(recall_at(index, queries, gt, asserted_ef), 0.969, 1e-9) << "at ef=" << asserted_ef;
   EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");
 }
 

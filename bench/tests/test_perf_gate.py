@@ -16,7 +16,12 @@ def test_5_percent_passes_and_6_percent_fails():
 
 
 def test_changed_kernel_fails():
-    assert len(perf_gate.compare(counts(10, 10), counts(10, 10, "scalar"))) == 2
+    assert len(perf_gate.compare(counts(10, 10), counts(10, 10, "avx512"))) == 2
+
+
+def test_scalar_kernel_is_an_error():
+    with pytest.raises(perf_gate.GateError, match="scalar"):
+        perf_gate.parse_run("kernel=scalar\n", "Collected : 9", "search")
 
 
 def test_parse_run():

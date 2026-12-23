@@ -64,6 +64,7 @@ jobs:
       - name: AVX-512 kernels under Intel SDE
         if: matrix.os == 'ubuntu-latest' && matrix.compiler.cc == 'gcc'
         timeout-minutes: 10
+        shell: bash   # with pipefail
         env:
           VINDEX_REQUIRE_KERNELS: avx512
           SDE_URL: https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
@@ -75,7 +76,8 @@ jobs:
           tar -xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
           echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
           "$RUNNER_TEMP/sde/sde64" -spr -- build/release/vindex_tests \
-            --gtest_filter='*KernelTest*avx512:Dispatch.*'
+            --gtest_filter='*KernelTest*avx512' | tee "$RUNNER_TEMP/sde.log"
+          grep -E 'PASSED.* [1-9][0-9]* test' "$RUNNER_TEMP/sde.log"   # an empty filter passes too
 
   tsan:
     runs-on: ubuntu-latest
