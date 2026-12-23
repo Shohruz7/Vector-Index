@@ -2,6 +2,9 @@
 // tested on every machine.
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+
+#include "distance/distance.hpp"
 #include "distance/kernels.hpp"
 
 namespace {
@@ -33,6 +36,18 @@ TEST(Dispatch, ForceScalarValues) {
   EXPECT_FALSE(dist::parse_force_scalar("0"));
   EXPECT_TRUE(dist::parse_force_scalar("1"));
   EXPECT_TRUE(dist::parse_force_scalar("yes"));
+}
+
+// CTest runs this twice: as is, and with VINDEX_FORCE_SCALAR=1 (CMakeLists.txt).
+TEST(Dispatch, ActiveKernelFollowsCpuAndEnvironment) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): no threads are running
+  const bool force = dist::parse_force_scalar(std::getenv("VINDEX_FORCE_SCALAR"));
+  const auto* expected = dist::kernels_for(dist::best_target(dist::cpu_features(), force));
+  ASSERT_NE(expected, nullptr);
+  EXPECT_STREQ(dist::active_kernel(), expected->name);
+  if (force) {
+    EXPECT_STREQ(dist::active_kernel(), "scalar");
+  }
 }
 
 TEST(Dispatch, ScalarIsAlwaysAvailable) {

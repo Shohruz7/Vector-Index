@@ -1,0 +1,171 @@
+// Every SIMD kernel against scalar and a double-precision reference (SPEC §6.2, ADR 0002).
+// Tolerances: see distance_property_test.cpp.
+//
+// A kernel this CPU can't run is skipped, unless it is named in VINDEX_REQUIRE_KERNELS (a
+// comma-separated list, set in CI), in which case its tests fail.
+#include <gtest/gtest.h>
+// rapidcheck/gtest.h requires gtest.h first.
+#include <rapidcheck/gtest.h>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdlib>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "distance/distance.hpp"
+#include "distance/kernels.hpp"
+#include "test_data.hpp"
+#include "vindex/data.hpp"
+
+namespace {
+
+namespace dist = vindex::distance;
+using dist::Kernels;
+using dist::Target;
+
+constexpr double tolerance = 1e-5;
+
+std::string target_name(Target t) {
+  switch (t) {
+    case Target::scalar:
+      return "scalar";
+    case Target::neon:
+      return "neon";
+    case Target::avx2:
+      return "avx2";
+    case Target::avx512:
+      return "avx512";
+  }
+  return "unknown";
+}
+
+bool required(const std::string& name) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): no threads are running
+  const char* env = std::getenv("VINDEX_REQUIRE_KERNELS");
+  return env != nullptr &&
+         ("," + std::string(env) + ",").find("," + name + ",") != std::string::npos;
+}
+
+struct Reference {
+  double l2_sq = 0.0;
+  double dot = 0.0;
+  double abs_dot = 0.0;
+};
+
+Reference reference(std::span<const float> a, std::span<const float> b) {
+  Reference r;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    const double x = a[i];
+    const double y = b[i];
+    r.l2_sq += (x - y) * (x - y);
+    r.dot += x * y;
+    r.abs_dot += std::abs(x * y);
+  }
+  return r;
+}
+
+rc::Gen<std::vector<float>> gen_vector(std::size_t n) {
+  return rc::gen::container<std::vector<float>>(
+      n, rc::gen::map(rc::gen::inRange(-1'000'000, 1'000'001),
+                      [](int v) { return static_cast<float>(v) / 1000.0F; }));
+}
+
+class KernelTest : public testing::TestWithParam<Target> {
+ protected:
+  void SetUp() override {
+    kernels_ = dist::kernels_for(GetParam());
+    if (kernels_ == nullptr) {
+      const std::string name = target_name(GetParam());
+      if (required(name)) {
+        ADD_FAILURE() << name << " is in VINDEX_REQUIRE_KERNELS but can't run here";
+      }
+      GTEST_SKIP() << "this CPU or build can't run " << name;
+    }
+  }
+  [[nodiscard]] const Kernels& kernels() const { return *kernels_; }
+
+ private:
+  const Kernels* kernels_ = nullptr;
+};
+
+TEST_P(KernelTest, HasItsOwnName) { EXPECT_EQ(kernels().name, target_name(GetParam())); }
+
+TEST_P(KernelTest, MatchesScalarAndDoubleReference) {
+  const Kernels& k = kernels();
+  const Kernels& scalar = dist::scalar_kernels;
+  EXPECT_TRUE(rc::check([&] {
+    const auto n = *rc::gen::inRange<std::size_t>(1, 1025);
+    const auto a = *gen_vector(n);
+    const auto b = *gen_vector(n);
+    const Reference ref = reference(a, b);
+
+    const double l2 = k.l2_sq(a.data(), b.data(), n);
+    RC_ASSERT(std::abs(l2 - ref.l2_sq) <= tolerance * ref.l2_sq);
+    RC_ASSERT(std::abs(l2 - static_cast<double>(scalar.l2_sq(a.data(), b.data(), n))) <=
+              tolerance * ref.l2_sq);
+    RC_ASSERT(static_cast<double>(k.l2_sq(b.data(), a.data(), n)) == l2);
+    RC_ASSERT(k.l2_sq(a.data(), a.data(), n) == 0.0F);
+
+    const double dot = k.dot(a.data(), b.data(), n);
+    RC_ASSERT(std::abs(dot - ref.dot) <= tolerance * ref.abs_dot);
+    RC_ASSERT(std::abs(dot - static_cast<double>(scalar.dot(a.data(), b.data(), n))) <=
+              tolerance * ref.abs_dot);
+    RC_ASSERT(static_cast<double>(k.dot(b.data(), a.data(), n)) == dot);
+  }));
+}
+
+// Integer inputs make every sum exact, so any lane or tail bug is a mismatch. The vectors end
+// exactly at the end of their allocation, so ASan reports any read past n.
+TEST_P(KernelTest, EveryLengthAndMisalignmentIsExact) {
+  for (std::size_t n = 0; n <= 130; ++n) {
+    for (std::size_t offset = 0; offset < 4; ++offset) {
+      std::vector<float> a(offset + n);
+      std::vector<float> b(offset + n);
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        a[i] = static_cast<float>(i + 1);
+        b[i] = static_cast<float>(2 * i);
+      }
+      const auto sa = std::span<const float>(a).subspan(offset);
+      const auto sb = std::span<const float>(b).subspan(offset);
+      const Reference ref = reference(sa, sb);
+      ASSERT_EQ(static_cast<double>(kernels().l2_sq(sa.data(), sb.data(), n)), ref.l2_sq)
+          << "n=" << n << " offset=" << offset;
+      ASSERT_EQ(static_cast<double>(kernels().dot(sa.data(), sb.data(), n)), ref.dot)
+          << "n=" << n << " offset=" << offset;
+    }
+  }
+}
+
+// SIFT values are small integers, so L2² is exact in float and every kernel must agree with
+// scalar bit for bit. Search and build see only these distances, so ids are identical too.
+TEST_P(KernelTest, SiftsmallDistancesAreIdenticalToScalar) {
+  const auto dir = vindex::test::data_dir() / "siftsmall";
+  for (const char* file : {"siftsmall_base.fvecs", "siftsmall_query.fvecs"}) {
+    if (const auto why = vindex::test::missing_data(dir / file)) {
+      GTEST_SKIP() << *why;
+    }
+  }
+  const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
+  const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
+  std::size_t different = 0;
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    const auto query = queries.row(q);
+    for (std::size_t i = 0; i < base.rows(); ++i) {
+      const auto row = base.row(i);
+      if (kernels().l2_sq(query.data(), row.data(), row.size()) !=
+          dist::scalar_kernels.l2_sq(query.data(), row.data(), row.size())) {
+        ++different;
+      }
+    }
+  }
+  EXPECT_EQ(different, 0U);
+}
+
+INSTANTIATE_TEST_SUITE_P(AllTargets, KernelTest,
+                         testing::Values(Target::scalar, Target::neon, Target::avx2,
+                                         Target::avx512),
+                         [](const auto& info) { return target_name(info.param); });
+
+}  // namespace

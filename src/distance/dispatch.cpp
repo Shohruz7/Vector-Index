@@ -22,7 +22,13 @@ const Kernels& active() noexcept {
 
 }  // namespace
 
-CpuFeatures cpu_features() noexcept { return {}; }
+CpuFeatures cpu_features() noexcept {
+#ifdef __aarch64__
+  return {.neon = true};
+#else
+  return {};
+#endif
+}
 
 bool can_run(Target target, CpuFeatures cpu) noexcept {
   switch (target) {
@@ -57,7 +63,16 @@ const Kernels* kernels_for(Target target) noexcept {
   if (!can_run(target, cpu_features())) {
     return nullptr;
   }
-  return target == Target::scalar ? &scalar_kernels : nullptr;
+  switch (target) {
+    case Target::scalar:
+      return &scalar_kernels;
+#ifdef __aarch64__
+    case Target::neon:
+      return &neon_kernels;
+#endif
+    default:
+      return nullptr;
+  }
 }
 
 const char* active_kernel() noexcept { return active().name; }

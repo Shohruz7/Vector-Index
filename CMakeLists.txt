@@ -34,6 +34,7 @@ add_library(vindex
   src/storage/aligned_alloc.cpp
   src/distance/scalar.cpp
   src/distance/dispatch.cpp
+  src/distance/neon.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
   src/data/hdf5.cpp
@@ -82,6 +83,7 @@ if(VINDEX_BUILD_TESTS)
     tests/matrix_test.cpp
     tests/distance_property_test.cpp
     tests/dispatch_test.cpp
+    tests/kernels_test.cpp
     tests/loader_test.cpp
     tests/brute_force_test.cpp
     tests/recall_test.cpp
@@ -105,4 +107,8 @@ if(VINDEX_BUILD_TESTS)
     rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
+  # The kernels are chosen once per process, so forced scalar needs a process of its own.
+  add_test(NAME ForceScalarProcess
+    COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
+  set_tests_properties(ForceScalarProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
 endif()

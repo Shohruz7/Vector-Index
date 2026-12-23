@@ -21,6 +21,7 @@ struct Kernels {
 };
 
 extern const Kernels scalar_kernels;
+extern const Kernels neon_kernels;  // defined on aarch64 only
 
 enum class Target : std::uint8_t { scalar, neon, avx2, avx512 };
 
