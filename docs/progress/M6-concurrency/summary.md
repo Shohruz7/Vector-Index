@@ -1,6 +1,6 @@
 # M6: what was built (parallel build, search during insert)
 
-Branch `task/M6-concurrency` · task file `docs/tasks/M6.md` · ADRs 0003 (new), 0001 and 0012 (Amendment 1 each) · status: **in review; SIFT1M speedup curve not run**
+Branch `task/M6-concurrency` · task file `docs/tasks/M6.md` · ADRs 0003 (new), 0001 and 0012 (Amendment 1 each) · status: **done** (PR #11 merged 2026-12-23)
 
 ## The pieces
 | Piece | Where | What it does |

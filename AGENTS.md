@@ -7,7 +7,7 @@ This file is the single source of truth for any coding agent (Claude Code, Codex
 ## Read first, every session
 
 1. `docs/PROGRESS.md`: current task, what's done, what's next, open questions.
-2. The active task file in `docs/tasks/` (named at the top of PROGRESS.md).
+2. The active task file in `docs/tasks/`. PROGRESS.md lists the active tasks; yours is the one your branch is named after (`task/<id>-<slug>`).
 3. The `SPEC.md` sections that task references, plus any ADRs in `docs/adr/` it lists.
 
 Do not write code until you have read these three.
@@ -61,10 +61,10 @@ docs/         SPEC, ADRs, tasks, progress, prompts
 
 ## How we work
 
-- **One task at a time.** Work only on the task named in PROGRESS.md. Don't build ahead; put ideas under "Later" in PROGRESS.md.
+- **One task per worktree.** Work only on the task your branch is named after. Don't build ahead; put ideas under "Later" in PROGRESS.md.
 - **Plan before code.** Propose a plan (files to touch, approach, tests, risks) and wait for approval, unless the human says "go".
 - **Accepted ADRs are binding.** If the code seems to need a different decision, stop and say so. Never silently diverge.
-- **Small commits** with clear messages, e.g. `feat(graph): flat layer-0 neighbour blocks`. Work on a branch `task/<id>-<slug>`. **Never push**; the human pushes.
+- **Small commits** with clear messages, e.g. `feat(graph): flat layer-0 neighbour blocks`. Work on a branch `task/<id>-<slug>`. **Never push**; the human pushes. No AI attribution lines in commits or PRs.
 - **Tests ship with the code.** A bug fix starts with a failing test.
 - **Dependencies:** no new dependency without one line saying why and what the alternative was.
 - **No paid API calls in tests.** Use mocks or recorded fixtures. Real calls only through `make eval` / `make bench`, and only with explicit human approval.
@@ -72,12 +72,23 @@ docs/         SPEC, ADRs, tasks, progress, prompts
 - **Secrets:** never read, print or commit `.env` or keys.
 - **When blocked or unsure:** stop and ask, offering 2-3 concrete options. Don't guess.
 
+### Parallel worktrees
+
+Several sessions may work at once, each in its own git worktree and branch.
+
+- Stay in your own worktree. Never edit, build in or switch branches in another one.
+- **Don't edit `docs/PROGRESS.md` on a task branch** while other tasks are active, whatever a workflow prompt says. Write to `docs/progress/<milestone>/` (ideas for "Later" go in its `review.md`); PROGRESS.md is updated after the merge.
+- **One benchmark at a time, on a quiet machine.** Ask the human to pause the other sessions first. Never commit timings taken while another session was building or testing.
+- New ADR numbers: M7 uses 0004, M10 uses 0013, M12 uses 0014. Ask before taking another.
+- If your task needs a change in code another active task owns, stop and ask.
+- Before the PR, merge `origin/main` into your branch and rerun the checks.
+
 ## Definition of done (every task)
 
 - [ ] Every acceptance criterion in the task file is met
 - [ ] `make lint` and `make test` pass
 - [ ] New or changed behaviour has tests, including failure paths
-- [ ] `docs/PROGRESS.md` updated: done, next, decisions, open questions
+- [ ] `docs/PROGRESS.md` updated: done, next, decisions, open questions (after the merge, if other tasks are active)
 - [ ] A short summary for the human: what changed, why, and what to review closely
 
 ## Project-specific rules

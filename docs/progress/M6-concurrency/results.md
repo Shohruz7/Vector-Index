@@ -1,6 +1,6 @@
 # M6: results
 
-**No results file yet.** The numbers here are scratch measurements on siftsmall (Apple M5, AC power, 2026-12-23), indicative only and not citable.
+Everything except the SIFT1M speedup is a scratch measurement on siftsmall (Apple M5, AC power, 2026-12-23) with no results file: indicative only, not citable.
 
 ## Single-thread cost of being thread-safe
 | | Before M6 (62a88e9) | After | Change |
@@ -10,7 +10,7 @@
 | Build time, median of 9 | 0.4835 s | 0.4871 s | +0.7% |
 | Search time at ef 64, median of 9 | 17.50 µs | 17.73 µs | +1.3% |
 
-**x86 differs, and CI caught it.** On GitHub's runner (gcc 15.2, AVX2) the first PR run measured insert at +7.56%, over the 5% limit; the arm64 figures above come from gcc 13.3. gcc 15 had stopped inlining `Matrix::row()` into neighbour selection, because its error message was formatted inline. Moving that into its own function took insert from +4.76% to +1.25% in a local x86 container with the same compiler (search +1.30%).
+**x86 differs, and CI caught it.** On GitHub's runner (gcc 15.2, AVX2) the first PR run measured insert at +7.56%, over the 5% limit; the arm64 figures above come from gcc 13.3. gcc 15 had stopped inlining `Matrix::row()` into neighbour selection, because its error message was formatted inline. Moving that into its own function took insert from +4.76% to +1.25% in a local x86 container with the same compiler (search +1.30%). The final CI run measured insert +3.24% and search +1.42%.
 
 The single-thread graph is identical (pinned digest) on the Mac and on Linux x86 and ARM.
 
@@ -29,5 +29,17 @@ Building in parallel moves recall less than changing the seed does. The 2-thread
 ## Do the tests catch real bugs?
 Eight deliberate bugs were each put into a copy of the code, and the concurrency tests failed for all eight: no writer gate in `add`, none in `add_batch`, no link lock, unlinked nodes allowed as parents, child edges not protected, non-atomic child slots, entry point overwritten, and own lists written after publishing.
 
-## Build speedup
-Not measured on SIFT1M yet (needs approval).
+## Build speedup on SIFT1M (Apple M5, macOS, local; indicative)
+Source: `bench/results/vindex-hnsw-sift1m-M16-efc200{,-bt2,-bt4,-bt8}-20261223-d0b1b3e.json`. M 16, efC 200, AC power, clean tree, one build per thread count. The machine has 4 performance and 6 efficiency cores.
+
+| Build threads | Build time (s) | Speedup | recall@10, ef 48 | recall@10, ef 96 |
+|---|---|---|---|---|
+| 1 | 194.7 | 1.00× | 0.9431 | 0.9814 |
+| 2 | 103.0 | 1.89× | 0.9431 | 0.9814 |
+| 4 | 69.9 | 2.79× | 0.9429 | 0.9813 |
+| 8 | 51.3 | 3.79× | 0.9432 | 0.9814 |
+
+- **Not citable.** A second 8-thread build at the end of the session took 46.2 s, about 11% less than the first. Other programs used a median of 0.6 to 1.2 cores during the main four builds. The citable curve belongs in M12.
+- **Recall doesn't depend on the thread count.**
+- **Why not 8×:** not profiled. Only 4 of the 10 cores are fast ones, and the threads share memory bandwidth.
+- An earlier session the same evening was discarded: a virtual machine was using about 2.6 cores, and 2 threads came out 2.05× faster than 1. It is not committed.
