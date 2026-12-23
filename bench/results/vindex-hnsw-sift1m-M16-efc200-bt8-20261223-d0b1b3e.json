@@ -1,0 +1,145 @@
+{
+  "algorithm": "hnsw",
+  "build_seconds": 51.328709208,
+  "build_stats": {
+    "level_counts": [
+      937187,
+      58914,
+      3640,
+      245,
+      14
+    ],
+    "parent_fallbacks": 0,
+    "size": 1000000,
+    "top_level": 4
+  },
+  "config": {
+    "M": 16,
+    "build_threads": 8,
+    "ef_construction": 200,
+    "k": 10,
+    "max_queries": null,
+    "max_reruns": 2,
+    "min_sample_seconds": 0.0,
+    "runs": 3,
+    "seed": 100,
+    "spread_threshold": 0.1,
+    "threads": 1,
+    "timing": "batch QPS; per-query latency",
+    "warmup": 1
+  },
+  "dataset": {
+    "dims": 128,
+    "metric": "l2",
+    "n_base": 1000000,
+    "n_queries": 10000,
+    "name": "sift1m"
+  },
+  "distance_kernel": "neon",
+  "env": {
+    "arch": "arm64",
+    "build_type": "RelWithDebInfo",
+    "compiler": "Apple clang 21.0.0 (clang-2100.1.1.101)",
+    "cpu_model": "Apple M5",
+    "git_commit": "d0b1b3e1fe8064e8e4ca827507a2eb3bd9d20693",
+    "git_dirty": false,
+    "hardware_threads": 10,
+    "library_version": "0.1.0",
+    "os": "Darwin 25.6.0",
+    "pinning": "none (macOS QoS user-interactive)",
+    "sanitizers": "",
+    "timestamp_utc": "2026-12-23T23:22:19Z"
+  },
+  "kind": "run",
+  "library": {
+    "build": null,
+    "build_flags": "-O3 -g -DNDEBUG",
+    "name": "vindex",
+    "version": "0.1.0"
+  },
+  "links_bytes": 146062492,
+  "name": "vindex-sift1m-M16-efc200",
+  "peak_rss_bytes": 1293860864,
+  "points": [
+    {
+      "latency_us": {
+        "n": 30000,
+        "p50": 67.708,
+        "p99": 91.708,
+        "pooled_over_runs": 3
+      },
+      "params": {
+        "ef_search": 48
+      },
+      "qps": {
+        "earlier_samples": [],
+        "median": 14967.365530381694,
+        "reruns": 0,
+        "samples": [
+          14967.365530381694,
+          14972.465650640937,
+          14807.848742077915
+        ],
+        "spread": 0.010998389010335384
+      },
+      "recall_at_k": 0.9432499999999687,
+      "recall_at_k_tie_aware": null,
+      "search_stats": {
+        "distance_computations": 1004.2832,
+        "hops": 58.9598,
+        "hops_per_layer": [
+          49.7666,
+          2.3786,
+          2.3645,
+          2.4611,
+          1.989
+        ],
+        "visited": 886.093
+      },
+      "unstable": false
+    },
+    {
+      "latency_us": {
+        "n": 30000,
+        "p50": 121.833,
+        "p99": 156.166,
+        "pooled_over_runs": 3
+      },
+      "params": {
+        "ef_search": 96
+      },
+      "qps": {
+        "earlier_samples": [],
+        "median": 8327.61446207604,
+        "reruns": 0,
+        "samples": [
+          8216.571295033833,
+          8388.742431139699,
+          8327.61446207604
+        ],
+        "spread": 0.020674724663339476
+      },
+      "recall_at_k": 0.9814199999999822,
+      "recall_at_k_tie_aware": null,
+      "search_stats": {
+        "distance_computations": 1705.7147,
+        "hops": 106.2024,
+        "hops_per_layer": [
+          97.0092,
+          2.3786,
+          2.3645,
+          2.4611,
+          1.989
+        ],
+        "visited": 1587.5245
+      },
+      "unstable": false
+    }
+  ],
+  "schema_version": 2,
+  "variant": {
+    "links": "flat",
+    "prefetch": "off",
+    "visited": "generation"
+  }
+}
