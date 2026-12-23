@@ -24,7 +24,9 @@ Index& Index::operator=(Index&&) noexcept = default;
 
 void Index::add(std::span<const float> vector, std::uint64_t label) { impl_->add(vector, label); }
 
-void Index::add_batch(const Matrix<float>& vectors) { impl_->add_batch(vectors); }
+void Index::add_batch(const Matrix<float>& vectors, std::size_t threads) {
+  impl_->add_batch(vectors, threads);
+}
 
 std::vector<Neighbor> Index::search(std::span<const float> query, std::size_t k,
                                     std::size_t ef) const {

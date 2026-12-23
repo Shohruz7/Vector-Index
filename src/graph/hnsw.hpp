@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cassert>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -125,6 +126,9 @@ class HnswGraph {
         shared_(std::make_unique<Shared>()) {
     assert(p.m >= 2 && p.m0 >= p.m && child_cap_ >= 1 && child_cap_ + 1 <= p.m0);
   }
+
+  /// Whether link() may run on several threads at once, and alongside search().
+  static constexpr bool concurrent_inserts = std::same_as<Links, FlatLinkStore>;
 
   /// admit() + link(): inserts node `id`, whose vector is vectors.row(id). Ids are used in order.
   /// If it throws (e.g. std::bad_alloc), the graph is unchanged and the same id can be tried

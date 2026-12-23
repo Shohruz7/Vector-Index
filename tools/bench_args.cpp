@@ -110,12 +110,13 @@ std::string usage() {
          "  --out FILE          results file (default: bench/results/<name>-<date>-<sha>.json)\n"
          "  --out-dir DIR       directory for the default results file (default: bench/results)\n"
          "  --algorithm A       bruteforce (default) or hnsw\n"
-         "hnsw only (single-threaded; writes a schema v2 run document):\n"
+         "hnsw only (single-threaded search; writes a schema v2 run document):\n"
          "  --m N               links per node on upper layers (default: 16)\n"
          "  --ef-construction N candidate list size while building (default: 200)\n"
          "  --ef-search LIST    comma-separated ef values, each >= --k\n"
          "                      (default: 10,16,24,32,48,64,96,128,192,256,400)\n"
          "  --seed N            level generator seed (default: 100)\n"
+         "  --build-threads N   threads for the build (default: 1; links=nested needs 1)\n"
          "  --min-sample-seconds S  repeat the query set until a QPS sample lasts >= S (default: "
          "0)\n"
          "  --spread-threshold F    resample a point whose QPS spread exceeds F (default: 0.10)\n"
@@ -133,7 +134,7 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
     const std::string_view flag = args[i];
     if (flag == "--m" || flag == "--ef-construction" || flag == "--ef-search" || flag == "--seed" ||
         flag == "--min-sample-seconds" || flag == "--spread-threshold" || flag == "--max-reruns" ||
-        flag == "--ids-dir" || flag == "--variant") {
+        flag == "--ids-dir" || flag == "--variant" || flag == "--build-threads") {
       hnsw_only_flag = hnsw_only_flag.empty() ? flag : hnsw_only_flag;
     }
     if (flag == "-h" || flag == "--help") {
@@ -150,10 +151,11 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
       a.data_dir = value;
     } else if (flag == "--k") {
       a.k = parse_count(flag, value, 1);
-    } else if (flag == "--threads") {
-      a.threads = parse_count(flag, value, 1);
-      if (a.threads > max_threads) {
-        throw InvalidArgument(std::format("--threads: at most {}, got {}", max_threads, a.threads));
+    } else if (flag == "--threads" || flag == "--build-threads") {
+      std::size_t& threads = flag == "--threads" ? a.threads : a.build_threads;
+      threads = parse_count(flag, value, 1);
+      if (threads > max_threads) {
+        throw InvalidArgument(std::format("{}: at most {}, got {}", flag, max_threads, threads));
       }
     } else if (flag == "--runs") {
       a.runs = parse_count(flag, value, 1);

@@ -7,12 +7,17 @@
 // Not installed; not part of the public API.
 
 #include <algorithm>
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <format>
 #include <limits>
+#include <mutex>
+#include <shared_mutex>
 #include <span>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -45,27 +50,25 @@ class IndexCore {
   explicit IndexCore(const IndexParams& p)
       : params_(validated(p)),
         vectors_(p.capacity, p.dims),
+        labels_(p.capacity, no_label),
         graph_(graph_params(p)),
-        query_pool_(p.dims) {
-    labels_.reserve(p.capacity);
-  }
+        query_pool_(p.dims) {}
+
+  // Lock order (ADR 0003): writer_gate_, then at most one of admission_ and the graph's link locks.
 
   void add(std::span<const float> vector, std::uint64_t label) {
     check_vector(vector, params_.dims, "Index::add");
-    if (labels_.size() >= params_.capacity) {
-      throw InvalidArgument(
-          std::format("Index::add: index is full (capacity {})", params_.capacity));
-    }
-    if (label == no_label) {
-      throw InvalidArgument("Index::add: label UINT64_MAX is reserved (no_label, used as padding)");
-    }
-    if (label_to_id_.contains(label)) {
-      throw InvalidArgument(std::format("Index::add: duplicate label {}", label));
-    }
+    const std::shared_lock gate(writer_gate_);
     insert_checked(vector, label);
   }
 
-  void add_batch(const Matrix<float>& vectors) {
+  void add_batch(const Matrix<float>& vectors, std::size_t threads) {
+    if (threads == 0) {
+      throw InvalidArgument("Index::add_batch: threads must be >= 1");
+    }
+    if (threads > 1 && !Graph::concurrent_inserts) {
+      throw InvalidArgument("Index::add_batch: this link store supports only threads = 1");
+    }
     const std::size_t n = vectors.rows();
     if (n == 0) {
       return;
@@ -74,20 +77,59 @@ class IndexCore {
       throw InvalidArgument(std::format("Index::add_batch: vectors have {} dims, index has {}",
                                         vectors.dims(), params_.dims));
     }
-    if (n > params_.capacity - labels_.size()) {
-      throw InvalidArgument(std::format("Index::add_batch: {} vectors do not fit ({} of {} used)",
-                                        n, labels_.size(), params_.capacity));
-    }
-    const std::uint64_t first = labels_.size();
     for (std::size_t i = 0; i < n; ++i) {
       check_vector(vectors.row(i), params_.dims, "Index::add_batch");
+    }
+    // Exclusive: no other writer can take a label or a slot between these checks and the inserts.
+    const std::scoped_lock gate(writer_gate_);
+    if (n > params_.capacity - next_id_) {
+      throw InvalidArgument(std::format("Index::add_batch: {} vectors do not fit ({} of {} used)",
+                                        n, next_id_, params_.capacity));
+    }
+    const std::uint64_t first = size();
+    for (std::size_t i = 0; i < n; ++i) {
       if (label_to_id_.contains(first + i)) {
         throw InvalidArgument(
             std::format("Index::add_batch: label {} (row {}) is already used", first + i, i));
       }
     }
-    for (std::size_t i = 0; i < n; ++i) {
-      insert_checked(vectors.row(i), first + i);
+    if (threads == 1 || n == 1) {
+      for (std::size_t i = 0; i < n; ++i) {
+        insert_checked(vectors.row(i), first + i);
+      }
+      return;
+    }
+
+    std::atomic<std::size_t> next = 0;
+    std::atomic<bool> failed = false;
+    std::exception_ptr error;  // written by the one worker that sets `failed` first
+    const auto work = [&] {
+      try {
+        for (std::size_t i = next++; i < n && !failed; i = next++) {
+          insert_checked(vectors.row(i), first + i);
+        }
+      } catch (...) {
+        if (!failed.exchange(true)) {
+          error = std::current_exception();
+        }
+      }
+    };
+    {
+      std::vector<std::jthread> pool;
+      pool.reserve(std::min(threads, n) - 1);
+      try {
+        for (std::size_t t = 1; t < std::min(threads, n); ++t) {
+          pool.emplace_back(work);
+        }
+      } catch (...) {  // could not start a thread: stop the others and report that
+        if (!failed.exchange(true)) {
+          error = std::current_exception();
+        }
+      }
+      work();  // this thread is the last worker
+    }  // jthreads join here
+    if (error) {
+      std::rethrow_exception(error);
     }
   }
 
@@ -134,21 +176,20 @@ class IndexCore {
     return r;
   }
 
-  [[nodiscard]] std::size_t size() const noexcept { return labels_.size(); }
+  [[nodiscard]] std::size_t size() const noexcept { return graph_.size(); }
   [[nodiscard]] const IndexParams& params() const noexcept { return params_; }
 
   [[nodiscard]] IndexStats stats() const {
     IndexStats out;
-    out.size = graph_.size();
     out.parent_fallbacks = graph_.parent_fallbacks();
-    if (out.size == 0) {
-      return out;
+    for (std::uint32_t id = 0; id < graph_.ids_end(); ++id) {
+      if (graph_.linked(id)) {
+        out.level_counts.resize(std::max(out.level_counts.size(), graph_.level(id) + 1), 0);
+        ++out.level_counts[graph_.level(id)];
+        ++out.size;
+      }
     }
-    out.top_level = graph_.top_level();
-    out.level_counts.assign(out.top_level + 1, 0);
-    for (std::size_t id = 0; id < out.size; ++id) {
-      ++out.level_counts.at(graph_.level(static_cast<std::uint32_t>(id)));
-    }
+    out.top_level = out.size == 0 ? 0 : out.level_counts.size() - 1;
     return out;
   }
 
@@ -190,30 +231,68 @@ class IndexCore {
     return out;
   }
 
-  // Strong guarantee: if this throws, the index is unchanged. The row written is past size(),
-  // so it is unused until the insert commits; the graph insert is itself all-or-nothing; the
-  // label entry is rolled back; labels_.push_back cannot throw (capacity reserved up front).
+  // Strong guarantee: if this throws, the index is unchanged, except that a failed insert which
+  // ran alongside others may leave its id (one slot of capacity) unused. Safe to call from
+  // several threads. The caller has checked `v` and holds writer_gate_.
   void insert_checked(std::span<const float> v, std::uint64_t label) {
-    const auto id = static_cast<std::uint32_t>(labels_.size());
+    std::uint32_t id = 0;
+    {
+      const std::scoped_lock lock(admission_);
+      if (next_id_ >= params_.capacity) {
+        throw InvalidArgument(
+            std::format("Index::add: index is full (capacity {})", params_.capacity));
+      }
+      if (label == no_label) {
+        throw InvalidArgument(
+            "Index::add: label UINT64_MAX is reserved (no_label, used as padding)");
+      }
+      id = static_cast<std::uint32_t>(next_id_);
+      if (!label_to_id_.emplace(label, id).second) {
+        throw InvalidArgument(std::format("Index::add: duplicate label {}", label));
+      }
+      try {
+        graph_.admit(id);
+      } catch (...) {
+        label_to_id_.erase(label);
+        throw;
+      }
+      ++next_id_;
+      if (size() == 0) {  // everyone else needs an entry point, so the first node links in here
+        store(id, v, label);
+        graph_.link(id, vectors_);  // the first node: cannot throw
+        return;
+      }
+    }
+    store(id, v, label);
+    try {
+      graph_.link(id, vectors_);
+    } catch (...) {
+      const std::scoped_lock lock(admission_);
+      label_to_id_.erase(label);
+      if (next_id_ == id + std::size_t{1}) {
+        --next_id_;
+      }
+      throw;
+    }
+  }
+
+  // Fills node id's row. No search reads it until graph_.link(id) publishes the node.
+  void store(std::uint32_t id, std::span<const float> v, std::uint64_t label) {
     const std::span<float> dst = vectors_.row(id);
     std::ranges::copy(v, dst.begin());
     if (params_.metric == Metric::cosine) {
       distance::normalize(dst);
     }
-    label_to_id_.emplace(label, id);
-    try {
-      graph_.insert(id, vectors_);
-    } catch (...) {
-      label_to_id_.erase(label);
-      throw;
-    }
-    labels_.push_back(label);
+    labels_[id] = label;
   }
 
   IndexParams params_;                 // first: validated before anything is allocated
   Matrix<float> vectors_;              // capacity rows; row id = node id
   std::vector<std::uint64_t> labels_;  // node id -> label
+  std::shared_mutex writer_gate_;      // shared by add(), exclusive for add_batch()
+  std::mutex admission_;               // guards the next two, and graph_.admit()
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
+  std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
   ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
 };

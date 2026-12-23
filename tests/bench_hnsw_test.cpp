@@ -288,6 +288,17 @@ class BenchHnswRunTest : public ::testing::Test {
   mutable std::string ids_dir_;
 };
 
+TEST_F(BenchHnswRunTest, BuildThreadsReachTheBuildAndTheDocument) {
+  auto a = args();
+  a.build_threads = 3;
+  const auto doc = vindex::bench::run_hnsw(a, vindex::bench::collect_env());
+  EXPECT_EQ(doc["config"]["build_threads"], 3);
+  EXPECT_EQ(doc["build_stats"]["size"], 300);
+  a.variant.links = "nested";  // single-threaded store: refused, so the flag really got there
+  EXPECT_THROW((void)vindex::bench::run_hnsw(a, vindex::bench::collect_env()),
+               vindex::InvalidArgument);
+}
+
 TEST_F(BenchHnswRunTest, RunDocumentHasSchemaV2Fields) {
   auto env = vindex::bench::collect_env();
   env["pinning"] = "test";
@@ -303,6 +314,7 @@ TEST_F(BenchHnswRunTest, RunDocumentHasSchemaV2Fields) {
   EXPECT_EQ(doc["config"]["M"], 4);
   EXPECT_EQ(doc["config"]["ef_construction"], 20);
   EXPECT_EQ(doc["config"]["seed"], 100);
+  EXPECT_EQ(doc["config"]["build_threads"], 1);
   EXPECT_EQ(doc["config"]["threads"], 1);
   EXPECT_GT(doc["build_seconds"].get<double>(), 0.0);
   EXPECT_EQ(doc["build_stats"]["size"], 300);

@@ -2,15 +2,27 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <iostream>
 #include <latch>
+#include <new>
 #include <random>
+#include <span>
+#include <string>
 #include <thread>
 #include <vector>
 
+#include "distance/distance.hpp"
+#include "graph_invariants.hpp"
+#include "index_core.hpp"
+#include "index_internal.hpp"
 #include "scratch_pool.hpp"
+#include "vindex/error.hpp"
 #include "vindex/index.hpp"
 #include "vindex/matrix.hpp"
 #include "vindex/metric.hpp"
@@ -102,5 +114,232 @@ TEST_P(ConcurrentSearch, EveryThreadGetsTheSingleThreadResults) {
 
 INSTANTIATE_TEST_SUITE_P(AllMetrics, ConcurrentSearch,
                          ::testing::Values(Metric::l2, Metric::inner_product, Metric::cosine));
+
+std::string parallel_invariants(const Index& index) {
+  return vindex::test::check_invariants(vindex::IndexInternals::graph(index), true);
+}
+
+/// Runs work(t) on `threads` threads, all released at the same moment.
+template <class Work>
+void run_together(std::size_t threads, const Work& work) {
+  std::latch start(static_cast<std::ptrdiff_t>(threads));
+  std::vector<std::jthread> pool;
+  pool.reserve(threads);
+  for (std::size_t t = 0; t < threads; ++t) {
+    pool.emplace_back([&, t] {
+      start.arrive_and_wait();
+      work(t);
+    });
+  }
+}
+
+class ParallelBuild : public ::testing::TestWithParam<std::size_t> {};
+INSTANTIATE_TEST_SUITE_P(Threads, ParallelBuild, ::testing::Values(2, 4, 8));
+
+TEST_P(ParallelBuild, KeepsEveryInvariantAndVector) {
+  const Matrix<float> base = random_matrix(1500, 8, 3);
+  Index index({.dims = 8, .m = 4, .ef_construction = 40, .capacity = 1500});
+  index.add_batch(base, GetParam());
+  EXPECT_EQ(index.size(), 1500U);
+  EXPECT_EQ(index.stats().size, 1500U);
+  EXPECT_EQ(parallel_invariants(index), "");
+  for (std::size_t i = 0; i < base.rows(); i += 10) {
+    const auto found = index.search(base.row(i), 1, 1500);
+    ASSERT_EQ(found.size(), 1U);
+    EXPECT_EQ(found[0].label, i);
+    EXPECT_EQ(found[0].distance, 0.0F);
+  }
+}
+
+// Identical vectors and the smallest lists: every insert wants the same parent, so child slots run
+// out and every list is pruned all the time. M = 2 also makes tall graphs, and many tiny builds
+// race to raise the entry point.
+TEST_P(ParallelBuild, SurvivesHubNodesAndEntryPointRaces) {
+  const Matrix<float> same_point(60, 2);
+  const Matrix<float> spread = random_matrix(60, 2, 4);
+  for (std::uint64_t seed = 0; seed < 60; ++seed) {
+    for (const Matrix<float>* base : {&same_point, &spread}) {
+      Index index({.dims = 2, .m = 2, .ef_construction = 1, .capacity = 60, .seed = seed});
+      index.add_batch(*base, GetParam());
+      ASSERT_EQ(index.size(), 60U);
+      ASSERT_EQ(parallel_invariants(index), "") << "seed " << seed;
+      ASSERT_EQ(index.search(base->row(0), 60, 60).size(), 60U) << "seed " << seed;
+    }
+  }
+}
+
+TEST(ParallelBuildErrors, ZeroThreads) {
+  Index index({.dims = 2, .capacity = 4});
+  EXPECT_THROW(index.add_batch(Matrix<float>(2, 2), 0), vindex::InvalidArgument);
+  EXPECT_EQ(index.size(), 0U);
+}
+
+TEST(ParallelBuildErrors, NestedStoreIsSingleThreaded) {
+  vindex::detail::IndexCore<vindex::detail::NestedGraph> index({.dims = 2, .capacity = 4});
+  EXPECT_THROW(index.add_batch(Matrix<float>(2, 2), 2), vindex::InvalidArgument);
+  index.add_batch(Matrix<float>(2, 2), 1);
+  EXPECT_EQ(index.size(), 2U);
+}
+
+// A visited set that runs out of memory once, after `countdown` more insertions.
+class FailingVisited : public vindex::graph::GenerationVisited {
+ public:
+  using GenerationVisited::GenerationVisited;
+  static inline std::atomic<int> countdown = -1;
+  bool insert(std::uint32_t id) {
+    if (countdown >= 0 && countdown-- == 0) {
+      throw std::bad_alloc();
+    }
+    return GenerationVisited::insert(id);
+  }
+};
+
+TEST(ParallelBuildErrors, AFailingWorkerStopsTheBuildAndLeavesAValidIndex) {
+  using Graph = vindex::graph::HnswGraph<vindex::graph::FlatLinkStore, FailingVisited>;
+  const Matrix<float> base = random_matrix(400, 4, 5);
+  for (const int after : {0, 500, 5000}) {
+    vindex::detail::IndexCore<Graph> index({.dims = 4, .m = 4, .capacity = 500});
+    FailingVisited::countdown = after;
+    EXPECT_THROW(index.add_batch(base, 4), std::bad_alloc);
+    FailingVisited::countdown = -1;
+    EXPECT_LT(index.size(), 400U);
+    EXPECT_EQ(vindex::test::check_invariants(index.graph(), true), "");
+    EXPECT_EQ(index.stats().size, index.size());
+    index.add(base.row(0), 1'000'000);  // still usable
+    EXPECT_EQ(vindex::test::check_invariants(index.graph(), true), "");
+    EXPECT_EQ(index.search(base.row(0), 500, 500).size(), index.size());
+  }
+}
+
+TEST(ConcurrentAdd, ADuplicateLabelSucceedsExactlyOnce) {
+  const Matrix<float> base = random_matrix(200, 4, 6);
+  Index index({.dims = 4, .m = 4, .capacity = 200});
+  std::atomic<std::size_t> rejected = 0;
+  run_together(4, [&](std::size_t) {
+    for (std::size_t i = 0; i < 50; ++i) {
+      try {
+        index.add(base.row(i), i);
+      } catch (const vindex::InvalidArgument&) {
+        ++rejected;
+      }
+    }
+  });
+  EXPECT_EQ(index.size(), 50U);
+  EXPECT_EQ(rejected, 150U);
+  EXPECT_EQ(parallel_invariants(index), "");
+}
+
+TEST(ConcurrentAdd, StopsExactlyAtCapacity) {
+  const Matrix<float> base = random_matrix(200, 4, 7);
+  Index index({.dims = 4, .m = 4, .capacity = 130});
+  std::atomic<std::size_t> rejected = 0;
+  run_together(4, [&](std::size_t t) {
+    for (std::size_t i = t * 50; i < (t + 1) * 50; ++i) {
+      try {
+        index.add(base.row(i), i);
+      } catch (const vindex::InvalidArgument&) {
+        ++rejected;
+      }
+    }
+  });
+  EXPECT_EQ(index.size(), 130U);
+  EXPECT_EQ(rejected, 70U);
+  EXPECT_EQ(parallel_invariants(index), "");
+}
+
+/// What is wrong with a result list, or "": every label must be a row of `base`, listed once, in
+/// order, with exactly the distance to that row (so the vector was complete when it was read).
+std::string check_result(const std::vector<Neighbor>& found, std::span<const float> query,
+                         const Matrix<float>& base) {
+  std::vector<std::uint64_t> labels;
+  labels.reserve(found.size());
+  for (std::size_t i = 0; i < found.size(); ++i) {
+    if (found[i].label >= base.rows()) {
+      return "unknown label";
+    }
+    if (found[i].distance != vindex::distance::l2_sq(query, base.row(found[i].label))) {
+      return "wrong distance";
+    }
+    if (i > 0 && found[i].distance < found[i - 1].distance) {
+      return "not sorted";
+    }
+    labels.push_back(found[i].label);
+  }
+  std::ranges::sort(labels);
+  return std::ranges::adjacent_find(labels) == labels.end() ? "" : "duplicate label";
+}
+
+// Searches, single adds and batches on one index, over and over on small graphs so that threads
+// collide. Runs for VINDEX_STRESS_SECONDS (default 2; nightly.yml: 600).
+TEST(ConcurrencyStress, SearchesDuringInserts) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): read before any threads start
+  const char* env = std::getenv("VINDEX_STRESS_SECONDS");
+  const std::chrono::seconds duration(env != nullptr ? std::stoi(env) : 2);
+  const auto end = std::chrono::steady_clock::now() + duration;
+  constexpr std::size_t n = 600;
+  constexpr std::size_t batch = 300;  // rows 0 .. batch - 1 go in as one add_batch
+  std::size_t rounds = 0;
+  std::atomic<std::size_t> searches = 0;
+  while (std::chrono::steady_clock::now() < end && !::testing::Test::HasFailure()) {
+    const auto seed = static_cast<std::uint32_t>(rounds);
+    const Matrix<float> base = random_matrix(n, 4, seed);
+    Matrix<float> first(batch, 4);
+    for (std::size_t i = 0; i < batch; ++i) {
+      std::ranges::copy(base.row(i), first.row(i).begin());
+    }
+    Index index({.dims = 4, .m = 2, .ef_construction = 16, .capacity = n, .seed = seed});
+    index.add_batch(first, 3);
+    std::atomic<std::size_t> writing = 3;
+    std::atomic<std::size_t> next = batch;
+    run_together(6, [&](std::size_t t) {
+      if (t < 3) {
+        for (std::size_t i = next++; i < n; i = next++) {
+          index.add(base.row(i), i);
+        }
+        --writing;
+        return;
+      }
+      for (std::size_t q = t; writing > 0; q = (q + 7) % n) {
+        const auto found = index.search(base.row(q), 10, 32);
+        const std::string problem = check_result(found, base.row(q), base);
+        if (!problem.empty() || found.size() != 10) {
+          ADD_FAILURE() << "round " << rounds << ", " << found.size() << " results: " << problem;
+          return;
+        }
+        ++searches;
+      }
+    });
+    ASSERT_EQ(index.size(), n);
+    ASSERT_EQ(parallel_invariants(index), "") << "round " << rounds;
+    ASSERT_EQ(index.search(base.row(0), n, n).size(), n) << "round " << rounds;
+    ++rounds;
+  }
+  std::cout << "[stress] " << rounds << " rounds, " << searches << " searches during inserts\n";
+  EXPECT_GT(searches, 0U);
+}
+
+// add_batch with several threads while others search: readers start on an empty index.
+TEST(ConcurrencyStress, SearchesDuringAParallelBatch) {
+  const Matrix<float> base = random_matrix(3000, 8, 9);
+  Index index({.dims = 8, .m = 4, .ef_construction = 40, .capacity = 3000});
+  std::atomic<bool> done = false;
+  run_together(3, [&](std::size_t t) {
+    if (t == 0) {
+      index.add_batch(base, 3);
+      done = true;
+      return;
+    }
+    for (std::size_t q = t; !done; q = (q + 13) % base.rows()) {
+      const std::string problem =
+          check_result(index.search(base.row(q), 10, 32), base.row(q), base);
+      if (!problem.empty()) {
+        ADD_FAILURE() << problem;
+        return;
+      }
+      EXPECT_LE(index.stats().size, base.rows());
+    }
+  });
+  EXPECT_EQ(parallel_invariants(index), "");
+}
 
 }  // namespace

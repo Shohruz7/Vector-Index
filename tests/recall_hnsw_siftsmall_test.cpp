@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <optional>
 #include <string>
 
 #include "graph_invariants.hpp"
@@ -65,16 +66,23 @@ std::uint64_t graph_digest(const Graph& g) {
 
 constexpr std::size_t asserted_ef = 16;
 
+std::optional<std::string> missing_siftsmall(const fs::path& dir) {
+  for (const char* file :
+       {"siftsmall_base.fvecs", "siftsmall_query.fvecs", "siftsmall_groundtruth.ivecs"}) {
+    if (auto why = vindex::test::missing_data(dir / file)) {
+      return why;
+    }
+  }
+  return std::nullopt;
+}
+
 TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
 #ifndef NDEBUG
   GTEST_SKIP() << "unoptimised build (66 s under ASan); runs in the release and tsan builds";
 #endif
   const fs::path dir = vindex::test::data_dir() / "siftsmall";
-  for (const char* file :
-       {"siftsmall_base.fvecs", "siftsmall_query.fvecs", "siftsmall_groundtruth.ivecs"}) {
-    if (const auto why = vindex::test::missing_data(dir / file)) {
-      GTEST_SKIP() << *why;
-    }
+  if (const auto why = missing_siftsmall(dir)) {
+    GTEST_SKIP() << *why;
   }
   const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
   const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
@@ -101,6 +109,33 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");
   // One thread must keep building exactly the graph it built before M6 (recorded at 35c4a6f).
   EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(index)), 6757497226474417450U);
+}
+
+// M6: timing changes the graph a parallel build makes, but not how good it is.
+TEST(RecallHnswSiftsmall, ParallelBuildsMatchSingleThreadRecall) {
+#ifndef NDEBUG
+  GTEST_SKIP() << "unoptimised build; runs in the release and tsan builds";
+#endif
+  const fs::path dir = vindex::test::data_dir() / "siftsmall";
+  if (const auto why = missing_siftsmall(dir)) {
+    GTEST_SKIP() << *why;
+  }
+  const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
+  const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
+  const auto gt = vindex::load_ivecs(dir / "siftsmall_groundtruth.ivecs");
+  const vindex::IndexParams params{
+      .dims = 128, .m = 16, .ef_construction = 200, .capacity = base.rows(), .seed = 100};
+  vindex::Index single(params);
+  single.add_batch(base);
+  for (int build = 0; build < 5; ++build) {
+    vindex::Index parallel(params);
+    parallel.add_batch(base, 8);
+    EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(parallel), true), "");
+    for (const std::size_t ef : {10U, 16U, 32U, 64U, 128U}) {
+      EXPECT_NEAR(recall_at(parallel, queries, gt, ef), recall_at(single, queries, gt, ef), 0.01)
+          << "build " << build << " ef " << ef;
+    }
+  }
 }
 
 }  // namespace
