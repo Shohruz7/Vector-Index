@@ -38,7 +38,8 @@ How a reader reads a neighbour list while a writer may change it:
 **Locks**
 - **Link locks:** a fixed array of `std::mutex`, chosen by `id % count` (SPEC §6.4). A writer holds one while it reads, recomputes and rewrites one node's list.
 - **Admission lock:** one mutex for the short step that checks the label and capacity, reserves the id and draws its level. Ids and levels are therefore paired the same way whatever the thread count.
-- **Order:** a thread never holds two locks. With no lock held while waiting for another, deadlock is impossible.
+- **Writer gate:** a `std::shared_mutex`. `add` holds it shared, `add_batch` holds it exclusively for the whole batch, so no other writer can take a label or capacity that the batch has already checked. Searches never touch it. (Added with the M6 plan, approved by the human on 2026-12-23.)
+- **Order:** the writer gate first, then at most one of the other locks at a time. Nobody waits for the gate while holding another lock, so deadlock is impossible. `add_batch`'s workers don't take the gate: the calling thread holds it for them.
 
 **Storage**
 - Layer 0 keeps its flat blocks. Words are read and written through `std::atomic_ref`: ids with acquire/release.
@@ -66,7 +67,7 @@ How a reader reads a neighbour list while a writer may change it:
 - If an insert runs out of memory in step 2, the graph is unchanged. The id is given back if it was the last one reserved; otherwise that slot of capacity is lost.
 
 ## Consequences
-- Easier: searches never wait; no lock-order rules beyond "one at a time"; the kernels and flat layout stay as they are.
+- Easier: searches never wait; one short lock-order rule; the kernels and flat layout stay as they are.
 - Harder:
   - the order of steps 3 to 5 is load-bearing and must be commented and tested;
   - parallel builds aren't reproducible, because thread timing changes which nodes see each other;
@@ -83,6 +84,6 @@ How a reader reads a neighbour list while a writer may change it:
 - **Q: How can readers go without locks while writers change the same list?**
   A: Every word is read atomically, and an id is published only after its vector, parent and own links are written. A reader may see a mix of old and new entries, but each one is a valid, complete node. Search is approximate, so a briefly missing link costs a little recall and never a crash or a wrong distance.
 - **Q: How do you rule out deadlock?**
-  A: No thread ever holds two locks. An insert updates one neighbour at a time: lock, recompute the list, write, unlock.
+  A: Writers first take a gate, shared for single adds and exclusive for a batch. After that a thread holds at most one lock at a time: lock one neighbour, recompute its list, write, unlock. Nobody waits for the gate while holding another lock, so no cycle can form.
 - **Q: How do you know no node is lost when several threads prune at once?**
   A: Each node has a parent that is fixed before the node becomes visible, and the edges between them are never pruned. The parent is linked first, so from the moment anyone can find a node, it is connected both ways to the rest of the graph.
