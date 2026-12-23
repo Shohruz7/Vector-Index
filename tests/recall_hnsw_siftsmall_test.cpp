@@ -12,6 +12,7 @@
 // The assertion is exactly 0.969 at ef=16. The test prints the full curve.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -127,14 +128,21 @@ TEST(RecallHnswSiftsmall, ParallelBuildsMatchSingleThreadRecall) {
       .dims = 128, .m = 16, .ef_construction = 200, .capacity = base.rows(), .seed = 100};
   vindex::Index single(params);
   single.add_batch(base);
-  for (int build = 0; build < 5; ++build) {
+  constexpr std::array<std::size_t, 5> efs{10, 16, 32, 64, 128};
+  constexpr int builds = 5;
+  std::array<double, efs.size()> mean{};
+  for (int build = 0; build < builds; ++build) {
     vindex::Index parallel(params);
     parallel.add_batch(base, 8);
     EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(parallel), true), "");
-    for (const std::size_t ef : {10U, 16U, 32U, 64U, 128U}) {
-      EXPECT_NEAR(recall_at(parallel, queries, gt, ef), recall_at(single, queries, gt, ef), 0.01)
-          << "build " << build << " ef " << ef;
+    for (std::size_t e = 0; e < efs.size(); ++e) {
+      mean[e] += recall_at(parallel, queries, gt, efs[e]) / builds;
     }
+  }
+  // The mean, because one build of 10K vectors can move by more than 0.01 on its own: so does a
+  // single-threaded one with another seed (docs/progress/M6-concurrency/results.md).
+  for (std::size_t e = 0; e < efs.size(); ++e) {
+    EXPECT_NEAR(mean[e], recall_at(single, queries, gt, efs[e]), 0.01) << "ef " << efs[e];
   }
 }
 
