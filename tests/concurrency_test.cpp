@@ -187,7 +187,7 @@ class FailingVisited : public vindex::graph::GenerationVisited {
   using GenerationVisited::GenerationVisited;
   static inline std::atomic<int> countdown = -1;
   bool insert(std::uint32_t id) {
-    if (countdown >= 0 && countdown-- == 0) {
+    if (countdown.load() >= 0 && countdown.fetch_sub(1) == 0) {
       throw std::bad_alloc();
     }
     return GenerationVisited::insert(id);

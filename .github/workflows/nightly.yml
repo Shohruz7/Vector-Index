@@ -1,0 +1,21 @@
+# Slow checks that don't fit in a PR run (SPEC §8.3). M8 adds loader fuzzing, M11 crash recovery.
+name: nightly
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { CC: clang, CXX: clang++, VINDEX_STRESS_SECONDS: "600" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset tsan && cmake --build --preset tsan --target vindex_tests
+      - name: Searches during inserts for 10 minutes under ThreadSanitizer
+        shell: bash   # pipefail
+        run: |
+          build/tsan/vindex_tests --gtest_filter='ConcurrencyStress.*' | tee stress.log
+          grep -E '\[stress\] [1-9][0-9]* rounds' stress.log   # an empty filter passes too
