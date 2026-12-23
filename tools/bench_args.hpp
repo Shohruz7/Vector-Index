@@ -27,12 +27,13 @@ struct BenchArgs {
   std::filesystem::path out_dir = "bench/results";
   bool help = false;
 
-  // --algorithm hnsw (M3): build once, then sweep ef_search. Single-threaded only.
+  // --algorithm hnsw (M3): build once, then sweep ef_search. Searches are single-threaded.
   std::string algorithm = "bruteforce";  // bruteforce | hnsw
   std::size_t m = 16;
   std::size_t ef_construction = 200;
   std::vector<std::size_t> ef_search{10, 16, 24, 32, 48, 64, 96, 128, 192, 256, 400};  // SPEC §12.1
   std::uint64_t seed = 100;
+  std::size_t build_threads = 1;    // add_batch threads (M6); > 1 builds a different graph each run
   double min_sample_seconds = 0.0;  // each QPS sample repeats the query set until >= this
   double spread_threshold = 0.10;   // (max - min) / median above this -> resample the point
   std::size_t max_reruns = 2;       // then the point is kept and marked unstable

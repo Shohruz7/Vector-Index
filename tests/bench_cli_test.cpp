@@ -1,7 +1,9 @@
 // vindex-bench: argument parsing, dataset resolution and the results document.
 #include <gtest/gtest.h>
+#include <unistd.h>  // getpid: ctest may run tests in parallel
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <random>
@@ -89,7 +91,7 @@ TEST(BenchEnv, HasEveryField) {
 class BenchRunTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    dir_ = fs::temp_directory_path() / "vindex-bench-cli-test";
+    dir_ = fs::temp_directory_path() / std::format("vindex-bench-cli-test-{}", ::getpid());
     fs::remove_all(dir_);
     // A tiny "siftsmall" with ground truth computed by brute force.
     std::mt19937 rng(7);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed, reproducible test

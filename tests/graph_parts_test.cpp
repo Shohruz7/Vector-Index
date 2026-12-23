@@ -149,7 +149,7 @@ class LinkStoreTest : public ::testing::Test {};
 using LinkStores = ::testing::Types<FlatLinkStore, NestedLinkStore>;
 TYPED_TEST_SUITE(LinkStoreTest, LinkStores);
 
-std::vector<std::uint32_t> as_vector(std::span<const std::uint32_t> s) {
+std::vector<std::uint32_t> as_vector(const vindex::graph::NeighborRange auto& s) {
   return {s.begin(), s.end()};
 }
 
@@ -167,6 +167,7 @@ TYPED_TEST(LinkStoreTest, Layer0ListsAreIsolated) {
   EXPECT_TRUE(s.neighbors(3, 0).empty());
   s.set_neighbors(1, 0, std::vector<std::uint32_t>{2});  // shrinking really shrinks
   EXPECT_EQ(as_vector(s.neighbors(1, 0)), (std::vector<std::uint32_t>{2}));
+  s.reserve_neighbors(3, 0, 2);
   s.replace_neighbors(3, 0, std::vector<std::uint32_t>{0, 1});
   EXPECT_EQ(as_vector(s.neighbors(3, 0)), (std::vector<std::uint32_t>{0, 1}));
 }

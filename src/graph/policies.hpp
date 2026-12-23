@@ -16,6 +16,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -25,15 +26,26 @@
 
 namespace vindex::graph {
 
+/// A view of one neighbour list. Its elements may be loaded on access, so read each one once.
+template <class R>
+concept NeighborRange = std::ranges::random_access_range<R> && std::ranges::sized_range<R> &&
+                        std::convertible_to<std::ranges::range_reference_t<R>, std::uint32_t>;
+
+/// list[i] for either kind of list: span indexes are unsigned, other views' are signed.
+std::uint32_t id_at(const NeighborRange auto& list, std::size_t i) {
+  return list.begin()[static_cast<std::ptrdiff_t>(i)];
+}
+
 template <class S>
 concept LinkStore =
     std::constructible_from<S, std::size_t, std::size_t, std::size_t> &&  // (capacity, M, M0)
-    requires(S s, const S cs, std::uint32_t id, std::size_t level,
-             std::vector<std::uint32_t>&& list) {
+    requires(S s, const S cs, std::uint32_t id, std::size_t level, std::size_t n,
+             const std::vector<std::uint32_t>& list) {
       s.add_node(id, level);  // may throw; resets id's lists on levels 0..level
       { cs.max_degree(level) } noexcept -> std::same_as<std::size_t>;
-      { cs.neighbors(id, level) } -> std::same_as<std::span<const std::uint32_t>>;
-      { s.replace_neighbors(id, level, std::move(list)) } noexcept;  // the insert's commit step
+      { cs.neighbors(id, level) } -> NeighborRange;
+      s.reserve_neighbors(id, level, n);                  // may throw; replace may then hold n ids
+      { s.replace_neighbors(id, level, list) } noexcept;  // the insert's commit step
       // Heap bytes held (allocated capacity, not just size). O(nodes): not for hot loops.
       { cs.memory_bytes() } noexcept -> std::same_as<std::size_t>;
     };
@@ -58,20 +70,20 @@ concept PrefetchPolicy =
 
 /// Today's behaviour: no software prefetch.
 struct NoPrefetch {
-  static void before_scan(std::span<const std::uint32_t> /*list*/,
+  static void before_scan(const NeighborRange auto& /*list*/,
                           const Matrix<float>& /*vectors*/) noexcept {}
-  static void before_visit(std::span<const std::uint32_t> /*list*/, std::size_t /*i*/,
+  static void before_visit(const NeighborRange auto& /*list*/, std::size_t /*i*/,
                            const Matrix<float>& /*vectors*/) noexcept {}
 };
 
 /// SPEC §6.1: while scanning a list, prefetch the next neighbour's vector (as hnswlib does).
 struct NextNeighborPrefetch {
-  static void before_scan(std::span<const std::uint32_t> /*list*/,
+  static void before_scan(const NeighborRange auto& /*list*/,
                           const Matrix<float>& /*vectors*/) noexcept {}
-  static void before_visit(std::span<const std::uint32_t> list, std::size_t i,
+  static void before_visit(const NeighborRange auto& list, std::size_t i,
                            const Matrix<float>& vectors) noexcept {
     if (i + 1 < list.size()) {
-      distance::prefetch_row(vectors, list[i + 1]);
+      distance::prefetch_row(vectors, id_at(list, i + 1));
     }
   }
 };
@@ -79,13 +91,12 @@ struct NextNeighborPrefetch {
 /// Prefetch every neighbour's vector before the first distance of the list is computed, so the
 /// loads overlap each other instead of one load per distance.
 struct AllNeighborsPrefetch {
-  static void before_scan(std::span<const std::uint32_t> list,
-                          const Matrix<float>& vectors) noexcept {
+  static void before_scan(const NeighborRange auto& list, const Matrix<float>& vectors) noexcept {
     for (const std::uint32_t id : list) {
       distance::prefetch_row(vectors, id);
     }
   }
-  static void before_visit(std::span<const std::uint32_t> /*list*/, std::size_t /*i*/,
+  static void before_visit(const NeighborRange auto& /*list*/, std::size_t /*i*/,
                            const Matrix<float>& /*vectors*/) noexcept {}
 };
 

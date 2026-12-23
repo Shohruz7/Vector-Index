@@ -1,7 +1,10 @@
 #pragma once
 
-// The public HNSW index (SPEC §5). Single-threaded in M2: one Index must not be used from two
-// threads at once, not even for two searches (search reuses per-index scratch; M6 lifts this).
+// The public HNSW index (SPEC §5). Any number of threads may use one Index at once,
+// in any mix of calls: searches never wait for inserts, add() calls run side by side, and
+// add_batch() waits for other writers and keeps them out until it returns (ADR 0003). Threads that
+// call add() without a pause can keep add_batch() waiting. Only moving, assigning and
+// destroying an Index need it to be unused.
 
 #include <cstddef>
 #include <cstdint>
@@ -21,8 +24,9 @@ struct IndexParams {
   std::size_t m = 16;                 // max links per node on upper layers (layer 0: 2M); >= 2
   std::size_t ef_construction = 200;  // candidate list size while inserting; >= 1
   std::size_t capacity = 0;           // max number of vectors; >= 1, < 2^32 - 1
-  std::uint64_t seed = 100;           // level generator seed: same seed + same inserts = same graph
-                                      // (on the same distance kernel and build, ADR 0002)
+  std::uint64_t seed = 100;           // level generator seed: same seed + same inserts from one
+                                      // thread = same graph (on the same distance kernel and
+                                      // build, ADR 0002)
 };
 
 /// Label used to pad batch results when the index holds fewer than k vectors. Reserved: add()
@@ -83,27 +87,38 @@ class Index {
   /// normalised. Throws InvalidArgument on a dims mismatch, a non-finite value, a vector whose
   /// squared norm exceeds FLT_MAX / 4 (distances could overflow), a duplicate label, the reserved
   /// label no_label, or a full index. Whatever it throws (std::bad_alloc included), the index is
-  /// unchanged.
+  /// unchanged; only if it runs out of memory while other add() calls are running may it use up
+  /// one slot of capacity. A label counts as taken while its own add() is still running.
   void add(std::span<const float> vector, std::uint64_t label);
 
   /// Adds every row of `vectors` with labels size(), size() + 1, ... (in row order). All checks
-  /// run before the first insert, so on InvalidArgument nothing was added.
-  void add_batch(const Matrix<float>& vectors);
+  /// run before the first insert, so on InvalidArgument nothing was added. On any other exception
+  /// (out of memory, or a thread that can't start), the rows inserted so far stay. With one thread
+  /// those are the first rows; with more they can be any of them, so labels may have gaps. To
+  /// finish the batch, add() each row with the label it would have had (the size() before the call
+  /// plus its row number) and ignore the duplicate-label errors.
+  ///
+  /// With threads > 1 the calling thread and threads - 1 others share the work. The graph then
+  /// depends on their timing, so it differs from run to run.
+  void add_batch(const Matrix<float>& vectors, std::size_t threads = 1);
 
-  /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order.
+  /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order
+  /// (in a parallel batch, the order in which the threads took the rows).
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
-  /// on a value add() would reject. `const`, but NOT safe to call concurrently (it reuses
-  /// per-index scratch; see the top of this file).
+  /// on a value add() would reject. While inserts run, a vector still being inserted may
+  /// or may not be returned, and a finished one may be missed for a moment; whatever is returned is
+  /// complete and its distance correct.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
 
   /// search(), plus the work it did. Same arguments, checks, errors and results as search(); the
-  /// counting is compiled only into this call, so plain search() pays nothing for it. Not safe to
-  /// call concurrently (same reason as search()).
+  /// counting is compiled only into this call, so plain search() pays nothing for it. Behaves as
+  /// search() while inserts run.
   [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
                                                   std::size_t ef) const;
 
-  /// search() for every row of `queries` (see SearchResult for padding). Not concurrent-safe.
+  /// search() for every row of `queries` (see SearchResult for padding). Runs on the
+  /// calling thread.
   [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k,
                                     std::size_t ef) const;
 
@@ -112,6 +127,7 @@ class Index {
   [[nodiscard]] std::size_t dims() const noexcept;
   [[nodiscard]] Metric metric() const noexcept;
   [[nodiscard]] const IndexParams& params() const noexcept;
+  /// During inserts, counts the vectors whose links are complete enough to be found.
   /// O(size()) to compute (the level histogram); call it between builds and searches, not in a
   /// hot loop.
   [[nodiscard]] IndexStats stats() const;

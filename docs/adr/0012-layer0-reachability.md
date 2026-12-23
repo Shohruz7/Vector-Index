@@ -56,3 +56,11 @@ Mechanism:
   A: In-degree is local and reachability is global. Two nodes pointing only at each other both have in-degree 1 and are still unreachable. You need a global structure, and a spanning tree whose edges are never pruned is the cheapest one that's maintained incrementally.
 - **Q: What does the guarantee cost?**
   A: 8 bytes per node, and a few pinned slots per neighbour list (usually 1–2 of 32), chosen as the nearest neighbour, which the heuristic would have kept anyway. The M3 sweep measures whether recall or QPS moves.
+
+## Amendment 1 (M6, 2026-12-23): several writers
+With parallel inserts (ADR 0003) the guarantee holds after every single list update, not only after every insert:
+- A child slot is taken with compare-and-swap before the edge is made, so the cap holds.
+- `parent[id]` and the node's own lists are written before any other thread can see the node, and the parent links to it first.
+- A node can't be chosen as a parent until its own parent links to it. Until then it counts as full.
+- **Fallback:** other inserts may hold slots of nodes that aren't linked yet, so for a moment every linked node can be at the cap. The scan then retries. It always ends, because an insert that holds a slot can no longer fail and its node soon offers new slots.
+- A parent can now have a larger id than its child, because ids are handed out before nodes become visible.

@@ -125,18 +125,17 @@ TEST(SearchCounters, ExhaustiveSearchVisitsEveryNode) {
 using Ids = std::vector<std::uint32_t>;
 
 TEST(LinkStoreMemory, FlatIsTheBlockArrayPlusUpperLists) {
-  FlatLinkStore s(4, 2, 4);  // capacity 4, M 2, M0 4: 4 blocks of 1 + 4 words, 4 slot entries
-  const std::size_t fixed = (4 * 5 + 4) * sizeof(std::uint32_t);
+  FlatLinkStore s(4, 2, 4);  // capacity 4, M 2, M0 4: 4 blocks of 1 + 4 words, 4 pointers
+  const std::size_t fixed = 4 * ((5 * sizeof(std::uint32_t)) + sizeof(void*));
   EXPECT_EQ(s.memory_bytes(), fixed);
   s.add_node(0, 0);  // layer 0 lives in the block array: no new allocation
   s.set_neighbors(0, 0, Ids{1, 2, 3});
   EXPECT_EQ(s.memory_bytes(), fixed);
-  s.add_node(1, 2);  // one slot (a table of 2 upper-layer lists), lists still empty
+  s.add_node(1, 2);  // one vector of 2 blocks of 1 + M words, whatever the lists hold
+  const std::size_t upper = sizeof(Ids) + (6 * sizeof(std::uint32_t));
+  EXPECT_EQ(s.memory_bytes(), fixed + upper);
   s.set_neighbors(1, 1, Ids{0, 2});
-  s.set_neighbors(1, 2, Ids{0});
-  EXPECT_EQ(s.memory_bytes(), fixed + sizeof(std::vector<std::vector<std::uint32_t>>) +
-                                  (2 * sizeof(std::vector<std::uint32_t>)) +
-                                  (3 * sizeof(std::uint32_t)));
+  EXPECT_EQ(s.memory_bytes(), fixed + upper);
 }
 
 TEST(LinkStoreMemory, NestedIsEveryPerNodeList) {

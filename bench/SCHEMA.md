@@ -65,7 +65,8 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
   "config": {"k": 10, "threads": 1, "runs": 3, "warmup": 1,
              "min_sample_seconds": 1.0,           // each QPS sample repeats the queries until ≥ this
              "spread_threshold": 0.10, "max_reruns": 2,
-             "M": 16, "ef_construction": 200, "seed": 100},
+             "M": 16, "ef_construction": 200, "seed": 100,
+             "build_threads": 1},                 // M6, vindex only; absent = 1. > 1: not reproducible
   "build_seconds": 523.1,
   "build_stats": {"size": 1000000, "top_level": 4, "parent_fallbacks": 0,
                   "level_counts": […]},           // vindex only; null otherwise

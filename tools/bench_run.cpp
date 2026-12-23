@@ -385,7 +385,7 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
                          .capacity = base.rows(),
                          .seed = args.seed});
   const auto build_start = Clock::now();
-  index.add_batch(base);
+  index.add_batch(base, args.build_threads);
   const double build_seconds = seconds_since(build_start);
   const IndexStats stats = index.stats();
 
@@ -479,6 +479,7 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
         {"M", args.m},
         {"ef_construction", args.ef_construction},
         {"seed", args.seed},
+        {"build_threads", args.build_threads},
         {"max_queries", args.max_queries ? nlohmann::json(*args.max_queries) : nullptr},
         {"timing", "batch QPS; per-query latency"}}},
       {"build_seconds", build_seconds},
@@ -526,8 +527,11 @@ fs::path default_output_path(const BenchArgs& args, const nlohmann::json& env) {
   std::erase(date, '-');
   date = date.substr(0, 8);
   if (args.algorithm == "hnsw") {
-    return args.out_dir / std::format("vindex-hnsw-{}-M{}-efc{}{}-{}-{}.json", args.dataset, args.m,
-                                      args.ef_construction, args.variant.suffix(), date, sha);
+    return args.out_dir /
+           std::format("vindex-hnsw-{}-M{}-efc{}{}{}-{}-{}.json", args.dataset, args.m,
+                       args.ef_construction, args.variant.suffix(),
+                       args.build_threads > 1 ? std::format("-bt{}", args.build_threads) : "", date,
+                       sha);
   }
   return args.out_dir /
          std::format("bruteforce-{}-t{}-{}-{}.json", args.dataset, args.threads, date, sha);

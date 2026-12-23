@@ -51,6 +51,20 @@ RC_GTEST_PROP(HnswProperty, InvariantsHoldAfterEveryInsert, ()) {
   }
 }
 
+RC_GTEST_PROP(HnswProperty, ParallelBuildsKeepInvariantsAndEveryVector, ()) {
+  const Case c = gen_case();
+  const auto threads = *rc::gen::inRange<std::size_t>(2, 9);
+  Index idx(IndexParams{.dims = c.dims,
+                        .metric = c.metric,
+                        .m = c.m,
+                        .ef_construction = c.ef_construction,
+                        .capacity = c.n,
+                        .seed = c.seed});
+  idx.add_batch(c.data, threads);
+  RC_ASSERT(vindex::test::check_invariants(IndexInternals::graph(idx), true) == "");
+  RC_ASSERT(idx.search(c.data.row(0), c.n, c.n).size() == c.n);
+}
+
 RC_GTEST_PROP(HnswProperty, ExhaustiveSearchEqualsBruteForce, ()) {
   const Case c = gen_case();
   Index idx(IndexParams{.dims = c.dims,

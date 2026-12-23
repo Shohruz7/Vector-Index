@@ -1,9 +1,11 @@
 // Loader tests on tiny handcrafted files written into a per-test temp directory.
 #include <gtest/gtest.h>
+#include <unistd.h>  // getpid: ctest may run tests in parallel
 
 #include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <initializer_list>
 #include <string>
@@ -57,7 +59,7 @@ class LoaderTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    dir_ = fs::temp_directory_path() / (std::string("vindex-loader-") + info->name());
+    dir_ = fs::temp_directory_path() / std::format("vindex-loader-{}-{}", info->name(), ::getpid());
     fs::remove_all(dir_);
     fs::create_directories(dir_);
   }

@@ -18,7 +18,7 @@ Reviewer subagent on `223a886..ee0e26f`: 3 blocking, 4 should-fix, 4 nits. No bu
 2. `src/distance/dispatch.cpp`: selection, and the function-local `static`.
 3. `src/distance/kernels.hpp` header comment and `scripts/check_simd_symbols.sh`: why inline functions in AVX files are dangerous.
 
-## On the first CI run, check that
+## Checked on the first CI run (PR #10): all three held
 - the SDE step shows the AVX-512 tests as `OK`, not skipped;
 - the perf job prints `kernel: avx2` and "NOT COMPARED" (expected on this PR only);
 - the ARM clang job lints `neon.cpp`.

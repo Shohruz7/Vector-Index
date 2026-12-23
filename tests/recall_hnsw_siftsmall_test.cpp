@@ -12,11 +12,13 @@
 // The assertion is exactly 0.969 at ef=16. The test prints the full curve.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <optional>
 #include <string>
 
 #include "graph_invariants.hpp"
@@ -43,18 +45,45 @@ double recall_at(const vindex::Index& index, const vindex::Matrix<float>& querie
   return vindex::recall_at_k(ids, gt, k);
 }
 
+/// FNV-1a over everything that defines the graph: entry point, levels, parents and lists.
+template <class Graph>
+std::uint64_t graph_digest(const Graph& g) {
+  std::uint64_t h = 14695981039346656037U;
+  const auto mix = [&h](std::uint64_t x) { h = (h ^ x) * 1099511628211U; };
+  mix(g.entry_point());
+  for (std::uint32_t id = 0; id < g.size(); ++id) {
+    mix(g.level(id));
+    mix(g.parent(id));
+    for (std::size_t lc = 0; lc <= g.level(id); ++lc) {
+      const auto list = g.neighbors(id, lc);
+      mix(list.size());
+      for (const std::uint32_t n : list) {
+        mix(n);
+      }
+    }
+  }
+  return h;
+}
+
 constexpr std::size_t asserted_ef = 16;
+
+std::optional<std::string> missing_siftsmall(const fs::path& dir) {
+  for (const char* file :
+       {"siftsmall_base.fvecs", "siftsmall_query.fvecs", "siftsmall_groundtruth.ivecs"}) {
+    if (auto why = vindex::test::missing_data(dir / file)) {
+      return why;
+    }
+  }
+  return std::nullopt;
+}
 
 TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
 #ifndef NDEBUG
   GTEST_SKIP() << "unoptimised build (66 s under ASan); runs in the release and tsan builds";
 #endif
   const fs::path dir = vindex::test::data_dir() / "siftsmall";
-  for (const char* file :
-       {"siftsmall_base.fvecs", "siftsmall_query.fvecs", "siftsmall_groundtruth.ivecs"}) {
-    if (const auto why = vindex::test::missing_data(dir / file)) {
-      GTEST_SKIP() << *why;
-    }
+  if (const auto why = missing_siftsmall(dir)) {
+    GTEST_SKIP() << *why;
   }
   const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
   const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
@@ -79,6 +108,44 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   // Exact: SIFT distances don't round, so every kernel builds the same graph (ADR 0002).
   EXPECT_NEAR(recall_at(index, queries, gt, asserted_ef), 0.969, 1e-9) << "at ef=" << asserted_ef;
   EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");
+  // One thread must keep building exactly the graph it built before M6 (recorded at 35c4a6f).
+  EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(index)), 6757497226474417450U);
+}
+
+// M6: timing changes the graph a parallel build makes, but not how good it is.
+TEST(RecallHnswSiftsmall, ParallelBuildsMatchSingleThreadRecall) {
+#ifndef NDEBUG
+  GTEST_SKIP() << "unoptimised build; runs in the release and tsan builds";
+#endif
+  const fs::path dir = vindex::test::data_dir() / "siftsmall";
+  if (const auto why = missing_siftsmall(dir)) {
+    GTEST_SKIP() << *why;
+  }
+  const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
+  const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
+  const auto gt = vindex::load_ivecs(dir / "siftsmall_groundtruth.ivecs");
+  const vindex::IndexParams params{
+      .dims = 128, .m = 16, .ef_construction = 200, .capacity = base.rows(), .seed = 100};
+  vindex::Index single(params);
+  single.add_batch(base);
+  constexpr std::array<std::size_t, 5> efs{10, 16, 32, 64, 128};
+  constexpr int builds = 5;
+  std::array<double, efs.size()> mean{};
+  for (int build = 0; build < builds; ++build) {
+    vindex::Index parallel(params);
+    parallel.add_batch(base, 8);
+    EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(parallel), true), "");
+    for (std::size_t e = 0; e < efs.size(); ++e) {
+      const double recall = recall_at(parallel, queries, gt, efs[e]);
+      EXPECT_GE(recall, recall_at(single, queries, gt, efs[e]) - 0.02) << "ef " << efs[e];
+      mean[e] += recall / builds;
+    }
+  }
+  // The mean, because one build of 10K vectors can move by more than 0.01 on its own: so does a
+  // single-threaded one with another seed (docs/progress/M6-concurrency/results.md).
+  for (std::size_t e = 0; e < efs.size(); ++e) {
+    EXPECT_NEAR(mean[e], recall_at(single, queries, gt, efs[e]), 0.01) << "ef " << efs[e];
+  }
 }
 
 }  // namespace

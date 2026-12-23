@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "graph/hnsw.hpp"
@@ -17,6 +18,13 @@ struct GraphTestAccess {
     std::vector<std::vector<std::uint32_t>> lists;  // [layer], layers 0..level
   };
 
+  /// (id, level) after a trip through the packed entry-point word.
+  template <class G>
+  static std::pair<std::uint32_t, std::size_t> repack(G& g, std::uint32_t id, std::size_t level) {
+    g.shared_->entry = G::pack({.id = id, .level = level});
+    return {g.entry_now().id, g.entry_now().level};
+  }
+
   /// Makes `g` hold exactly `nodes` (ids 0..n-1) with `entry` as the entry point. The ADR 0012
   /// tree is not set up: the result is for searching only.
   template <class G>
@@ -26,12 +34,12 @@ struct GraphTestAccess {
       g.links_.add_node(id, n.level);
       g.levels_[id] = static_cast<std::uint8_t>(n.level);
       for (std::size_t lc = 0; lc <= n.level; ++lc) {
-        g.links_.replace_neighbors(id, lc, std::vector<std::uint32_t>(n.lists.at(lc)));
+        g.links_.set_neighbors(id, lc, n.lists.at(lc));
       }
     }
-    g.size_ = nodes.size();
-    g.entry_ = entry;
-    g.top_ = nodes.at(entry).level;
+    g.shared_->ids = nodes.size();
+    g.shared_->size = nodes.size();
+    g.shared_->entry = G::pack({.id = entry, .level = nodes.at(entry).level});
   }
 };
 

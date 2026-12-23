@@ -116,8 +116,12 @@ class Matrix {
  private:
   void check_row(std::size_t i) const {
     if (i >= rows_) {
-      throw InvalidArgument(std::format("Matrix::row: index {} out of range ({} rows)", i, rows_));
+      throw_bad_row(i);
     }
+  }
+  // Out of line: with the formatting inside, gcc 15 stops inlining row() into distance loops.
+  [[noreturn, gnu::noinline]] void throw_bad_row(std::size_t i) const {
+    throw InvalidArgument(std::format("Matrix::row: index {} out of range ({} rows)", i, rows_));
   }
 
   std::unique_ptr<T, detail::AlignedDelete> data_;  // rows_ * stride_ elements
