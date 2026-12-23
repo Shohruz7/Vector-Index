@@ -59,3 +59,6 @@ Why: layer 0 carries nearly all the traffic, and a fixed block per id is the che
   A: Clearing is O(n) per query even though a query only touches a few thousand nodes. A stamped array makes reset O(1) (`++epoch`) and only clears everything when the 32-bit epoch wraps, about once per 4 billion queries.
 - **Q: How did you prove the optimisation didn't change results?**
   A: The old structures are kept as compile-time variants, and a test asserts every variant returns identical results on the same graph. The M4 benchmark then measures the speed difference at unchanged recall.
+
+## Amendment 1 (M6, 2026-12-23): fixed upper-layer blocks
+For concurrent readers (ADR 0003), a node's upper-layer lists are no longer growable vectors. Each node with level ≥ 1 owns one block of `level × (1 + M)` words, allocated when the node is added and never moved. Level-0 nodes now pay an 8 B pointer instead of a 4 B slot: 4 MB more per million vectors.

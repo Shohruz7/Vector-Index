@@ -42,7 +42,7 @@ How a reader reads a neighbour list while a writer may change it:
 - **Order:** the writer gate first, then at most one of the other locks at a time. Nobody waits for the gate while holding another lock, so deadlock is impossible. `add_batch`'s workers don't take the gate: the calling thread holds it for them.
 
 **Storage**
-- Layer 0 keeps its flat blocks. Words are read and written through `std::atomic_ref`: ids with acquire/release.
+- Layer 0 keeps its flat blocks. Every word (count and ids) is a `std::atomic<std::uint32_t>`, read with acquire and written with release; the count is written last. (The draft said `std::atomic_ref`; plain atomics give the same loads without `const_cast`.)
 - An upper-layer list gets fixed-size storage when its node is admitted, before any other thread can see the node. Nothing a reader can reach is moved or freed.
 
 **Insert, in this order**

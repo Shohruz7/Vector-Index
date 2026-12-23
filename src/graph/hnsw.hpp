@@ -212,7 +212,7 @@ class HnswGraph {
   [[nodiscard]] std::uint32_t entry_point() const noexcept { return entry_; }
   [[nodiscard]] std::size_t top_level() const noexcept { return top_; }
   [[nodiscard]] std::size_t level(std::uint32_t id) const { return levels_.at(id); }
-  [[nodiscard]] std::span<const std::uint32_t> neighbors(std::uint32_t id, std::size_t lc) const {
+  [[nodiscard]] auto neighbors(std::uint32_t id, std::size_t lc) const {
     return links_.neighbors(id, lc);
   }
   [[nodiscard]] std::size_t max_degree(std::size_t lc) const { return links_.max_degree(lc); }
@@ -290,11 +290,11 @@ class HnswGraph {
       }
       candidates.pop();
       stats.hop(lc);
-      const std::span<const std::uint32_t> list = links_.neighbors(c.second, lc);
+      const auto list = links_.neighbors(c.second, lc);
       Prefetch::before_scan(list, vectors);
       for (std::size_t i = 0; i < list.size(); ++i) {
         Prefetch::before_visit(list, i, vectors);
-        const std::uint32_t e = list[i];
+        const std::uint32_t e = id_at(list, i);
         if (!visited.insert(e)) {
           continue;
         }
@@ -370,11 +370,9 @@ class HnswGraph {
   [[nodiscard]] std::vector<std::uint32_t> linked_list(std::uint32_t n, std::uint32_t id,
                                                        std::uint32_t id_parent, std::size_t lc,
                                                        const Matrix<float>& vectors) const {
-    const std::span<const std::uint32_t> current = links_.neighbors(n, lc);
-    std::vector<std::uint32_t> list;
-    list.reserve(current.size() + 1);
-    list.assign(current.begin(), current.end());
-    list.push_back(id);
+    const auto current = links_.neighbors(n, lc);
+    std::vector<std::uint32_t> list(current.size() + 1, id);  // id stays last
+    std::ranges::copy(current, list.begin());
     if (list.size() <= links_.max_degree(lc)) {
       return list;
     }

@@ -149,7 +149,7 @@ class LinkStoreTest : public ::testing::Test {};
 using LinkStores = ::testing::Types<FlatLinkStore, NestedLinkStore>;
 TYPED_TEST_SUITE(LinkStoreTest, LinkStores);
 
-std::vector<std::uint32_t> as_vector(std::span<const std::uint32_t> s) {
+std::vector<std::uint32_t> as_vector(const vindex::graph::NeighborRange auto& s) {
   return {s.begin(), s.end()};
 }
 
