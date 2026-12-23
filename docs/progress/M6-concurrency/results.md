@@ -22,7 +22,7 @@ The single-thread graph is identical (pinned digest) on the Mac and on Linux x86
 
 Building in parallel moves recall less than changing the seed does. The 2-thread builds really are parallel although their recall never moves: 10 of 10 had different graphs, but only about 140 of the 10,000 nodes had different layer-0 lists (4 threads: 410, 8 threads: 856).
 
-**One build did miss the 0.01 limit:** in a Linux arm64 container, an 8-thread build scored 0.957 against 0.969 at ef 16 (and 0.011 lower at ef 10 and ef 32). That is ADR 0003's revisit trigger if it is read per build. The test now requires the mean of 5 builds within 0.01 and every build within 0.02. **The human still has to approve that reading.**
+**One build did miss the 0.01 limit:** in a Linux arm64 container, an 8-thread build scored 0.957 against 0.969 at ef 16 (and 0.011 lower at ef 10 and ef 32). That is ADR 0003's revisit trigger if it is read per build. The test now requires the mean of 5 builds within 0.01 and every build within 0.02. The human approved this rule on 2026-12-23.
 
 ## Do the tests catch real bugs?
 Eight deliberate bugs were each put into a copy of the code, and the concurrency tests failed for all eight: no writer gate in `add`, none in `add_batch`, no link lock, unlinked nodes allowed as parents, child edges not protected, non-atomic child slots, entry point overwritten, and own lists written after publishing.

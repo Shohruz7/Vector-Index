@@ -12,8 +12,6 @@ No data race, lost link, deadlock or reachability bug found by reading the code.
 - added a property test over random data and thread counts, and an entry-point packing test;
 - `add_link` is `noexcept`, and some doc comments were made exact.
 
-Open: the recall criterion (mean of 5 builds, or each build), see `results.md`.
-
 ## Known limits
 - Threads that call `add()` without a pause can keep `add_batch()` waiting (`std::shared_mutex` may prefer readers).
 - An `add()` that runs out of memory while others run can lose one slot of capacity.

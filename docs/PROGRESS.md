@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M6 (concurrency), task file [`tasks/M6.md`](tasks/M6.md). Code, tests and review fixes are done on `task/M6-concurrency` (see [`progress/M6-concurrency/`](progress/M6-concurrency/summary.md)). Left: the SIFT1M build speedup curve (needs approval), the recall criterion wording (needs a decision), push and CI.
+**Current task:** M6 (concurrency), task file [`tasks/M6.md`](tasks/M6.md). Code, tests and review fixes are done on `task/M6-concurrency` (see [`progress/M6-concurrency/`](progress/M6-concurrency/summary.md)). Left: the SIFT1M build speedup curve (approved) and CI on PR #11.
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done

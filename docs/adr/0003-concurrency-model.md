@@ -75,7 +75,7 @@ How a reader reads a neighbour list while a writer may change it:
   - every buffer needed in step 5 must be reserved in step 2, so that linking can't fail halfway;
   - ADR 0012 needs an amendment pointing here, and ADR 0001 a line on upper-layer storage.
 - Revisit if:
-  - an 8-thread build loses more than 0.01 recall on siftsmall;
+  - 8-thread builds lose more than 0.01 recall on siftsmall on average over 5 builds, or more than 0.02 in any one (approved by the human on 2026-12-23; the first version said 0.01 for a single build);
   - the callgrind gate or before/after timings show a single-thread cost above 5%;
   - lock contention limits build speedup (then use more locks, or one per node);
   - M9's deletes need to change `parent` (then the "never changes" rule breaks, and the pruning argument must be redone).
