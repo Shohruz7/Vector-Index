@@ -1,7 +1,7 @@
 # 0003. Concurrency model and lock ordering
 
-Status: proposed
-Date: 2026-12-23
+Status: accepted
+Date: 2026-12-23 (accepted 2026-12-23)
 
 ## Context
 M6 adds parallel builds and searches that run during inserts. Today everything assumes one thread. `docs/tasks/M6.md` lists the eight places that break.
@@ -33,7 +33,7 @@ How a reader reads a neighbour list while a writer may change it:
    - Cost to switch later: high.
 
 ## Decision
-Proposed: **Option 2.** Searches outnumber inserts, and HNSW search is approximate anyway: missing one link for a moment costs a little recall, not correctness.
+**Option 2**, accepted by the human on 2026-12-23. Searches outnumber inserts, and HNSW search is approximate anyway: missing one link for a moment costs a little recall, not correctness.
 
 **Locks**
 - **Link locks:** a fixed array of `std::mutex`, chosen by `id % count` (SPEC §6.4). A writer holds one while it reads, recomputes and rewrites one node's list.

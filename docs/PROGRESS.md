@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** M6 (concurrency), draft task file [`tasks/M6.md`](tasks/M6.md). Blocked until the human approves it and accepts [ADR 0003](adr/0003-concurrency-model.md) (proposed); no code before that.
+**Current task:** M6 (concurrency), task file [`tasks/M6.md`](tasks/M6.md), approved 2026-12-23; [ADR 0003](adr/0003-concurrency-model.md) accepted. Next: approve the implementation plan.
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -41,6 +41,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | M5 is f32 only; int8 kernels move to M7, where they are first used. AVX-512 is tested in CI under Intel SDE (licence and download still to be checked). The callgrind gate builds the PR and its merge base in one job, with no stored baseline | — ([`tasks/M5.md`](tasks/M5.md)) |
 | 2026-12-23 | Hand-written intrinsics, one file per target, dispatched at run time through function pointers; kernels take raw pointers inside `src/distance/` only | [0002](adr/0002-simd-strategy.md) (accepted) |
 | 2026-12-23 | Dispatch stays per distance call: it costs over 5% of a 128-dim call but about 0.3 µs per query. ADR 0002's limit is now 1% of a query. SIMD does not explain FAISS's M3b lead on the Mac: it saves about 1 µs of a 23 µs gap (estimate) | [0002](adr/0002-simd-strategy.md), [M5 results](progress/M5-simd/results.md) |
+| 2026-12-23 | Searches read neighbour lists with atomic loads and never lock; writers lock one node at a time; a new node is linked to its fixed parent first, so layer 0 stays strongly connected | [0003](adr/0003-concurrency-model.md) (accepted) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
