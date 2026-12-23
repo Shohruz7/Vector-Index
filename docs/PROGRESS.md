@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Current task:** none; M4 closed 2026-12-12. Next: M5 (SIMD distance kernels), starting with `/task M5`.
+**Current task:** M5a (SIMD kernels, dispatch, CI), task file [`tasks/M5.md`](tasks/M5.md), approved 2026-12-23. [ADR 0002](adr/0002-simd-strategy.md) (SIMD strategy) is accepted; next is the implementation plan (`/milestone M5a`).
 Details per milestone: [`docs/progress/`](progress/README.md).
 
 ## Done
@@ -13,8 +13,9 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 
 ## Next
-1. **M5:** SIMD distance kernels (AVX2, AVX-512, NEON) with runtime dispatch, each property-tested against scalar (SPEC §14). This is also the likely cause of FAISS's M3b lead.
-2. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
+1. **M5a:** AVX2, AVX-512 and NEON kernels with runtime dispatch, each property-tested against scalar (SPEC §14).
+2. **M5b:** micro-benchmarks, `kernel=scalar` variant, callgrind gate. Also tests whether SIMD explains FAISS's M3b lead: on ARM the compiler already vectorises our scalar kernels, so it may not.
+3. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -37,6 +38,8 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-10 | macOS Low Power Mode is recorded and makes a session not citable (it was on during the M4 probes and probably during M3b) | [0010](adr/0010-benchmark-methodology.md) (applied in M4a) |
 | 2026-12-11 | M4 measures two prefetch strategies (next neighbour, SPEC §6.1; all neighbours before any distance), chosen after the 200K probe; the ablation session adds one FAISS unit so both libraries' counters come from one session. Equal-`ef` comparison is allowed only between variants proven to return identical ids | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
 | 2026-12-12 | Ablation grids may run in round-robin rounds, each variant paired with the same round's default. Three Mac SIFT1M sessions failed the drift check, so the citable ablation and the default decision move to the AWS run (M12); defaults stay unchanged | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 3) |
+| 2026-12-23 | M5 is f32 only; int8 kernels move to M7, where they are first used. AVX-512 is tested in CI under Intel SDE (licence and download still to be checked). The callgrind gate builds the PR and its merge base in one job, with no stored baseline | — ([`tasks/M5.md`](tasks/M5.md)) |
+| 2026-12-23 | Hand-written intrinsics, one file per target, dispatched at run time through function pointers; kernels take raw pointers inside `src/distance/` only | [0002](adr/0002-simd-strategy.md) (accepted) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
