@@ -113,7 +113,7 @@ GraphParams params(std::size_t capacity, std::size_t m, std::size_t cap = 0) {
 TEST(HnswGraph, EntryPointWordKeepsIdAndLevelApart) {
   Graph g(params(4, 2));
   using Entry = std::pair<std::uint32_t, std::size_t>;
-  for (const Entry e :
+  for (const Entry& e :
        {Entry{0, 0}, Entry{0xFFFFFFFEU, 0}, Entry{0, 255}, Entry{0xFFFFFFFEU, 255}}) {
     EXPECT_EQ(vindex::graph::GraphTestAccess::repack(g, e.first, e.second), e);
   }
