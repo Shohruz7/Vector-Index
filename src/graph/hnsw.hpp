@@ -9,8 +9,9 @@
 //  - ADR 0012: layer 0 keeps a protected bidirectional spanning tree, so it is strongly connected
 //    after every insert and no node can become unreachable.
 //  - ADR 0003: with the FlatLinkStore, any number of search() and link() calls may run at once.
-//    Searches take no locks; link() locks one node's list at a time. The order of the steps in
-//    link() is what keeps every visible node complete and reachable: don't reorder them.
+//    Searches take no graph locks (only the scratch pool's, for a moment); link() locks one node's
+//    list at a time. The order of the steps in link() is what keeps every visible node complete and
+//    reachable: don't reorder them.
 //
 // The graph does not own vectors: every call takes the Matrix that holds them (row id = node id).
 // Candidates are (distance, id) pairs compared lexicographically everywhere, so ties are
@@ -481,8 +482,10 @@ class HnswGraph {
   // Adds the link n -> id on layer lc, shrinking n's list with the heuristic if it overflows. On
   // layer 0, n's tree edges (to its parent and to its children) are kept first (ADR 0012). The
   // new list is computed from the current one under n's lock, so no concurrent link is lost.
+  // noexcept: a half-published insert can't be undone, so stopping is the only safe outcome.
+  // NOLINTNEXTLINE(bugprone-exception-escape): buffers are pre-sized; only a broken mutex throws
   void add_link(std::uint32_t n, std::uint32_t id, std::size_t lc, const Matrix<float>& vectors,
-                LinkScratch& s) {
+                LinkScratch& s) noexcept {
     const std::scoped_lock lock(link_locks_[n % link_locks_.size()]);
     const auto current = links_.neighbors(n, lc);
     s.list.resize(current.size());

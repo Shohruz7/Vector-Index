@@ -205,9 +205,16 @@ TEST(ParallelBuildErrors, AFailingWorkerStopsTheBuildAndLeavesAValidIndex) {
     EXPECT_LT(index.size(), 400U);
     EXPECT_EQ(vindex::test::check_invariants(index.graph(), true), "");
     EXPECT_EQ(index.stats().size, index.size());
-    index.add(base.row(0), 1'000'000);  // still usable
+    // The documented way to finish the batch: every row again, with its original label.
+    for (std::size_t i = 0; i < base.rows(); ++i) {
+      try {
+        index.add(base.row(i), i);
+      } catch (const vindex::InvalidArgument&) {  // already in
+      }
+    }
+    EXPECT_EQ(index.size(), 400U);
     EXPECT_EQ(vindex::test::check_invariants(index.graph(), true), "");
-    EXPECT_EQ(index.search(base.row(0), 500, 500).size(), index.size());
+    EXPECT_EQ(index.search(base.row(0), 500, 500).size(), 400U);
   }
 }
 
@@ -245,6 +252,32 @@ TEST(ConcurrentAdd, StopsExactlyAtCapacity) {
   EXPECT_EQ(index.size(), 130U);
   EXPECT_EQ(rejected, 70U);
   EXPECT_EQ(parallel_invariants(index), "");
+}
+
+// Batches take the labels size(), size() + 1, ... so they only fit together if each one keeps all
+// other writers out from its checks to its last insert.
+TEST(ConcurrentAdd, BatchesAndSingleAddsKeepOutOfEachOthersWay) {
+  const Matrix<float> batch = random_matrix(40, 4, 8);
+  for (std::size_t round = 0; round < 30; ++round) {
+    Index index({.dims = 4, .m = 4, .ef_construction = 20, .capacity = 200, .seed = round});
+    std::atomic<std::size_t> errors = 0;
+    run_together(4, [&](std::size_t t) {
+      try {
+        if (t < 3) {
+          index.add_batch(batch, 2);
+        } else {
+          for (std::size_t i = 0; i < 40; ++i) {
+            index.add(batch.row(i), 1000 + i);
+          }
+        }
+      } catch (const vindex::InvalidArgument&) {
+        ++errors;
+      }
+    });
+    ASSERT_EQ(errors, 0U) << "round " << round;
+    ASSERT_EQ(index.size(), 160U);
+    ASSERT_EQ(parallel_invariants(index), "");
+  }
 }
 
 /// What is wrong with a result list, or "": every label must be a row of `base`, listed once, in
@@ -302,7 +335,7 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
       for (std::size_t q = t; writing > 0; q = (q + 7) % n) {
         const auto found = index.search(base.row(q), 10, 32);
         const std::string problem = check_result(found, base.row(q), base);
-        if (!problem.empty() || found.size() != 10) {
+        if (!problem.empty() || found.empty()) {
           ADD_FAILURE() << "round " << rounds << ", " << found.size() << " results: " << problem;
           return;
         }

@@ -1,8 +1,9 @@
 #pragma once
 
 // The public HNSW index (SPEC §5). Any number of threads may use one Index at once,
-// in any mix of calls: searches never wait, add() calls run side by side, and add_batch() waits for
-// other writers and keeps them out until it returns (ADR 0003). Only moving, assigning and
+// in any mix of calls: searches never wait for inserts, add() calls run side by side, and
+// add_batch() waits for other writers and keeps them out until it returns (ADR 0003). Threads that
+// call add() without a pause can keep add_batch() waiting. Only moving, assigning and
 // destroying an Index need it to be unused.
 
 #include <cstddef>
@@ -87,18 +88,22 @@ class Index {
   /// squared norm exceeds FLT_MAX / 4 (distances could overflow), a duplicate label, the reserved
   /// label no_label, or a full index. Whatever it throws (std::bad_alloc included), the index is
   /// unchanged; only if it runs out of memory while other add() calls are running may it use up
-  /// one slot of capacity.
+  /// one slot of capacity. A label counts as taken while its own add() is still running.
   void add(std::span<const float> vector, std::uint64_t label);
 
   /// Adds every row of `vectors` with labels size(), size() + 1, ... (in row order). All checks
   /// run before the first insert, so on InvalidArgument nothing was added. On any other exception
-  /// (out of memory), the rows inserted so far stay.
+  /// (out of memory, or a thread that can't start), the rows inserted so far stay. With one thread
+  /// those are the first rows; with more they can be any of them, so labels may have gaps. To
+  /// finish the batch, add() each row with the label it would have had (the size() before the call
+  /// plus its row number) and ignore the duplicate-label errors.
   ///
   /// With threads > 1 the calling thread and threads - 1 others share the work. The graph then
   /// depends on their timing, so it differs from run to run.
   void add_batch(const Matrix<float>& vectors, std::size_t threads = 1);
 
-  /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order.
+  /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order
+  /// (in a parallel batch, the order in which the threads took the rows).
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
   /// on a value add() would reject. While inserts run, a vector still being inserted may
   /// or may not be returned, and a finished one may be missed for a moment; whatever is returned is

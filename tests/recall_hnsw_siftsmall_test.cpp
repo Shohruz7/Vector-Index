@@ -136,7 +136,9 @@ TEST(RecallHnswSiftsmall, ParallelBuildsMatchSingleThreadRecall) {
     parallel.add_batch(base, 8);
     EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(parallel), true), "");
     for (std::size_t e = 0; e < efs.size(); ++e) {
-      mean[e] += recall_at(parallel, queries, gt, efs[e]) / builds;
+      const double recall = recall_at(parallel, queries, gt, efs[e]);
+      EXPECT_GE(recall, recall_at(single, queries, gt, efs[e]) - 0.02) << "ef " << efs[e];
+      mean[e] += recall / builds;
     }
   }
   // The mean, because one build of 10K vectors can move by more than 0.01 on its own: so does a
