@@ -8,6 +8,7 @@
 // pointer chase. Upper layers (about 1/M of the nodes): one fixed block of the same shape per node
 // with level >= 1, reached through a per-node pointer.
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cstddef>
@@ -57,6 +58,10 @@ class FlatLinkStore {
     return loaded(words.subspan(1, words[0].load(std::memory_order_acquire)));
   }
 
+  /// Every list already has room for max_degree ids.
+  static void reserve_neighbors(std::uint32_t /*id*/, std::size_t /*level*/,
+                                std::size_t /*n*/) noexcept {}
+
   /// Replaces id's list on `level` (node already added at that level). Does not allocate and
   /// cannot throw: this is the commit step of an insert. Precondition: list.size() <= max_degree.
   void replace_neighbors(std::uint32_t id, std::size_t level,
@@ -81,7 +86,7 @@ class FlatLinkStore {
     std::size_t bytes =
         (layer0_.capacity() * sizeof(Word)) + (upper_.capacity() * sizeof(upper_[0]));
     for (const auto& block : upper_) {
-      bytes += block ? sizeof(*block) + (block->capacity() * sizeof(Word)) : 0;
+      bytes += block ? sizeof(std::vector<Word>) + (block->capacity() * sizeof(Word)) : 0;
     }
     return bytes;
   }
@@ -133,13 +138,22 @@ class NestedLinkStore {
     return lists_[id][level];
   }
 
+  /// Makes room for a list of min(n, max_degree) ids.
+  void reserve_neighbors(std::uint32_t id, std::size_t level, std::size_t n) {
+    lists_[id][level].reserve(std::min(n, max_degree(level)));
+  }
+
+  /// Precondition: reserve_neighbors() made room, so this does not allocate.
+  // NOLINTNEXTLINE(bugprone-exception-escape): assign() only allocates beyond the capacity
   void replace_neighbors(std::uint32_t id, std::size_t level,
-                         std::vector<std::uint32_t>&& list) noexcept {
-    assert(list.size() <= max_degree(level) && level < lists_[id].size());
-    lists_[id][level] = std::move(list);
+                         const std::vector<std::uint32_t>& list) noexcept {
+    assert(list.size() <= max_degree(level) && level < lists_[id].size() &&
+           list.size() <= lists_[id][level].capacity());
+    lists_[id][level].assign(list.begin(), list.end());
   }
 
   void set_neighbors(std::uint32_t id, std::size_t level, std::span<const std::uint32_t> ids) {
+    reserve_neighbors(id, level, ids.size());
     replace_neighbors(id, level, std::vector<std::uint32_t>(ids.begin(), ids.end()));
   }
 

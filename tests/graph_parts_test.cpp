@@ -167,6 +167,7 @@ TYPED_TEST(LinkStoreTest, Layer0ListsAreIsolated) {
   EXPECT_TRUE(s.neighbors(3, 0).empty());
   s.set_neighbors(1, 0, std::vector<std::uint32_t>{2});  // shrinking really shrinks
   EXPECT_EQ(as_vector(s.neighbors(1, 0)), (std::vector<std::uint32_t>{2}));
+  s.reserve_neighbors(3, 0, 2);
   s.replace_neighbors(3, 0, std::vector<std::uint32_t>{0, 1});
   EXPECT_EQ(as_vector(s.neighbors(3, 0)), (std::vector<std::uint32_t>{0, 1}));
 }

@@ -39,12 +39,13 @@ std::uint32_t id_at(const NeighborRange auto& list, std::size_t i) {
 template <class S>
 concept LinkStore =
     std::constructible_from<S, std::size_t, std::size_t, std::size_t> &&  // (capacity, M, M0)
-    requires(S s, const S cs, std::uint32_t id, std::size_t level,
-             std::vector<std::uint32_t>&& list) {
+    requires(S s, const S cs, std::uint32_t id, std::size_t level, std::size_t n,
+             const std::vector<std::uint32_t>& list) {
       s.add_node(id, level);  // may throw; resets id's lists on levels 0..level
       { cs.max_degree(level) } noexcept -> std::same_as<std::size_t>;
       { cs.neighbors(id, level) } -> NeighborRange;
-      { s.replace_neighbors(id, level, std::move(list)) } noexcept;  // the insert's commit step
+      s.reserve_neighbors(id, level, n);                  // may throw; replace may then hold n ids
+      { s.replace_neighbors(id, level, list) } noexcept;  // the insert's commit step
       // Heap bytes held (allocated capacity, not just size). O(nodes): not for hot loops.
       { cs.memory_bytes() } noexcept -> std::same_as<std::size_t>;
     };

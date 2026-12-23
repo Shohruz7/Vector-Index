@@ -26,12 +26,12 @@ struct GraphTestAccess {
       g.links_.add_node(id, n.level);
       g.levels_[id] = static_cast<std::uint8_t>(n.level);
       for (std::size_t lc = 0; lc <= n.level; ++lc) {
-        g.links_.replace_neighbors(id, lc, std::vector<std::uint32_t>(n.lists.at(lc)));
+        g.links_.set_neighbors(id, lc, n.lists.at(lc));
       }
     }
-    g.size_ = nodes.size();
-    g.entry_ = entry;
-    g.top_ = nodes.at(entry).level;
+    g.shared_->ids = nodes.size();
+    g.shared_->size = nodes.size();
+    g.shared_->entry = G::pack({.id = entry, .level = nodes.at(entry).level});
   }
 };
 
