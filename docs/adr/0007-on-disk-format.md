@@ -76,7 +76,7 @@ All values are little-endian. Every section starts at a multiple of 64 bytes, in
 | 6 | parent per id, u32; `0xFFFFFFFF` for the root and for gaps | count × 4 |
 | 7 | label per id, u64; `UINT64_MAX` marks a gap | count × 8 |
 
-- **Unused link slots and row padding are written as zero,** so saving the same index twice gives identical bytes.
+- **Unused link slots and row padding are written as zero,** so saving the same index twice gives identical bytes. The loader checks the slots; padding inside rows is covered only by the CRC, because nothing reads it.
 - **Gaps:** an insert that failed beside others leaves an unlinked id. `UINT64_MAX` is free to mark it, because `add()` already rejects that label. A gap has level 0, no links and no parent.
 - **Child counts are not stored.** They are recomputed from the parents, so they can't disagree with them.
 - **The number of level draws is not stored.** The loader advances the level generator by `count`. Adding after a load then matches an uninterrupted build unless an earlier insert ran out of memory and gave its id back. A stored number would have to be limited anyway, since a damaged one could make the loader spin for years.
