@@ -23,6 +23,8 @@ target_link_libraries(_vindex PRIVATE vindex vindex_options)
 cmake_path(SET nanobind_include NORMALIZE ${nanobind_DIR}/../include)
 target_include_directories(_vindex SYSTEM PRIVATE ${nanobind_include} ${Python_INCLUDE_DIRS})
 install(TARGETS _vindex LIBRARY DESTINATION vindex)
+# Installed by CMake: package metadata can't name files above this directory.
+install(FILES ../LICENSE THIRD_PARTY_LICENSES DESTINATION vindex)
 
 # The stub step imports the module, which fails in a sanitizer build without a preload.
 if(NOT VINDEX_SANITIZE)

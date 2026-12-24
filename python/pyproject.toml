@@ -6,6 +6,7 @@ build-backend = "scikit_build_core.build"
 name = "vindex"
 version = "0.1.0"
 description = "HNSW vector search (Vector-Index)"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = ["numpy>=2.1"]
 
@@ -21,6 +22,26 @@ no-build-isolation-package = ["vindex"]
 build-dir = "../build/python"
 wheel.py-api = "cp312"
 wheel.packages = ["vindex"]
+
+# release.yml: one stable-ABI wheel per platform (ADR 0013).
+[tool.cibuildwheel]
+build = "cp312-*"
+skip = "*musllinux*"
+test-requires = ["pytest>=8.3"]
+# Twice: with the SIMD kernels the CPU picks, then with the scalar ones forced.
+test-command = [
+  "pytest -q {package}/tests",
+  "VINDEX_FORCE_SCALAR=1 pytest -q {package}/tests",
+]
+
+# GCC 14, which std::format needs (13+).
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+
+[tool.cibuildwheel.macos]
+# std::format needs 13.3 or 13.4, depending on Xcode.
+environment = { MACOSX_DEPLOYMENT_TARGET = "14.0" }
 
 [tool.ruff]
 line-length = 100
