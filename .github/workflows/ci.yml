@@ -152,3 +152,87 @@ jobs:
             --quant int8 --rerank-k 0,20,50,100 --runs 1 --out "$RUNNER_TEMP/int8/run.json"
           uv run python -c 'import json,sys,schema; schema.validate(json.load(open(sys.argv[1])))' \
             "$RUNNER_TEMP/int8/run.json"
+
+  # infra/scripts/run-bench.sh for real, on both architectures the benchmark machines use: the
+  # same Ubuntu, toolchain install, clone, builds and sweep. Only AWS (a directory), shutdown,
+  # systemctl and snap are faked (ADR 0014).
+  cloud-script:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the script clones this checkout and checks out its commit
+      - uses: astral-sh/setup-uv@v5
+      - name: Cache siftsmall
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
+      - name: Lint the script
+        run: uvx --from shellcheck-py shellcheck infra/scripts/run-bench.sh bench/tests/fake_aws.sh
+      - name: Run it with a directory as the bucket
+        run: |
+          ./scripts/fetch_data.sh siftsmall
+          fakes="$RUNNER_TEMP/fakes"
+          mkdir -p "$fakes" "$RUNNER_TEMP/s3/bucket/datasets"
+          cp data/downloads/siftsmall.tar.gz "$RUNNER_TEMP/s3/bucket/datasets/"
+          cp bench/tests/fake_aws.sh "$fakes/aws"
+          for name in shutdown systemctl snap; do
+            printf '#!/bin/sh\necho "%s $*"\n' "$name" >"$fakes/$name"
+          done
+          chmod +x "$fakes"/*
+          # Exit 3 (drift flagged) is accepted: shared runners are noisy.
+          # A clean PATH, so the script uses the uv and tools it installs, as a new machine does.
+          system=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          sudo env PATH="$fakes:$system" FAKE_S3="$RUNNER_TEMP/s3" BUCKET=bucket \
+            REPO_URL="$GITHUB_WORKSPACE" RUN_USER="$USER" WORK_DIR="$RUNNER_TEMP/bench" \
+            COMMIT="$(git rev-parse HEAD)" DATASET=siftsmall GRID=siftsmall-smoke \
+            RUN_ID=ci LABEL=runner bash infra/scripts/run-bench.sh || [ $? -eq 3 ]
+      - name: Check what it uploaded
+        working-directory: bench
+        run: |
+          uv run python - "$RUNNER_TEMP/s3/bucket/results/ci/runner" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          import schema
+
+          out = Path(sys.argv[1])
+          status = json.loads((out / "status.json").read_text())
+          assert status["exit_code"] in (0, 3), status
+          doc = json.loads((out / status["result"]).read_text())
+          schema.validate(doc)
+          assert doc["env"]["git_dirty"] is False, doc["env"]["git_dirty"]
+          compilers = {r["producer_env"]["compiler"] for r in doc["runs"]
+                       if r["library"]["name"] == "vindex"}
+          assert compilers and all(c.startswith("clang") for c in compilers), compilers
+          PY
+      - name: Check that the installed AWS CLI runs
+        run: '"$RUNNER_TEMP/bench/bin/aws" --version'
+      # ADR 0014: clang builds hnswlib too, not only vindex.
+      - name: Check the hnswlib compiler
+        run: |
+          for build in shipped portable; do
+            readelf -p .comment \
+              "$RUNNER_TEMP"/bench/repo/bench/.venv-hnswlib-$build/lib/python3*/site-packages/hnswlib*.so |
+              grep "clang version"
+          done
+      - name: Log
+        if: always()
+        run: sudo cat "$RUNNER_TEMP/bench/run.log" || true
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - run: make infra-check # lint, types, tests, cdk synth with cdk-nag; no AWS credentials
