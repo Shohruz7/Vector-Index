@@ -42,7 +42,7 @@ With re-rank 50 or 100, every row reaches 1.0000.
 
 **Encoding**
 - **L2:** map the data's min..max linearly to [-127, 127]. The offset cancels in `a - b`, so the integer distance times scale² approximates the real one.
-- **Inner product and cosine:** divide by one scale taken from the largest absolute value, with no offset, so the integer dot product stays proportional to the real one. The probe did not test this form.
+- **Inner product and cosine:** divide by one scale taken from the largest absolute value, with no offset, so the integer dot product stays proportional to the real one. A second probe of this form (GloVe-100, first 300 queries) gave recall@10 of 0.947 for cosine and 0.9447 for inner product on the raw vectors, and 1.0000 with re-rank 20.
 - Values outside the range (possible in queries) are clamped. If all values are equal, the scale is 1.
 - Training uses every stored vector, not a sample: it is one pass over data already in memory.
 - At most 33,286 dims, so that the largest L2 sum (254² per dimension) fits in an i32.
