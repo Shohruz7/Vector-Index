@@ -465,7 +465,7 @@ class Cloud:
                 doc = check_result(local / name, state["commit"], label)
                 target = publish(local / name, self.results, label)
                 self.log(f"{label}: {target}")
-                if doc["kind"] == "session" and doc["session"]["drift"]["flagged"]:
+                if doc.get("session", doc)["drift"]["flagged"]:  # extras have it at the top
                     self.log(f"{label}: DRIFT FLAGGED, the session is not citable: rerun it")
                     code = code or 3
             except RunFailed as e:

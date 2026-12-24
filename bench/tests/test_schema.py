@@ -208,11 +208,15 @@ def test_int8_violations_are_reported(mutate, message: str) -> None:
 
 def extras() -> dict:
     keys = ("schema_version", "env", "host")
+    runs = [int8_run(), copy.deepcopy(VALID_RUN)]
+    for run in runs:
+        run["config"]["build_threads"] = 1
     return {
         **{k: copy.deepcopy(VALID_SESSION[k]) for k in keys},
         "kind": "extras",
         "name": "extras-siftsmall",
-        "runs": [int8_run(), copy.deepcopy(VALID_RUN)],
+        "drift": copy.deepcopy(VALID_SESSION["session"]["drift"]),
+        "runs": runs,
     }
 
 
@@ -223,6 +227,13 @@ def extras() -> dict:
         (lambda d: d["runs"][1].pop("build_seconds"), "$.runs[1]: $.build_seconds: missing"),
         (lambda d: d["runs"][1].pop("env"), "$.runs[1]"),
         (lambda d: d["host"].pop("pinning"), "$.host"),
+        (lambda d: d.pop("drift"), "$.drift: missing"),
+        (lambda d: d["runs"].__setitem__(0, copy.deepcopy(VALID_SESSION)), "expected a run"),
+        (lambda d: d["runs"].__setitem__(0, copy.deepcopy(VALID)), "expected a run"),
+        (lambda d: d["runs"].__setitem__(0, 7), "expected a run"),
+        (lambda d: d["runs"][1]["config"].pop("build_threads"), "build_threads: missing"),
+        (lambda d: d["runs"][1]["env"].update(git_commit="b" * 40), "env.git_commit: differs"),
+        (lambda d: d["runs"][1]["env"].update(git_dirty=True), "env.git_dirty: differs"),
     ],
 )
 def test_extras_documents(mutate, message: str) -> None:

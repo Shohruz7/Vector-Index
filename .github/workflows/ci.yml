@@ -246,7 +246,7 @@ jobs:
               RUN_ID="ci-$1" LABEL=runner bash infra/scripts/run-bench.sh
           }
           run siftsmall-smoke "$RUNNER_TEMP/bench" || [ $? -eq 3 ]
-          run extras "$RUNNER_TEMP/bench-extras"
+          run extras "$RUNNER_TEMP/bench-extras" || [ $? -eq 3 ]
       - name: Check what it uploaded
         working-directory: bench
         run: |
@@ -265,7 +265,7 @@ jobs:
               assert doc["env"]["git_dirty"] is False, doc["env"]["git_dirty"]
               return doc
 
-          extras = result("extras", (0,))
+          extras = result("extras", (0, 3))
           assert [r["config"]["build_threads"] for r in extras["runs"]] == [1, 2, 4, 8, 1]
           doc = result("siftsmall-smoke", (0, 3))
           compilers = {r["producer_env"]["compiler"] for r in doc["runs"]

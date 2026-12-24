@@ -235,14 +235,41 @@ def _host_problems(c: _Checker, doc: dict) -> None:
             c.need(host, "low_power_mode", lambda x: x is None or isinstance(x, bool), "$.host")
 
 
+def _drift_problems(c: _Checker, parent: dict, where: str) -> None:
+    drift = c.need(parent, "drift", _obj, where)
+    if isinstance(drift, dict):
+        c.need(drift, "threshold", lambda x: _num(x) and x > 0, f"{where}.drift")
+        for key in ("start", "end"):
+            c.need(
+                drift,
+                key,
+                lambda x: _obj(x) and all(_num(v) and v > 0 for v in x.values()),
+                f"{where}.drift",
+            )
+        c.need(drift, "max_change", lambda x: x is None or (_num(x) and x >= 0), f"{where}.drift")
+        c.need(drift, "flagged", lambda x: isinstance(x, bool), f"{where}.drift")
+
+
 def _extras_problems(c: _Checker, doc: dict) -> None:
     """int8 and build scaling (M12b, bench/extras.py): whole "run" documents of one session."""
     c.need(doc, "name", _str, "$")
     c.env(doc, "$")
     _host_problems(c, doc)
+    _drift_problems(c, doc, "$")
     runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
     for i, run in enumerate(runs if isinstance(runs, list) else []):
-        c.errs += [f"$.runs[{i}]: {e}" for e in problems(run)]
+        where = f"$.runs[{i}]"
+        if not _obj(run) or run.get("kind") != "run":
+            c.errs.append(f"{where}: expected a run document")
+            continue
+        c.errs += [f"{where}: {e}" for e in problems(run)]
+        cfg, env = run.get("config"), run.get("env")
+        if _obj(cfg):
+            c.need(cfg, "build_threads", lambda x: _int(x) and x >= 1, f"{where}.config")
+        if _obj(env) and _obj(doc.get("env")):
+            for key in ("git_commit", "git_dirty"):
+                if env.get(key) != doc["env"].get(key):
+                    c.errs.append(f"{where}.env.{key}: differs from $.env.{key}")
 
 
 def _session_problems(c: _Checker, doc: dict) -> None:
@@ -268,20 +295,7 @@ def _session_problems(c: _Checker, doc: dict) -> None:
             lambda x: _obj(x) and all(v is None or (_num(v) and v >= 0) for v in x.values()),
             "$.session",
         )
-        drift = c.need(ses, "drift", _obj, "$.session")
-        if isinstance(drift, dict):
-            c.need(drift, "threshold", lambda x: _num(x) and x > 0, "$.session.drift")
-            for key in ("start", "end"):
-                c.need(
-                    drift,
-                    key,
-                    lambda x: _obj(x) and all(_num(v) and v > 0 for v in x.values()),
-                    "$.session.drift",
-                )
-            c.need(
-                drift, "max_change", lambda x: x is None or (_num(x) and x >= 0), "$.session.drift"
-            )
-            c.need(drift, "flagged", lambda x: isinstance(x, bool), "$.session.drift")
+        _drift_problems(c, ses, "$.session")
     runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
     for i, run in enumerate(runs if isinstance(runs, list) else []):
         if not isinstance(run, dict):

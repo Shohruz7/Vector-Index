@@ -33,7 +33,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import platform
 import shutil
 import subprocess
@@ -424,9 +423,7 @@ class Sweep:
         cmd = self.taskset + self.command_for(unit, dataset, efs, out, ids)
         self.log(f"  run  {unit.key} ({dataset})")
         start = time.perf_counter()
-        env = {
-            k: v for k, v in os.environ.items() if k not in ("VINDEX_FORCE_SCALAR", "VINDEX_KERNEL")
-        }
+        env = envinfo.default_kernel_env()
         if unit.kernel != "auto":
             env["VINDEX_KERNEL"] = unit.kernel
         with (where / "log.txt").open("w") as log:

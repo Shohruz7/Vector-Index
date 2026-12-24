@@ -70,6 +70,12 @@ def collect_env(packages: tuple[str, ...] = ("numpy", "hnswlib")) -> dict:
     }
 
 
+def default_kernel_env() -> dict[str, str]:
+    """os.environ without the settings that pick a distance kernel (ADR 0002)."""
+    settings = ("VINDEX_FORCE_SCALAR", "VINDEX_KERNEL")
+    return {k: v for k, v in os.environ.items() if k not in settings}
+
+
 def short_sha(env: dict) -> str:
     commit = env.get("git_commit", "unknown")
     return commit[:7] if commit != "unknown" else "unknown"

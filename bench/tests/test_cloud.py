@@ -36,11 +36,13 @@ def session(instance_type: str, *, drift: bool = False, dirty: bool = False) -> 
     return json.dumps(doc)
 
 
-def extras(instance_type: str) -> str:
-    doc = json.loads(session(instance_type))
-    run = {"schema_version": 2, "kind": "run", **test_schema.VALID_RUN}
-    keep = {k: doc[k] for k in ("schema_version", "env", "host")}
-    return json.dumps({**keep, "kind": "extras", "name": "extras-siftsmall", "runs": [run]})
+def extras(instance_type: str, *, drift: bool = False) -> str:
+    source = json.loads(session(instance_type, drift=drift))
+    doc = test_schema.extras() | {k: source[k] for k in ("env", "host")}
+    doc["drift"] = source["session"]["drift"]
+    for run in doc["runs"]:
+        run["env"] |= {k: doc["env"][k] for k in ("git_commit", "git_dirty")}
+    return json.dumps(doc)
 
 
 def option(cmd: list[str], flag: str) -> str:
@@ -171,7 +173,8 @@ class Fake:
             status = {"exit_code": 0, "result": NAME, "kept": False}
             if parameters.get("grid") == ["extras"]:
                 status["result"] = "extras-siftsmall-20270105-aaaaaaa.json"
-                self.s3[prefix + status["result"]] = extras(label)
+                self.s3[prefix + status["result"]] = extras(label, drift=ending == "drift")
+                status["exit_code"] = 3 if ending == "drift" else 0
                 self.s3[prefix + "status.json"] = json.dumps(status)
                 return 0, json.dumps({"Command": {"CommandId": f"cmd-{label}"}}), ""
             if ending in ("fail", "kept"):
@@ -272,7 +275,13 @@ def test_success_publishes_both_files_unchanged_and_destroys(h: Harness) -> None
     assert "--exclusively" in destroy
 
 
-def test_extras_are_not_a_grid_and_have_no_drift_check(h: Harness) -> None:
+def test_a_drifting_extras_run_is_kept_and_reported(h: Harness) -> None:
+    h.fake.machines[ARM] = "drift"
+    assert h.run("--grid", "extras") == 3
+    assert len(h.published()) == 2 and h.said("DRIFT FLAGGED")
+
+
+def test_extras_are_not_a_grid(h: Harness) -> None:
     h.fake.grid_ok = False  # nothing may ask for a grid called "extras"
     assert h.run("--grid", "extras") == 0, h.messages
     assert h.published() == [

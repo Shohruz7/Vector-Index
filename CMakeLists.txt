@@ -147,6 +147,11 @@ if(VINDEX_BUILD_TESTS)
   add_test(NAME WantedKernelProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
   set_tests_properties(WantedKernelProcess PROPERTIES ENVIRONMENT "VINDEX_KERNEL=scalar")
+  if(VINDEX_X86)  # falls back, and still passes, on a CPU without AVX2
+    add_test(NAME WantedAvx2Process
+      COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
+    set_tests_properties(WantedAvx2Process PROPERTIES ENVIRONMENT "VINDEX_KERNEL=avx2")
+  endif()
   # A result must never be measured on another kernel than the one asked for.
   add_test(NAME BenchRejectsAnUnusableKernel COMMAND vindex-bench --dataset siftsmall)
   set_tests_properties(BenchRejectsAnUnusableKernel PROPERTIES
