@@ -31,7 +31,8 @@
       "Bash(make bench*)",
       "Bash(curl *)",
       "Bash(make data*)",
-      "Bash(uv run python bench/cloud.py*)"
+      "Bash(uv run python bench/cloud.py*)",
+      "Bash(python3 bench/cloud.py*)"
     ],
     "deny": [
       "Bash(git push*)",

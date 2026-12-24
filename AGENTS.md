@@ -26,7 +26,7 @@ Do not write code until you have read these three.
 | Race check | `make test-tsan` (ThreadSanitizer build; required for any concurrency change) |
 | Python bindings | `make py` (nanobind; editable install in `python/`) |
 | Benchmark (local) | `make bench DATASET=sift1m` (**ask first; long-running**) |
-| Benchmark (cloud, c7i + c7g) | `uv run python bench/cloud.py` → creates, runs, collects, destroys (**always ask; costs money**) |
+| Benchmark (cloud, c7i + c7g) | `python3 bench/cloud.py run --grid <grid> --dataset <dataset>` → creates, runs, collects, destroys (**always ask; costs money**; see `docs/runbooks/cloud-bench.md`) · `make infra-check` checks `infra/` without AWS |
 | Kernel micro-benchmarks | `make bench-kernels` (under a minute; needs a quiet machine; writes `bench/results/`) |
 | Perf gate | `make perf` (callgrind instruction counts; Linux only, runs in CI) |
 | Sweep one config | `make release && build/release/vindex-bench --dataset siftsmall --m 16 --ef-construction 200` |
