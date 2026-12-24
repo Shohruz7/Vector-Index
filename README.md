@@ -32,9 +32,11 @@ make dev        # release build + sweep on siftsmall (after M2)
 ## Python
 Needs Python 3.12 or later. From a checkout, with the tools from [Setup](#setup):
 ```
+uv venv --python 3.12
 uv pip install ./python
+uv run --no-project python your_script.py
 ```
-Tagged releases attach wheels for Linux (x86_64, aarch64) and macOS (Apple silicon, 14 or later); install one with `uv pip install <file>.whl`.
+Tagged releases attach wheels for Linux (x86_64, aarch64) and macOS (Apple silicon, 14 or later); give `uv pip install` the file instead of `./python`. The package is called `vindex-hnsw` and imported as `vindex`. **Don't `pip install vindex`:** on PyPI that is an unrelated project.
 
 ```python
 import numpy as np
@@ -51,7 +53,7 @@ Arrays must be C-contiguous `float32`; nothing is converted or copied behind you
 Finds the passages in `SPEC.md`, `docs/adr/` and `docs/progress/` that best answer a question, with a small embedding model that runs locally. It quotes; it doesn't generate text. No API key; the first run downloads the model.
 ```
 uv run --with ./python examples/rag_demo.py "How do searches avoid locks?"
-uv run --with ./python examples/rag_demo.py --check    # fixed questions with known answers
+uv run --with ./python examples/rag_demo.py --check    # 8 fixed questions: is the expected file in the top 5?
 ```
 
 ## Design decisions

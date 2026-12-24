@@ -1,13 +1,20 @@
 # Python wheels (SPEC §8.3, ADR 0013): one stable-ABI wheel per platform. A v* tag publishes them
-# as a GitHub release; a manual run, or a pull request that touches the packaging, only builds and
-# tests them. The server image part arrives with M11.
+# as a GitHub release; a manual run, or a pull request that changes what goes into them, only
+# builds and tests them. The server image part arrives with M11.
 name: release
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
   pull_request:
-    paths: [".github/workflows/release.yml", "python/**", "CMakeLists.txt", "cmake/**", "LICENSE"]
+    paths:
+      - .github/workflows/release.yml
+      - python/**
+      - src/**
+      - include/**
+      - CMakeLists.txt
+      - cmake/**
+      - LICENSE
 
 permissions:
   contents: read
@@ -23,7 +30,8 @@ jobs:
       - uses: actions/checkout@v4
       # Run from the repository root: python/ builds from the files above it. Builds the wheel and
       # tests it in a clean environment (python/pyproject.toml, [tool.cibuildwheel]).
-      - uses: pypa/cibuildwheel@v4.4.0
+      # Pinned by commit: it builds the binaries we publish.
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93  # v4.4.0
         with:
           package-dir: python
           output-dir: wheelhouse
