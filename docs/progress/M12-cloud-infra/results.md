@@ -4,6 +4,7 @@ No benchmark was run and no timing is recorded. Nothing has been deployed and no
 
 | Check | Where | Result |
 |---|---|---|
+| All 11 CI checks on PR #13, commit `c7a67ea`, including `infra` and `cloud-script` on x86 and ARM | GitHub Actions | pass |
 | `make lint` and `make test` (221 tests in each of the two builds), branch with `origin/main` merged, 3 jobs | Mac | pass |
 | All Python tests in `bench/` (269) | Mac | pass |
 | `make infra-check` (lint, types, 17 tests, synth with cdk-nag) | Mac | pass |
@@ -12,7 +13,6 @@ No benchmark was run and no timing is recorded. Nothing has been deployed and no
 | clang builds vindex and hnswlib | arm64 containers | yes (results file; `.comment` of the hnswlib `.so`) |
 
 ## Not verified
-- The CI jobs `infra` and `cloud-script`: nothing is pushed. **The x86 path of the script has never run.**
 - Anything real on AWS: permissions, boot, user data, the per-boot time cap, SSM delivery and output, self-termination, deleting the stack afterwards, the AMI parameters, the vCPU quota call.
 - Instance prices: from third-party pages.
 

@@ -16,10 +16,12 @@ See `results.md` in this folder. In short: template tests and cdk-nag; `cloud.py
 
 On the Mac, with `origin/main` merged: `make lint`, `make test` (221 of 221 in both builds), `make infra-check` and all 269 Python tests pass. `make test-tsan` was not run: no C++ changed.
 
-**Not tested:** the two new CI jobs (first run on this PR), the x86 path of the script, and everything that needs real AWS.
+All CI checks pass, including `infra` and `cloud-script` on x86 and ARM.
+
+**Not tested:** everything that needs real AWS.
 
 ## Acceptance criteria
-`docs/tasks/M12.md`: all ticked except the two that need CI ("the real instance script in CI" and "`make lint` and `make test` pass in CI").
+`docs/tasks/M12.md`: all ticked.
 
 ## Review closely
 1. The teardown decision: `Cloud.finish_run` and `Cloud.collect` in `bench/cloud.py`.
