@@ -269,6 +269,25 @@ exports[`template snapshot 1`] = `
       "Value": {
         "Ref": "Bucket83908E77"
       }
+    },
+    "ExportsOutputFnGetAttBucket83908E77Arn063C8555": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Bucket83908E77",
+          "Arn"
+        ]
+      },
+      "Export": {
+        "Name": "BenchBaseStack:ExportsOutputFnGetAttBucket83908E77Arn063C8555"
+      }
+    },
+    "ExportsOutputRefBucket83908E7781C90AC0": {
+      "Value": {
+        "Ref": "Bucket83908E77"
+      },
+      "Export": {
+        "Name": "BenchBaseStack:ExportsOutputRefBucket83908E7781C90AC0"
+      }
     }
   },
   "Rules": {

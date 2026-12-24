@@ -1,0 +1,591 @@
+exports[`template snapshot 1`] = `
+{
+  "Resources": {
+    "Vpc8378EB38": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.0.0.0/16",
+        "EnableDnsHostnames": true,
+        "EnableDnsSupport": true,
+        "InstanceTenancy": "default",
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/Vpc"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "VpcpublicSubnet1Subnet2BB74ED7": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "AvailabilityZone": "us-east-1a",
+        "CidrBlock": "10.0.0.0/16",
+        "MapPublicIpOnLaunch": true,
+        "Tags": [
+          {
+            "Key": "aws-cdk:subnet-name",
+            "Value": "public"
+          },
+          {
+            "Key": "aws-cdk:subnet-type",
+            "Value": "Public"
+          },
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/Vpc/publicSubnet1"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "VpcpublicSubnet1RouteTable15C15F8E": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/Vpc/publicSubnet1"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "VpcpublicSubnet1RouteTableAssociation4E83B6E4": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "VpcpublicSubnet1RouteTable15C15F8E"
+        },
+        "SubnetId": {
+          "Ref": "VpcpublicSubnet1Subnet2BB74ED7"
+        }
+      }
+    },
+    "VpcpublicSubnet1DefaultRouteB88F9E93": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {
+          "Ref": "VpcIGWD7BA715C"
+        },
+        "RouteTableId": {
+          "Ref": "VpcpublicSubnet1RouteTable15C15F8E"
+        }
+      },
+      "DependsOn": [
+        "VpcVPCGWBF912B6E"
+      ]
+    },
+    "VpcIGWD7BA715C": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/Vpc"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "VpcVPCGWBF912B6E": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "InternetGatewayId": {
+          "Ref": "VpcIGWD7BA715C"
+        },
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "VpcS3A5408339": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Properties": {
+        "RouteTableIds": [
+          {
+            "Ref": "VpcpublicSubnet1RouteTable15C15F8E"
+          }
+        ],
+        "ServiceName": {
+          "Fn::Join": [
+            "",
+            [
+              "com.amazonaws.",
+              {
+                "Ref": "AWS::Region"
+              },
+              ".s3"
+            ]
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/Vpc"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcEndpointType": "Gateway",
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "SecurityGroupDD263621": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Benchmark machines: no inbound, outbound HTTPS and HTTP",
+        "SecurityGroupEgress": [
+          {
+            "CidrIp": "0.0.0.0/0",
+            "Description": "HTTPS",
+            "FromPort": 443,
+            "IpProtocol": "tcp",
+            "ToPort": 443
+          },
+          {
+            "CidrIp": "0.0.0.0/0",
+            "Description": "HTTP",
+            "FromPort": 80,
+            "IpProtocol": "tcp",
+            "ToPort": 80
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "Role1ABCC5F0": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition"
+                },
+                ":iam::aws:policy/AmazonSSMManagedInstanceCore"
+              ]
+            ]
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "RoleDefaultPolicy5FFB7DAB": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "s3:GetObject",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::ImportValue": "BenchBaseStack:ExportsOutputFnGetAttBucket83908E77Arn063C8555"
+                    },
+                    "/datasets/*"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": "s3:PutObject",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::ImportValue": "BenchBaseStack:ExportsOutputFnGetAttBucket83908E77Arn063C8555"
+                    },
+                    "/results/*"
+                  ]
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "PolicyName": "RoleDefaultPolicy5FFB7DAB",
+        "Roles": [
+          {
+            "Ref": "Role1ABCC5F0"
+          }
+        ]
+      }
+    },
+    "X86InstanceProfile59C2AA7F": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "Role1ABCC5F0"
+          }
+        ]
+      }
+    },
+    "X8661800FFC": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "AvailabilityZone": "us-east-1a",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/sda1",
+            "Ebs": {
+              "Encrypted": true,
+              "VolumeSize": 40,
+              "VolumeType": "gp3"
+            }
+          }
+        ],
+        "IamInstanceProfile": {
+          "Ref": "X86InstanceProfile59C2AA7F"
+        },
+        "ImageId": {
+          "Ref": "SsmParameterValueawsservicecanonicalubuntuserver2404stablecurrentamd64hvmebsgp3amiidC96584B6F00A464EAD1953AFF4B05118Parameter"
+        },
+        "InstanceInitiatedShutdownBehavior": "terminate",
+        "InstanceType": "c7i.2xlarge",
+        "MetadataOptions": {
+          "HttpTokens": "required"
+        },
+        "NetworkInterfaces": [
+          {
+            "AssociatePublicIpAddress": true,
+            "DeviceIndex": "0",
+            "GroupSet": [
+              {
+                "Fn::GetAtt": [
+                  "SecurityGroupDD263621",
+                  "GroupId"
+                ]
+              }
+            ],
+            "SubnetId": {
+              "Ref": "VpcpublicSubnet1Subnet2BB74ED7"
+            }
+          }
+        ],
+        "PropagateTagsToVolumeOnCreation": true,
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/X86"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "UserData": {
+          "Fn::Base64": "#!/bin/bash\\nshutdown -P +840"
+        }
+      },
+      "DependsOn": [
+        "RoleDefaultPolicy5FFB7DAB",
+        "Role1ABCC5F0",
+        "VpcpublicSubnet1DefaultRouteB88F9E93",
+        "VpcpublicSubnet1RouteTableAssociation4E83B6E4"
+      ]
+    },
+    "ArmInstanceProfileDBFA92E7": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "Role1ABCC5F0"
+          }
+        ]
+      }
+    },
+    "ArmB02581E4": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "AvailabilityZone": "us-east-1a",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/sda1",
+            "Ebs": {
+              "Encrypted": true,
+              "VolumeSize": 40,
+              "VolumeType": "gp3"
+            }
+          }
+        ],
+        "IamInstanceProfile": {
+          "Ref": "ArmInstanceProfileDBFA92E7"
+        },
+        "ImageId": {
+          "Ref": "SsmParameterValueawsservicecanonicalubuntuserver2404stablecurrentarm64hvmebsgp3amiidC96584B6F00A464EAD1953AFF4B05118Parameter"
+        },
+        "InstanceInitiatedShutdownBehavior": "terminate",
+        "InstanceType": "c7g.2xlarge",
+        "MetadataOptions": {
+          "HttpTokens": "required"
+        },
+        "NetworkInterfaces": [
+          {
+            "AssociatePublicIpAddress": true,
+            "DeviceIndex": "0",
+            "GroupSet": [
+              {
+                "Fn::GetAtt": [
+                  "SecurityGroupDD263621",
+                  "GroupId"
+                ]
+              }
+            ],
+            "SubnetId": {
+              "Ref": "VpcpublicSubnet1Subnet2BB74ED7"
+            }
+          }
+        ],
+        "PropagateTagsToVolumeOnCreation": true,
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "BenchStack/Arm"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "UserData": {
+          "Fn::Base64": "#!/bin/bash\\nshutdown -P +840"
+        }
+      },
+      "DependsOn": [
+        "RoleDefaultPolicy5FFB7DAB",
+        "Role1ABCC5F0",
+        "VpcpublicSubnet1DefaultRouteB88F9E93",
+        "VpcpublicSubnet1RouteTableAssociation4E83B6E4"
+      ]
+    },
+    "RunBench": {
+      "Type": "AWS::SSM::Document",
+      "Properties": {
+        "Content": {
+          "schemaVersion": "2.2",
+          "description": "Run one benchmark session and upload its results (ADR 0014)",
+          "parameters": {
+            "commit": {
+              "type": "String",
+              "allowedPattern": "^[0-9a-f]{40}$"
+            },
+            "dataset": {
+              "type": "String",
+              "allowedValues": [
+                "siftsmall",
+                "sift1m"
+              ]
+            },
+            "grid": {
+              "type": "String",
+              "allowedPattern": "^[a-z0-9-]+$"
+            },
+            "runId": {
+              "type": "String",
+              "allowedPattern": "^[a-zA-Z0-9-]+$"
+            },
+            "label": {
+              "type": "String",
+              "allowedValues": [
+                "c7i.2xlarge",
+                "c7g.2xlarge"
+              ]
+            }
+          },
+          "mainSteps": [
+            {
+              "action": "aws:runShellScript",
+              "name": "runBench",
+              "inputs": {
+                "timeoutSeconds": "54000",
+                "runCommand": [
+                  "cat > /root/run-bench.sh <<'RUN_BENCH_EOF'",
+                  "#!/usr/bin/env bash\\n# What one benchmark machine runs (ADR 0014), as root: install the toolchain, clone at COMMIT,\\n# fetch the datasets from the bucket, run sweep.py, upload, then shut down (which terminates).\\n# Embedded in the SSM document by infra/lib/bench-stack.ts. SSM treats double braces as its own\\n# parameters, so never write them here.\\nset -euo pipefail\\n\\n: \\"\${COMMIT:?}\\" \\"\${DATASET:?}\\" \\"\${GRID:?}\\" \\"\${RUN_ID:?}\\" \\"\${LABEL:?}\\" \\"\${BUCKET:?}\\"\\nREPO_URL=\${REPO_URL:-https://github.com/Shohruz7/Vector-Index.git}\\nRUN_USER=\${RUN_USER:-ubuntu}\\nWORK_DIR=\${WORK_DIR:-/opt/bench}\\nUV_VERSION=0.13.13\\nAWSCLI_VERSION=1.46.3\\nexport HOME=\\"\${HOME:-/root}\\" DEBIAN_FRONTEND=noninteractive\\nexport AWS_DEFAULT_REGION=\\"\${AWS_DEFAULT_REGION:-us-east-1}\\"\\n# Appended, so tools already on PATH win (that is how CI puts its fake aws in front).\\nexport PATH=\\"$PATH:$WORK_DIR/bin\\"\\n\\nmkdir -p \\"$WORK_DIR/out\\" \\"$WORK_DIR/home\\" \\"$WORK_DIR/bin\\"\\nchown -R \\"$RUN_USER\\" \\"$WORK_DIR\\"\\nLOG=\\"$WORK_DIR/run.log\\"\\nexec 3>&1\\nexec >>\\"$LOG\\" 2>&1\\n\\nupload() { # upload <file> <name>\\n  local attempt\\n  for attempt in 1 2 3; do\\n    aws s3 cp --only-show-errors \\"$1\\" \\"s3://$BUCKET/results/$RUN_ID/$LABEL/$2\\" && return 0\\n    echo \\"upload of $2 failed (attempt $attempt)\\"\\n    sleep 10\\n  done\\n  return 1\\n}\\n\\n# Runs on every exit. status.json goes last: cloud.py reads it as \\"this machine is finished\\".\\nfinish() {\\n  local code=$? result result_name=null stuck=0\\n  set +e\\n  result=$(find \\"$WORK_DIR/out\\" -name '*.json' | head -n 1)\\n  if [[ -d \\"$WORK_DIR/repo/bench/work\\" ]]; then\\n    tar -czf \\"$WORK_DIR/units.tar.gz\\" --exclude=ids -C \\"$WORK_DIR/repo/bench\\" work &&\\n      upload \\"$WORK_DIR/units.tar.gz\\" units.tar.gz\\n  fi\\n  if [[ -n \\"$result\\" ]]; then\\n    if upload \\"$result\\" \\"$(basename \\"$result\\")\\"; then\\n      result_name=\\"\\\\\\"$(basename \\"$result\\")\\\\\\"\\"\\n    else\\n      stuck=1\\n    fi\\n  fi\\n  echo \\"finished with exit code $code\\"\\n  upload \\"$LOG\\" run.log\\n  printf '{\\"exit_code\\": %d, \\"commit\\": \\"%s\\", \\"label\\": \\"%s\\", \\"result\\": %s}\\\\n' \\\\\\n    \\"$code\\" \\"$COMMIT\\" \\"$LABEL\\" \\"$result_name\\" >\\"$WORK_DIR/status.json\\"\\n  upload \\"$WORK_DIR/status.json\\" status.json\\n  tail -n 100 \\"$LOG\\" >&3\\n  if [[ $stuck == 1 ]]; then\\n    # The only copy of the result is on this disk: stay up until the time cap so that it can be\\n    # fetched through SSM.\\n    echo \\"result not uploaded; it stays in $WORK_DIR/out until the time cap\\" >&3\\n  else\\n    shutdown -P +5 # replaces the time cap set at boot; SSM gets to report first\\n  fi\\n  exit \\"$code\\"\\n}\\ntrap finish EXIT\\n\\n# Background updates would disturb the measurements.\\nif command -v cloud-init >/dev/null; then timeout 600 cloud-init status --wait || true; fi\\nsystemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service \\\\\\n  apt-daily-upgrade.service unattended-upgrades.service || true\\nif command -v snap >/dev/null; then snap refresh --hold || true; fi\\n\\napt-get -o DPkg::Lock::Timeout=600 update\\n# libomp-dev: hnswlib builds with -fopenmp, which clang needs it for.\\napt-get -o DPkg::Lock::Timeout=600 install -y \\\\\\n  git build-essential clang libomp-dev cmake ninja-build python3-dev curl\\ncurl -LsSf \\"https://astral.sh/uv/$UV_VERSION/install.sh\\" |\\n  env UV_INSTALL_DIR=\\"$WORK_DIR/bin\\" UV_NO_MODIFY_PATH=1 sh\\n# Ubuntu 24.04 has no awscli package.\\nUV_TOOL_DIR=\\"$WORK_DIR/uv-tools\\" UV_TOOL_BIN_DIR=\\"$WORK_DIR/bin\\" \\\\\\n  uv tool install \\"awscli==$AWSCLI_VERSION\\"\\n\\n# Everything that touches the repo runs as one unprivileged user, so git trusts it and\\n# git_dirty is a real answer. clang builds both vindex and hnswlib (ADR 0014).\\nas_user() {\\n  runuser -u \\"$RUN_USER\\" -- env HOME=\\"$WORK_DIR/home\\" PATH=\\"$PATH\\" CC=clang CXX=clang++ \\"$@\\"\\n}\\n\\nREPO=\\"$WORK_DIR/repo\\"\\nas_user git clone \\"$REPO_URL\\" \\"$REPO\\"\\nas_user git -C \\"$REPO\\" checkout --detach \\"$COMMIT\\"\\ncd \\"$REPO/bench\\"\\nas_user uv sync --frozen\\n\\n# siftsmall is always needed: it is the drift check's dataset.\\narchives=(siftsmall.tar.gz)\\ndatasets=(siftsmall)\\nif [[ \\"$DATASET\\" == sift1m ]]; then\\n  archives+=(sift.tar.gz)\\n  datasets+=(sift1m)\\nfi\\nas_user mkdir -p \\"$REPO/data/downloads\\"\\nfor archive in \\"\${archives[@]}\\"; do\\n  aws s3 cp --only-show-errors \\"s3://$BUCKET/datasets/$archive\\" \\"$REPO/data/downloads/$archive\\"\\ndone\\nchown -R \\"$RUN_USER\\" \\"$REPO/data\\"\\nfor dataset in \\"\${datasets[@]}\\"; do\\n  as_user env VINDEX_STRICT_CHECKSUMS=1 \\"$REPO/scripts/fetch_data.sh\\" \\"$dataset\\"\\ndone\\n\\nsweep() {\\n  as_user uv run --frozen python sweep.py --grid \\"grids/$GRID.json\\" --dataset \\"$DATASET\\" \\\\\\n    --out-dir \\"$WORK_DIR/out\\"\\n}\\ncode=0\\nsweep || code=$?\\n# 1 is \\"a unit failed\\": the same command resumes. 3 (drift flagged) and 4 are final.\\nif [[ $code == 1 ]]; then\\n  code=0\\n  sweep || code=$?\\nfi\\nexit \\"$code\\"\\n",
+                  "RUN_BENCH_EOF",
+                  {
+                    "Fn::Join": [
+                      "",
+                      [
+                        "COMMIT='{{ commit }}' DATASET='{{ dataset }}' GRID='{{ grid }}' RUN_ID='{{ runId }}' LABEL='{{ label }}' BUCKET='",
+                        {
+                          "Fn::ImportValue": "BenchBaseStack:ExportsOutputRefBucket83908E7781C90AC0"
+                        },
+                        "' bash /root/run-bench.sh"
+                      ]
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "DocumentType": "Command",
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    }
+  },
+  "Parameters": {
+    "SsmParameterValueawsservicecanonicalubuntuserver2404stablecurrentamd64hvmebsgp3amiidC96584B6F00A464EAD1953AFF4B05118Parameter": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
+    },
+    "SsmParameterValueawsservicecanonicalubuntuserver2404stablecurrentarm64hvmebsgp3amiidC96584B6F00A464EAD1953AFF4B05118Parameter": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
+    },
+    "BootstrapVersion": {
+      "Type": "AWS::SSM::Parameter::Value<String>",
+      "Default": "/cdk-bootstrap/hnb659fds/version",
+      "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+    }
+  },
+  "Outputs": {
+    "X86InstanceId": {
+      "Value": {
+        "Ref": "X8661800FFC"
+      }
+    },
+    "ArmInstanceId": {
+      "Value": {
+        "Ref": "ArmB02581E4"
+      }
+    },
+    "DocumentName": {
+      "Value": {
+        "Ref": "RunBench"
+      }
+    }
+  },
+  "Rules": {
+    "CheckBootstrapVersion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  [
+                    "1",
+                    "2",
+                    "3",
+                    "4",
+                    "5"
+                  ],
+                  {
+                    "Ref": "BootstrapVersion"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+        }
+      ]
+    }
+  }
+}
+`;

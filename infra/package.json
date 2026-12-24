@@ -9,7 +9,7 @@
     "lint": "prettier --check . && eslint .",
     "fmt": "prettier --write .",
     "typecheck": "tsc",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test --test-concurrency=3 \"test/**/*.test.ts\"",
     "synth": "cdk synth --quiet",
     "check": "npm run lint && npm run typecheck && npm test && npm run synth"
   },
