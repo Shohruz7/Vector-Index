@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "examples"))
 
 # Only in a repository checkout; cibuildwheel tests the installed wheel from one too.
-import rag_demo  # noqa: E402
+import rag_demo
 
 
 def test_split_cuts_at_headings_and_at_the_word_limit():
@@ -33,12 +33,14 @@ def fake_embed(text):
 
 def retriever():
     passages = [rag_demo.Passage(f"{w}.md", w, w) for w in WORDS]
-    return rag_demo.Retriever(passages, lambda ts: np.stack([fake_embed(t) for t in ts]), fake_embed)
+    return rag_demo.Retriever(
+        passages, lambda ts: np.stack([fake_embed(t) for t in ts]), fake_embed
+    )
 
 
 def test_search_returns_the_closest_passage_first():
     found = retriever().search("beta", k=5)
-    assert [p.source for p, _ in found][0] == "beta.md"
+    assert found[0][0].source == "beta.md"
     assert len(found) == len(WORDS)  # no padding rows
 
 
