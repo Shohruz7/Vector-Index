@@ -143,6 +143,14 @@ def test_success_uploads_result_then_status_and_shuts_down(machine: Machine) -> 
     assert "--grid grids/sift1m-full.json --dataset sift1m" in sweeps(calls)[0]
 
 
+def test_the_extras_run_extras_py_instead_of_a_grid(machine: Machine) -> None:
+    done, calls = machine.run(GRID="extras")
+    assert done.returncode == 0, done.stdout + done.stderr
+    [command] = sweeps(calls)
+    assert "python extras.py --dataset sift1m --out-dir" in command
+    assert machine.status()["result"] == "sweep-result.json"
+
+
 def test_a_failed_install_still_reports_and_shuts_down(machine: Machine) -> None:
     done, calls = machine.run(FAKE_APT_GET_EXIT="100")
     assert done.returncode == 100

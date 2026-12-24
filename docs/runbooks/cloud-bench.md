@@ -49,6 +49,12 @@ The sweep is stopped 30 minutes before the cap. It prints the highest compute co
 | 4 | lost contact with AWS | `collect` (below) |
 | 5 | teardown failed | see "Is anything still running?" |
 
+## int8 and build scaling
+
+    python3 bench/cloud.py run --grid extras --dataset sift1m --max-hours 6
+
+`extras` is not a grid: the machines run `bench/extras.py`. Same collection, teardown, drift check and exit codes. The file is `extras-sift1m-<type>-<date>-<sha>.json`.
+
 ## Reconnecting
 
     python3 bench/cloud.py collect <run-id>

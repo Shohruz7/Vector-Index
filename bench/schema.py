@@ -222,10 +222,7 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
                     )
 
 
-def _session_problems(c: _Checker, doc: dict) -> None:
-    c.need(doc, "name", _str, "$")
-    c.dataset(doc, "$")
-    c.env(doc, "$")
+def _host_problems(c: _Checker, doc: dict) -> None:
     host = c.need(doc, "host", _obj, "$")
     if isinstance(host, dict):
         cloud = c.need(host, "cloud", lambda x: x is None or _obj(x), "$.host")
@@ -236,6 +233,50 @@ def _session_problems(c: _Checker, doc: dict) -> None:
             c.need(host, key, _str, "$.host")
         if "low_power_mode" in host:  # M4; absent in older sessions (not recorded)
             c.need(host, "low_power_mode", lambda x: x is None or isinstance(x, bool), "$.host")
+
+
+def _drift_problems(c: _Checker, parent: dict, where: str) -> None:
+    drift = c.need(parent, "drift", _obj, where)
+    if isinstance(drift, dict):
+        c.need(drift, "threshold", lambda x: _num(x) and x > 0, f"{where}.drift")
+        for key in ("start", "end"):
+            c.need(
+                drift,
+                key,
+                lambda x: _obj(x) and all(_num(v) and v > 0 for v in x.values()),
+                f"{where}.drift",
+            )
+        c.need(drift, "max_change", lambda x: x is None or (_num(x) and x >= 0), f"{where}.drift")
+        c.need(drift, "flagged", lambda x: isinstance(x, bool), f"{where}.drift")
+
+
+def _extras_problems(c: _Checker, doc: dict) -> None:
+    """int8 and build scaling (M12b, bench/extras.py): whole "run" documents of one session."""
+    c.need(doc, "name", _str, "$")
+    c.env(doc, "$")
+    _host_problems(c, doc)
+    _drift_problems(c, doc, "$")
+    runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
+    for i, run in enumerate(runs if isinstance(runs, list) else []):
+        where = f"$.runs[{i}]"
+        if not _obj(run) or run.get("kind") != "run":
+            c.errs.append(f"{where}: expected a run document")
+            continue
+        c.errs += [f"{where}: {e}" for e in problems(run)]
+        cfg, env = run.get("config"), run.get("env")
+        if _obj(cfg):
+            c.need(cfg, "build_threads", lambda x: _int(x) and x >= 1, f"{where}.config")
+        if _obj(env) and _obj(doc.get("env")):
+            for key in ("git_commit", "git_dirty"):
+                if env.get(key) != doc["env"].get(key):
+                    c.errs.append(f"{where}.env.{key}: differs from $.env.{key}")
+
+
+def _session_problems(c: _Checker, doc: dict) -> None:
+    c.need(doc, "name", _str, "$")
+    c.dataset(doc, "$")
+    c.env(doc, "$")
+    _host_problems(c, doc)
     cfg = c.need(doc, "config", _obj, "$")
     if isinstance(cfg, dict):
         c.need(cfg, "grid", _str, "$.config")
@@ -254,20 +295,7 @@ def _session_problems(c: _Checker, doc: dict) -> None:
             lambda x: _obj(x) and all(v is None or (_num(v) and v >= 0) for v in x.values()),
             "$.session",
         )
-        drift = c.need(ses, "drift", _obj, "$.session")
-        if isinstance(drift, dict):
-            c.need(drift, "threshold", lambda x: _num(x) and x > 0, "$.session.drift")
-            for key in ("start", "end"):
-                c.need(
-                    drift,
-                    key,
-                    lambda x: _obj(x) and all(_num(v) and v > 0 for v in x.values()),
-                    "$.session.drift",
-                )
-            c.need(
-                drift, "max_change", lambda x: x is None or (_num(x) and x >= 0), "$.session.drift"
-            )
-            c.need(drift, "flagged", lambda x: isinstance(x, bool), "$.session.drift")
+        _drift_problems(c, ses, "$.session")
     runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
     for i, run in enumerate(runs if isinstance(runs, list) else []):
         if not isinstance(run, dict):
@@ -304,11 +332,13 @@ def problems(doc: object) -> list[str]:
     if version != 2:
         return [f"$.schema_version: invalid value {version!r} (supported: {SUPPORTED_VERSIONS})"]
     c = _Checker()
-    kind = c.need(doc, "kind", lambda x: x in ("run", "session", "kernels"), "$")
+    kind = c.need(doc, "kind", lambda x: x in ("run", "session", "kernels", "extras"), "$")
     if kind == "kernels":
         _kernels_problems(c, doc)
         return c.errs
-    if kind == "run":
+    if kind == "extras":
+        _extras_problems(c, doc)
+    elif kind == "run":
         _run_problems(c, doc, "$", in_session=False)
     elif kind == "session":
         _session_problems(c, doc)

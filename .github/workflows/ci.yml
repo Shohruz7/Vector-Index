@@ -239,25 +239,35 @@ jobs:
           # Exit 3 (drift flagged) is accepted: shared runners are noisy.
           # A clean PATH, so the script uses the uv and tools it installs, as a new machine does.
           system=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-          sudo env PATH="$fakes:$system" FAKE_S3="$RUNNER_TEMP/s3" BUCKET=bucket \
-            REPO_URL="$GITHUB_WORKSPACE" RUN_USER="$USER" WORK_DIR="$RUNNER_TEMP/bench" \
-            COMMIT="$(git rev-parse HEAD)" DATASET=siftsmall GRID=siftsmall-smoke \
-            RUN_ID=ci LABEL=runner bash infra/scripts/run-bench.sh || [ $? -eq 3 ]
+          run() { # run <grid> <work dir>
+            sudo env PATH="$fakes:$system" FAKE_S3="$RUNNER_TEMP/s3" BUCKET=bucket \
+              REPO_URL="$GITHUB_WORKSPACE" RUN_USER="$USER" WORK_DIR="$2" \
+              COMMIT="$(git rev-parse HEAD)" DATASET=siftsmall GRID="$1" \
+              RUN_ID="ci-$1" LABEL=runner bash infra/scripts/run-bench.sh
+          }
+          run siftsmall-smoke "$RUNNER_TEMP/bench" || [ $? -eq 3 ]
+          run extras "$RUNNER_TEMP/bench-extras" || [ $? -eq 3 ]
       - name: Check what it uploaded
         working-directory: bench
         run: |
-          uv run python - "$RUNNER_TEMP/s3/bucket/results/ci/runner" <<'PY'
+          uv run python - "$RUNNER_TEMP/s3/bucket/results" <<'PY'
           import json, sys
           from pathlib import Path
 
           import schema
 
-          out = Path(sys.argv[1])
-          status = json.loads((out / "status.json").read_text())
-          assert status["exit_code"] in (0, 3), status
-          doc = json.loads((out / status["result"]).read_text())
-          schema.validate(doc)
-          assert doc["env"]["git_dirty"] is False, doc["env"]["git_dirty"]
+          def result(grid, codes):
+              out = Path(sys.argv[1]) / f"ci-{grid}" / "runner"
+              status = json.loads((out / "status.json").read_text())
+              assert status["exit_code"] in codes, status
+              doc = json.loads((out / status["result"]).read_text())
+              schema.validate(doc)
+              assert doc["env"]["git_dirty"] is False, doc["env"]["git_dirty"]
+              return doc
+
+          extras = result("extras", (0, 3))
+          assert [r["config"]["build_threads"] for r in extras["runs"]] == [1, 2, 4, 8, 1]
+          doc = result("siftsmall-smoke", (0, 3))
           compilers = {r["producer_env"]["compiler"] for r in doc["runs"]
                        if r["library"]["name"] == "vindex"}
           assert compilers and all(c.startswith("clang") for c in compilers), compilers
@@ -274,7 +284,7 @@ jobs:
           done
       - name: Log
         if: always()
-        run: sudo cat "$RUNNER_TEMP/bench/run.log" || true
+        run: sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" || true
 
   infra:
     runs-on: ubuntu-latest

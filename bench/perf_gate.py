@@ -12,7 +12,6 @@ that adds the gate), it prints the counts and says that nothing was compared.
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
 import subprocess
@@ -20,6 +19,8 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import envinfo
 
 REPO = Path(__file__).resolve().parent.parent
 LIMIT = 0.05
@@ -66,7 +67,7 @@ def build(source: Path, out: Path) -> Path:
 
 
 def measure(driver: Path, data: Path) -> dict[str, tuple[str, int]]:
-    env = {k: v for k, v in os.environ.items() if k != "VINDEX_FORCE_SCALAR"}
+    env = envinfo.default_kernel_env()
 
     def one(item: tuple[str, str]) -> tuple[str, tuple[str, int]]:
         what, function = item

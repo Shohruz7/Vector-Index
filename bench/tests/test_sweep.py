@@ -412,19 +412,34 @@ def test_rounds_session_merges_and_checks_every_round(
         bad.run(tmp_path / "out2")
 
 
-KERNEL_GRID = {**GRID, "libraries": {"vindex": {"variants": [{}, {"kernel": "scalar"}]}}}
+KERNEL_GRID = {
+    **GRID,
+    "libraries": {"vindex": {"variants": [{}, {"kernel": "scalar"}, {"kernel": "avx2"}]}},
+}
 
 
-def test_scalar_variant_forces_scalar_for_its_unit_only(
-    tiny_siftsmall: Path, tmp_path: Path, monkeypatch
+@pytest.fixture
+def x86(monkeypatch):
+    monkeypatch.setattr(sweep, "arch", lambda: "x86_64")
+
+
+def test_avx2_variant_is_skipped_on_arm() -> None:
+    names = lambda arch: {u.variant for u in sweep.units_for(KERNEL_GRID, arch)}
+    assert names("x86_64") - names("arm64") == {"avx2"}
+
+
+def test_kernel_variants_set_the_kernel_for_their_units_only(
+    tiny_siftsmall: Path, tmp_path: Path, monkeypatch, x86
 ) -> None:
-    monkeypatch.setenv("VINDEX_FORCE_SCALAR", "1")  # a stray setting must not reach the default
+    monkeypatch.setenv("VINDEX_FORCE_SCALAR", "1")  # stray settings must not reach the default
+    monkeypatch.setenv("VINDEX_KERNEL", "scalar")
     s = make(tmp_path, tiny_siftsmall, KERNEL_GRID)
     _, doc = s.run(tmp_path / "out")
     vindex = [(r["sweep_unit"].split("]")[0], r["distance_kernel"]) for r in doc["runs"]]
     assert {k for u, k in vindex if u == "vindex[scalar"} == {"scalar"}
-    assert {k for u, k in vindex if u != "vindex[scalar"} == {"neon"}
-    assert "scalar" in {analyze.variant_name(r) for r in doc["runs"]}
+    assert {k for u, k in vindex if u == "vindex[avx2"} == {"avx2"}
+    assert {k for u, k in vindex if u not in ("vindex[scalar", "vindex[avx2")} == {"avx512"}
+    assert {"scalar", "avx2"} <= {analyze.variant_name(r) for r in doc["runs"]}
 
 
 def test_scalar_variant_must_report_the_scalar_kernel(
@@ -436,12 +451,13 @@ def test_scalar_variant_must_report_the_scalar_kernel(
         s.run(tmp_path / "out")
 
 
-def test_default_on_scalar_kernels_is_no_simd_comparison(
-    tiny_siftsmall: Path, tmp_path: Path, monkeypatch
+@pytest.mark.parametrize("kernel", ["scalar", "avx2"])
+def test_default_on_a_compared_kernel_is_no_comparison(
+    tiny_siftsmall: Path, tmp_path: Path, monkeypatch, x86, kernel: str
 ) -> None:
-    monkeypatch.setenv("FAKE_KERNEL", "scalar")
+    monkeypatch.setenv("FAKE_KERNEL", kernel)
     s = make(tmp_path, tiny_siftsmall, KERNEL_GRID)
-    with pytest.raises(ValueError, match="no SIMD to compare with"):
+    with pytest.raises(ValueError, match=f"the {kernel} variant has nothing to compare with"):
         s.run(tmp_path / "out")
 
 

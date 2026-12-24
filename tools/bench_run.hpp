@@ -74,6 +74,10 @@ void write_npy_u64(const Matrix<std::uint64_t>& m, const std::filesystem::path& 
 /// and vindex::Error subclasses on bad data.
 [[nodiscard]] nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env);
 
+/// Throws InvalidArgument if VINDEX_KERNEL names a kernel other than the one in use. The library
+/// ignores a name it can't run; a benchmark must not, or the result would be mislabelled.
+void check_kernel_request();
+
 /// bench/results/bruteforce-<dataset>-t<threads>-<YYYYMMDD>-<shortsha>.json (CONVENTIONS rule 2).
 [[nodiscard]] std::filesystem::path default_output_path(const BenchArgs& args,
                                                         const nlohmann::json& env);

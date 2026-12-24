@@ -33,7 +33,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import platform
 import shutil
 import subprocess
@@ -61,8 +60,8 @@ EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT, EXIT_NOT_RESUMABLE = 1, 2, 3, 4
 
 # M4 ablations (ADR 0001): the vindex variants vindex-bench builds, by unit-key name ("" is the
 # default). Each changes one thing; mirrors supported_variants() in tools/bench_variant.cpp, except
-# "kernel" (M5): "scalar" runs the default graph with VINDEX_FORCE_SCALAR=1. Its ids match the
-# default's only on integer data such as SIFT, where L2² is exact in float (ADR 0010, Amendment 4).
+# "kernel" (M5, M12b): runs the default graph with VINDEX_KERNEL set. Its ids match the default's
+# only on integer data such as SIFT, where L2² is exact in float (ADR 0010, Amendment 4).
 BASELINE = {"links": "flat", "visited": "generation", "prefetch": "off", "kernel": "auto"}
 VARIANTS = {
     "": BASELINE,
@@ -72,6 +71,7 @@ VARIANTS = {
     "prefetch-next": {**BASELINE, "prefetch": "next"},
     "prefetch-all": {**BASELINE, "prefetch": "all"},
     "scalar": {**BASELINE, "kernel": "scalar"},
+    "avx2": {**BASELINE, "kernel": "avx2"},  # x86 only: skipped on ARM
 }
 
 
@@ -231,6 +231,10 @@ class Unit:
         return {k: v for k, v in full.items() if k != "kernel"}
 
     @property
+    def kernel(self) -> str:
+        return VARIANTS.get(self.variant, BASELINE)["kernel"]
+
+    @property
     def variant_spec(self) -> str:
         """The --variant argument for vindex-bench."""
         return ",".join(f"{k}={v}" for k, v in self.variant_dict.items())
@@ -247,6 +251,8 @@ def units_for(grid: dict, machine_arch: str) -> list[Unit]:
             else [(m, e) for m in grid["builds"]["M"] for e in grid["builds"]["ef_construction"]]
         )
         variants = [variant_name(v) for v in opts.get("variants", [{}])]
+        if machine_arch == "arm64":
+            variants = [v for v in variants if v != "avx2"]
         rounds = grid.get("rounds", 1) if len(variants) > 1 else 1
         for m, e in configs:
             if rounds == 1:
@@ -264,9 +270,10 @@ def units_for(grid: dict, machine_arch: str) -> list[Unit]:
     return out
 
 
-def compares_kernels(grid: dict) -> bool:
+def compared_kernels(grid: dict) -> set[str]:
+    """The kernels the grid's variants ask for by name."""
     variants = grid["libraries"].get("vindex", {}).get("variants", [])
-    return any(variant_name(v) == "scalar" for v in variants)
+    return {VARIANTS[variant_name(v)]["kernel"] for v in variants} - {"auto"}
 
 
 def drift_summary(start: dict[str, float], end: dict[str, float], threshold: float) -> dict:
@@ -416,9 +423,9 @@ class Sweep:
         cmd = self.taskset + self.command_for(unit, dataset, efs, out, ids)
         self.log(f"  run  {unit.key} ({dataset})")
         start = time.perf_counter()
-        env = {k: v for k, v in os.environ.items() if k != "VINDEX_FORCE_SCALAR"}
-        if unit.variant == "scalar":
-            env["VINDEX_FORCE_SCALAR"] = "1"
+        env = envinfo.default_kernel_env()
+        if unit.kernel != "auto":
+            env["VINDEX_KERNEL"] = unit.kernel
         with (where / "log.txt").open("w") as log:
             rc = subprocess.run(
                 cmd, stdout=log, stderr=subprocess.STDOUT, env=env, check=False
@@ -559,18 +566,19 @@ class Sweep:
                     f"{unit.key}: the run reports variant {doc.get('variant')}, "
                     f"expected {unit.variant_dict}"
                 )
+            kernel = doc["distance_kernel"]
             if (
                 unit.library == "vindex"
-                and unit.variant != "scalar"
-                and compares_kernels(self.grid)
-                and doc["distance_kernel"] == "scalar"
+                and unit.kernel == "auto"
+                and kernel in compared_kernels(self.grid)
             ):
                 raise ValueError(
-                    f"{unit.key}: ran on scalar kernels, so there is no SIMD to compare with"
+                    f"{unit.key}: ran on {kernel} kernels, so the {kernel} variant has nothing to "
+                    "compare with"
                 )
-            if unit.variant == "scalar" and doc["distance_kernel"] != "scalar":
+            if unit.kernel not in ("auto", kernel):
                 raise ValueError(
-                    f"{unit.key}: the run reports kernel {doc['distance_kernel']}, expected scalar"
+                    f"{unit.key}: the run reports kernel {kernel}, expected {unit.kernel}"
                 )
             run = {
                 key: v
@@ -661,9 +669,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         grid_bytes = a.grid.read_bytes()
         grid = validate_grid(json.loads(grid_bytes))
-        if a.dataset == "glove100" and compares_kernels(grid):
+        if a.dataset == "glove100" and compared_kernels(grid):
             raise GridError(
-                "kernel=scalar needs integer data (SIFT): on glove100 the kernels round "
+                "kernel variants need integer data (SIFT): on glove100 the kernels round "
                 "differently, so ids can differ (ADR 0010, Amendment 4)"
             )
         default_binary = a.vindex_bench is None

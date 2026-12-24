@@ -7,10 +7,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -570,6 +572,18 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
 }
 
 }  // namespace
+
+void check_kernel_request() {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): called before any thread starts
+  const char* const wanted = std::getenv("VINDEX_KERNEL");
+  if (wanted == nullptr || std::string_view(wanted).empty()) {
+    return;
+  }
+  if (std::string_view(wanted) != distance::active_kernel()) {
+    throw InvalidArgument(std::format("VINDEX_KERNEL={}: this machine would run {} instead", wanted,
+                                      distance::active_kernel()));
+  }
+}
 
 nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
   using detail::IndexCore;

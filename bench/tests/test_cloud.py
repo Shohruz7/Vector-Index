@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import test_schema
 
 import cloud
 
@@ -32,6 +33,15 @@ def session(instance_type: str, *, drift: bool = False, dirty: bool = False) -> 
         "ami_id": "ami-test",
     }
     doc["session"]["drift"]["flagged"] = drift
+    return json.dumps(doc)
+
+
+def extras(instance_type: str, *, drift: bool = False) -> str:
+    source = json.loads(session(instance_type, drift=drift))
+    doc = test_schema.extras() | {k: source[k] for k in ("env", "host")}
+    doc["drift"] = source["session"]["drift"]
+    for run in doc["runs"]:
+        run["env"] |= {k: doc["env"][k] for k in ("git_commit", "git_dirty")}
     return json.dumps(doc)
 
 
@@ -161,6 +171,12 @@ class Fake:
         prefix = f"s3://bucket/results/{run_id}/{label}/"
         if ending not in ("gone", "busy", "silent-stuck"):
             status = {"exit_code": 0, "result": NAME, "kept": False}
+            if parameters.get("grid") == ["extras"]:
+                status["result"] = "extras-siftsmall-20270105-aaaaaaa.json"
+                self.s3[prefix + status["result"]] = extras(label, drift=ending == "drift")
+                status["exit_code"] = 3 if ending == "drift" else 0
+                self.s3[prefix + "status.json"] = json.dumps(status)
+                return 0, json.dumps({"Command": {"CommandId": f"cmd-{label}"}}), ""
             if ending in ("fail", "kept"):
                 status = {"exit_code": 1, "result": None, "kept": ending == "kept"}
             elif ending == "badname":
@@ -257,6 +273,22 @@ def test_success_publishes_both_files_unchanged_and_destroys(h: Harness) -> None
     assert "--exclusively" in deploy and "az=us-east-1a" in deploy and "maxHours=14" in deploy
     destroy = next(c for c in h.fake.calls if "destroy" in c)
     assert "--exclusively" in destroy
+
+
+def test_a_drifting_extras_run_is_kept_and_reported(h: Harness) -> None:
+    h.fake.machines[ARM] = "drift"
+    assert h.run("--grid", "extras") == 3
+    assert len(h.published()) == 2 and h.said("DRIFT FLAGGED")
+
+
+def test_extras_are_not_a_grid(h: Harness) -> None:
+    h.fake.grid_ok = False  # nothing may ask for a grid called "extras"
+    assert h.run("--grid", "extras") == 0, h.messages
+    assert h.published() == [
+        f"extras-siftsmall-{ARM}-20270105-aaaaaaa.json",
+        f"extras-siftsmall-{X86}-20270105-aaaaaaa.json",
+    ]
+    assert h.fake.ran("cat-file", "HEAD:bench/extras.py")
 
 
 def _corrupt(h: Harness) -> None:
