@@ -28,3 +28,4 @@ dist/
 *.hdf5
 bench/.venv-hnswlib-*/
 bench/work/
+cdk.context.json

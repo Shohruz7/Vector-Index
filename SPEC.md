@@ -214,16 +214,21 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 
 ### 8.1 Benchmark infrastructure (`infra/`, CDK TypeScript)
 ```
+BenchBaseStack (kept; `make bench-base`, deployed once)
+├─ S3 bucket: dataset cache (avoid re-downloading from origin) + results upload
+└─ Budget: monthly, alerts at 50/80/100% through SNS to email
+
 BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 ├─ VPC: 1 public subnet, no NAT; S3 gateway endpoint
 ├─ EC2 c7i.2xlarge  (Intel Sapphire Rapids: AVX2 + AVX-512 path)
 ├─ EC2 c7g.2xlarge  (Graviton3: NEON path)
-│    user data: install clang, CMake, Ninja + uv, clone repo at a given commit, fetch datasets from S3 cache
-├─ S3 bucket: dataset cache (avoid re-downloading from origin) + results upload
-├─ SSM Run Command documents: run-bench (commit, dataset, config) → results JSON to S3
-└─ IAM: instance role limited to the bucket + SSM; tags project=Vector-Index env=bench; Budget alarm
+│    each terminates itself after uploading its results, or at a time cap
+├─ SSM Run Command document: run-bench (commit, dataset, grid) → install the toolchain, clone at
+│    the commit, fetch datasets from the S3 cache, sweep, results JSON to S3
+└─ IAM: instance role limited to the bucket + SSM; tags project=Vector-Index env=bench
 ```
-- A runner script (`bench/cloud.py`) starts the stack, runs the matrix on both instances via SSM, pulls the results JSON into `bench/results/`, and destroys the stack. One command, fully reproducible, typically under $3 per full run.
+- Two stacks because they have different lifetimes: destroying the machines must not delete the dataset cache, the results or the budget (ADR 0014).
+- A runner script (`bench/cloud.py`) starts `BenchStack`, runs the matrix on both instances via SSM, pulls the results JSON into `bench/results/`, and destroys the stack. One command, fully reproducible. The target is about $10 per full session on both machines (was $3; changed 2026-12-23 because the full grid takes hours per machine).
 - **Host hygiene:** a dedicated instance type (no burstable t-class), CPU model and governor recorded, `taskset` pinning for single-thread runs, and an idle system otherwise. Disable turbo where possible, or report that it's on.
 
 ### 8.2 Server deployment (demo, optional)
