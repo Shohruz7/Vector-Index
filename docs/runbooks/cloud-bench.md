@@ -25,8 +25,14 @@ Use the small grid and a short time cap:
 
 It is the first real test of permissions, boot and SSM. Afterwards check by hand:
 - both machines reached "terminated" on their own, and `BenchStack` is gone;
-- the results files have `host.cloud.instance_type` set;
-- in a second small run, that the time cap ends a machine: `--max-hours 1`, then watch the console.
+- the results files have `host.cloud.instance_type` set.
+
+## Testing the time cap (once)
+A small run finishes long before any cap, so this needs machines with nothing to do (about $0.65):
+
+    cd infra && npx cdk deploy BenchStack --exclusively -c maxHours=1
+
+Leave them alone. About an hour after they boot, both must reach "terminated" by themselves (the first command under "Is anything still running?" prints nothing). Then `make bench-down` must delete the stack cleanly. If a machine is still running after 75 minutes, the cap doesn't work: run `make bench-down` at once and don't start a long run.
 
 ## A full run
 

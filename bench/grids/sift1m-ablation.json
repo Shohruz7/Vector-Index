@@ -15,7 +15,8 @@
       {"visited": "unordered"},
       {"visited": "bitset"},
       {"prefetch": "next"},
-      {"prefetch": "all"}
+      {"prefetch": "all"},
+      {"kernel": "scalar"}
     ]},
     "faiss": {}
   },

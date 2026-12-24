@@ -17,7 +17,7 @@ No benchmark was run and no timing is recorded. Nothing has been deployed and no
 - Instance prices: from third-party pages.
 
 ## Benchmarks needed (M12b, after M7, each needs your approval)
-1. siftsmall smoke on both machines, `--max-hours 2` (first real run); then one with `--max-hours 1` to see the cap terminate a machine.
+1. siftsmall smoke on both machines, `--max-hours 2` (first real run); then idle machines with a 1-hour cap, to see the cap terminate them (runbook, "Testing the time cap").
 2. Full SIFT1M grid on both (`sift1m-full`): the headline ratio against hnswlib.
 3. The ablation (`sift1m-ablation`, plus `{"kernel": "scalar"}`): the ADR 0001 defaults and the ADR 0002 AVX-512 check.
 4. int8 and memory results (SPEC §12.3), once M7's harness support exists.
