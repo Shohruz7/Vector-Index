@@ -3,6 +3,8 @@
 # fetch the datasets from the bucket, run sweep.py, upload, then shut down (which terminates).
 # Embedded in the SSM document by infra/lib/bench-stack.ts. SSM treats double braces as its own
 # parameters, so never write them here.
+# The functions are reached through the EXIT trap, which shellcheck does not follow.
+# shellcheck disable=SC2317,SC2329
 set -euo pipefail
 
 : "${COMMIT:?}" "${DATASET:?}" "${GRID:?}" "${RUN_ID:?}" "${LABEL:?}" "${BUCKET:?}"
