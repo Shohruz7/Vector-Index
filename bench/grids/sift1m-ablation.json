@@ -16,7 +16,8 @@
       {"visited": "bitset"},
       {"prefetch": "next"},
       {"prefetch": "all"},
-      {"kernel": "scalar"}
+      {"kernel": "scalar"},
+      {"kernel": "avx2"}
     ]},
     "faiss": {}
   },
