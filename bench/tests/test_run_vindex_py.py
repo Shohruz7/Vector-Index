@@ -48,7 +48,7 @@ def test_recall_matches_vindex_bench(tmp_path):
     cpp = json.loads((tmp_path / "cpp.json").read_text())
     schema.validate(py)
     assert py["library"]["name"] == "vindex-py"
-    assert py["env"]["packages"]["vindex"] == py["library"]["version"]
+    assert py["env"]["packages"]["vindex-hnsw"] == py["library"]["version"]
     recalls = [
         {p["params"]["ef_search"]: p["recall_at_k"] for p in run["points"]} for run in (py, cpp)
     ]

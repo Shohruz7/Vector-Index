@@ -21,7 +21,7 @@ def random_vectors(n, dims=DIMS, seed=1):
 
 
 def test_version_matches_the_installed_package():
-    assert vindex.__version__ == importlib.metadata.version("vindex")
+    assert vindex.__version__ == importlib.metadata.version("vindex-hnsw")
 
 
 def test_properties():
@@ -81,7 +81,8 @@ GOOD = random_vectors(4)
     [
         ({"vectors": GOOD.astype(np.float64)}, TypeError, "float32.*float64"),
         ({"vectors": GOOD.astype(">f4")}, TypeError, "native byte order.*ascontiguousarray"),
-        ({"vectors": GOOD[0]}, TypeError, "2-D"),
+        ({"vectors": GOOD[0]}, TypeError, "2-D.*newaxis"),
+        ({"vectors": None}, TypeError, "ascontiguousarray"),
         ({"vectors": GOOD[None]}, TypeError, "2-D"),
         ({"vectors": np.asfortranarray(GOOD)}, TypeError, "C-contiguous"),
         ({"vectors": GOOD[::2]}, TypeError, "C-contiguous"),
@@ -91,7 +92,7 @@ GOOD = random_vectors(4)
         ({"vectors": random_vectors(4, DIMS + 1)}, vindex.InvalidArgument, "9 dims"),
         ({"vectors": GOOD, "ids": np.arange(3)}, vindex.InvalidArgument, "3 ids for 4"),
         ({"vectors": GOOD, "ids": np.arange(4) - 1}, vindex.InvalidArgument, "negative"),
-        ({"vectors": GOOD, "ids": np.arange(4.0)}, TypeError, "int64 or uint64"),
+        ({"vectors": GOOD, "ids": np.arange(4.0)}, TypeError, "got float64$"),
         ({"vectors": GOOD, "ids": np.arange(4, dtype=np.int32)}, TypeError, "int32.*np.asarray"),
         ({"vectors": GOOD, "ids": np.arange(8).reshape(4, 2)}, TypeError, "1-D"),
         ({"vectors": GOOD, "ids": np.arange(8)[::2]}, TypeError, "C-contiguous"),
@@ -191,7 +192,8 @@ def test_empty_query_batch():
     "kwargs, error, message",
     [
         ({"queries": GOOD.astype(np.float64)}, TypeError, "float32"),
-        ({"queries": GOOD[0]}, TypeError, "2-D"),
+        ({"queries": GOOD[0]}, TypeError, "2-D.*newaxis"),
+        ({"queries": None}, TypeError, "ascontiguousarray"),
         ({"queries": np.asfortranarray(GOOD)}, TypeError, "C-contiguous"),
         ({"queries": misaligned(4)}, TypeError, "aligned"),
         ({"queries": random_vectors(4, DIMS + 1)}, vindex.InvalidArgument, "9 dims"),

@@ -72,7 +72,7 @@ test-tsan:
 # every time, because uv doesn't notice changes in ../src.
 py:
 	cd python && uv sync --no-install-project
-	cd python && uv sync --reinstall-package vindex
+	cd python && uv sync --reinstall-package vindex-hnsw
 
 # The siftsmall test compares against build/release/vindex-bench.
 test-py: py release

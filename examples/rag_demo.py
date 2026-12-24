@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["fastembed>=0.10", "numpy>=2.1", "vindex"]
+# # This repo's bindings come from `--with ./python`. Never list "vindex" here: on PyPI that is an
+# # unrelated project.
+# dependencies = ["fastembed>=0.10", "numpy>=2.1"]
 # ///
 """Ask questions about this project's documents (retrieval only: it quotes, it doesn't write).
 
@@ -27,7 +29,8 @@ import vindex
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL = "BAAI/bge-small-en-v1.5"
-MAX_WORDS = 200  # well inside the model's 512-token limit
+# Almost always inside the model's 512 tokens; the end of a longer passage is not embedded.
+MAX_WORDS = 200
 
 
 @dataclass(frozen=True)

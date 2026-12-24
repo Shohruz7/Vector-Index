@@ -71,7 +71,7 @@ std::string describe(nb::dlpack::dtype dtype) {
 // nanobind's "incompatible function arguments", which doesn't say how to fix it.
 AnyArray as_array(nb::handle object, std::string_view name, std::string_view fix) {
   AnyArray out;
-  if (!nb::try_cast(object, out, false)) {
+  if (object.is_none() || !nb::try_cast(object, out, false)) {
     throw nb::type_error(
         std::format("{}: expected a NumPy array in native byte order; convert with {}", name, fix)
             .c_str());
@@ -94,7 +94,8 @@ ArrayView<T> view(const AnyArray& a, std::size_t ndim, std::string_view name) {
     fail("expected an array in CPU memory");
   }
   if (a.ndim() != ndim) {
-    fail(std::format("expected a {}-D array, got {}-D", ndim, a.ndim()));
+    fail(std::format("expected a {}-D array, got {}-D{}", ndim, a.ndim(),
+                     ndim == 2 && a.ndim() == 1 ? "; for one vector pass x[np.newaxis, :]" : ""));
   }
   // The stride of an axis of length 1 is never used, and an empty array has no elements to misread.
   if (a.size() != 0) {
@@ -146,9 +147,13 @@ std::vector<std::uint64_t> read_ids(const AnyArray& ids, std::size_t rows) {
     const ArrayView<std::uint64_t> in = view<std::uint64_t>(ids, 1, "ids");
     out.assign(in.data.begin(), in.data.end());
   } else {
-    throw nb::type_error(std::format("ids: expected dtype int64 or uint64, got {}; convert with "
-                                     "np.asarray(ids, np.int64)",
-                                     describe(ids.dtype()))
+    // No advice for float ids: converting them would silently round.
+    const auto code = static_cast<nb::dlpack::dtype_code>(ids.dtype().code);
+    const bool integer =
+        code == nb::dlpack::dtype_code::Int || code == nb::dlpack::dtype_code::UInt;
+    throw nb::type_error(std::format("ids: expected dtype int64 or uint64, got {}{}",
+                                     describe(ids.dtype()),
+                                     integer ? "; convert with np.asarray(ids, np.int64)" : "")
                              .c_str());
   }
   if (out.size() != rows) {
@@ -311,10 +316,10 @@ NB_MODULE(_vindex, m) {
            "dims"_a, "metric"_a = "l2", nb::kw_only(), "capacity"_a, "M"_a = 16,
            "ef_construction"_a = 200, "seed"_a = 100)
       // nb::sig: the arguments are taken as objects (see as_array), the stub should say arrays.
-      .def("add", &add, "vectors"_a, "ids"_a = nb::none(), "threads"_a = 1, add_doc,
+      .def("add", &add, "vectors"_a.none(), "ids"_a = nb::none(), "threads"_a = 1, add_doc,
            nb::sig("def add(self, vectors: numpy.ndarray, ids: numpy.ndarray | None = None, "
                    "threads: int = 1) -> None"))
-      .def("search", &search, "queries"_a, "k"_a, "ef"_a, "threads"_a = 1, search_doc,
+      .def("search", &search, "queries"_a.none(), "k"_a, "ef"_a, "threads"_a = 1, search_doc,
            nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1) "
                    "-> tuple[numpy.ndarray, numpy.ndarray]"))
       .def("__len__", &Index::size)

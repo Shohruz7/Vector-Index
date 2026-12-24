@@ -20,7 +20,7 @@ import producer
 
 class VindexAdapter:
     name = "vindex-py"
-    package = "vindex"
+    package = "vindex-hnsw"
     uses_seed = True
 
     def __init__(self) -> None:

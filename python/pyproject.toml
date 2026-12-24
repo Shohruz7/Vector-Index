@@ -3,7 +3,8 @@ requires = ["scikit-build-core==1.2.1", "nanobind==3.1.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "vindex"
+# Imported as `vindex`. On PyPI, "vindex" is an unrelated project.
+name = "vindex-hnsw"
 version = "0.1.0"
 description = "HNSW vector search (Vector-Index)"
 license = "MIT"
@@ -16,7 +17,7 @@ dependencies = ["numpy>=2.1"]
 dev = ["scikit-build-core==1.2.1", "nanobind==3.1.0", "ruff>=0.6", "pytest>=8.3"]
 
 [tool.uv]
-no-build-isolation-package = ["vindex"]
+no-build-isolation-package = ["vindex-hnsw"]
 
 [tool.scikit-build]
 build-dir = "../build/python"
