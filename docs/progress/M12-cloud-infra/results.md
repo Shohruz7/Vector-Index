@@ -4,6 +4,8 @@ No benchmark was run and no timing is recorded. Nothing has been deployed and no
 
 | Check | Where | Result |
 |---|---|---|
+| `make lint` and `make test` (221 tests in each of the two builds), branch with `origin/main` merged, 3 jobs | Mac | pass |
+| All Python tests in `bench/` (269) | Mac | pass |
 | `make infra-check` (lint, types, 17 tests, synth with cdk-nag) | Mac | pass |
 | `bench/cloud.py` and `run-bench.sh` against fake commands (57 tests) | Mac | pass |
 | `run-bench.sh` end to end, real toolchain, siftsmall smoke grid, directory as the bucket | Ubuntu 24.04 arm64 container, commit `ee930bc` | pass: exit 0, `git_dirty: false`, AWS CLI runs |
