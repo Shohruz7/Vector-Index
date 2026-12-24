@@ -1,4 +1,4 @@
-.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench bench-kernels perf bench-up bench-down clean
+.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench bench-kernels perf bench-base bench-up bench-down infra-check clean
 
 SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 
@@ -78,11 +78,22 @@ perf:
 	@command -v valgrind >/dev/null || { echo "make perf needs Valgrind (Linux only)"; exit 1; }
 	python3 bench/perf_gate.py --base $$(git merge-base $(PERF_BASE) HEAD)
 
+# Cloud benchmarks (ADR 0014, docs/runbooks/cloud-bench.md). The deploy targets cost money.
+# The kept stack (bucket, budget, alerts): once, with the address that gets the alerts.
+bench-base:
+	@test -n "$(ALERT_EMAIL)" || { echo "usage: make bench-base ALERT_EMAIL=you@example.com"; exit 2; }
+	cd infra && npx cdk deploy BenchBaseStack --exclusively --parameters BenchBaseStack:AlertEmail=$(ALERT_EMAIL)
+
+# The two machines. bench/cloud.py normally creates and destroys them itself.
 bench-up:
-	cd infra && npx cdk deploy BenchStack
+	cd infra && npx cdk deploy BenchStack --exclusively
 
 bench-down:
-	cd infra && npx cdk destroy BenchStack
+	cd infra && npx cdk destroy BenchStack --exclusively
+
+# No AWS credentials needed.
+infra-check:
+	cd infra && npm ci && npm run check
 
 clean:
 	rm -rf build
