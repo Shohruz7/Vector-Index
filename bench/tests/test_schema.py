@@ -155,6 +155,56 @@ CLOUD = {
 }
 
 
+MEMORY = {
+    "f32_heap_bytes": 100,
+    "f32_file_bytes": 0,
+    "code_bytes": 0,
+    "link_bytes": 10,
+    "resident_bytes": 200,
+    "anonymous_bytes": None,
+    "file_backed_bytes": None,
+}
+
+
+def int8_run() -> dict:
+    run = copy.deepcopy(VALID_RUN)
+    run["config"] |= {"quant": "int8", "rerank_k": [0, 20]}
+    run["quantize_seconds"] = 0.5
+    run["memory"] = {k: dict(MEMORY) for k in ("f32", "int8", "int8_after_search")}
+    run["points"][0]["params"] = {"ef_search": 64, "quant": "int8", "rerank_k": 20}
+    run["points"][0]["search_stats"] = {
+        "distance_computations": 3.0,
+        "visited": 3.0,
+        "hops": 1.0,
+        "rerank_distances": 20.0,
+    }
+    return run
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["config"].__setitem__("quant", "int4"), "quant: invalid"),
+        (lambda d: d["config"].__setitem__("rerank_k", []), "rerank_k: invalid"),
+        (lambda d: d.__setitem__("quantize_seconds", -1), "quantize_seconds: invalid"),
+        (lambda d: d["memory"].pop("int8"), "int8: missing"),
+        (lambda d: d["memory"]["f32"].__setitem__("code_bytes", -1), "code_bytes: invalid"),
+        (lambda d: d["memory"]["f32"].pop("resident_bytes"), "resident_bytes: missing"),
+        (lambda d: d["points"][0]["params"].pop("rerank_k"), "rerank_k: missing"),
+        (
+            lambda d: d["points"][0]["search_stats"].__setitem__("rerank_distances", -1),
+            "rerank_distances: invalid",
+        ),
+    ],
+)
+def test_int8_violations_are_reported(mutate, message: str) -> None:
+    run = int8_run()
+    schema.validate(run)
+    mutate(run)
+    with pytest.raises(ValueError, match=message):
+        schema.validate(run)
+
+
 def test_valid_v2_documents_pass() -> None:
     schema.validate(VALID_RUN)
     schema.validate(VALID_SESSION)

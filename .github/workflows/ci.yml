@@ -144,3 +144,11 @@ jobs:
           uv run python sweep.py --grid grids/siftsmall-ablation-smoke.json --dataset siftsmall \
             --out-dir "$RUNNER_TEMP/ablation" --work-root "$RUNNER_TEMP/work-ablation" || [ $? -eq 3 ]
           uv run python analyze.py --ablation "$RUNNER_TEMP"/ablation/*.json
+      # M7: the int8 path end to end, checked against the schema. Timings are discarded.
+      - name: int8 smoke run
+        timeout-minutes: 10
+        run: |
+          ../build/release/vindex-bench --dataset siftsmall --data-dir ../data --algorithm hnsw \
+            --quant int8 --rerank-k 0,20,50,100 --runs 1 --out "$RUNNER_TEMP/int8/run.json"
+          uv run python -c 'import json,sys,schema; schema.validate(json.load(open(sys.argv[1])))' \
+            "$RUNNER_TEMP/int8/run.json"

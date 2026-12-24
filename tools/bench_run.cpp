@@ -1,6 +1,7 @@
 #include "bench_run.hpp"
 
 #include <sys/resource.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -8,10 +9,12 @@
 #include <cstdint>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "bench_env.hpp"
 #include "distance/distance.hpp"
 #include "index_core.hpp"
 #include "vindex/brute_force.hpp"
@@ -130,13 +133,15 @@ nlohmann::json peak_rss_bytes() {
 // Mean per-query work at one ef, from search_with_stats over every query (an untimed pass).
 template <class Core>
 nlohmann::json mean_search_stats(const Core& index, const Matrix<float>& queries, std::size_t k,
-                                 std::size_t ef) {
+                                 std::size_t ef, std::size_t rerank_k) {
   double distances = 0.0;
   double visited = 0.0;
   double hops = 0.0;
+  double reranked = 0.0;
   std::vector<double> per_layer;
   for (std::size_t q = 0; q < queries.rows(); ++q) {
-    const SearchWithStats r = index.search_with_stats(queries.row(q), k, ef);
+    const SearchWithStats r = index.search_with_stats(queries.row(q), k, ef, rerank_k);
+    reranked += static_cast<double>(r.stats.rerank_distances);
     distances += static_cast<double>(r.stats.distance_computations);
     visited += static_cast<double>(r.stats.visited);
     per_layer.resize(std::max(per_layer.size(), r.stats.hops_per_layer.size()), 0.0);
@@ -149,10 +154,14 @@ nlohmann::json mean_search_stats(const Core& index, const Matrix<float>& queries
   for (double& h : per_layer) {
     h /= n;
   }
-  return {{"distance_computations", distances / n},
-          {"visited", visited / n},
-          {"hops", hops / n},
-          {"hops_per_layer", per_layer}};
+  nlohmann::json out = {{"distance_computations", distances / n},
+                        {"visited", visited / n},
+                        {"hops", hops / n},
+                        {"hops_per_layer", per_layer}};
+  if (index.quantized()) {  // absent from f32 documents, which keep their keys
+    out["rerank_distances"] = reranked / n;
+  }
+  return out;
 }
 
 }  // namespace
@@ -354,6 +363,95 @@ nlohmann::json run_bruteforce(const BenchArgs& args, const nlohmann::json& env) 
 
 namespace {
 
+std::string quant_suffix(const BenchArgs& args) { return args.quant == "int8" ? "-int8" : ""; }
+
+nlohmann::json optional_json(const std::optional<std::size_t>& value) {
+  return value ? nlohmann::json(*value) : nlohmann::json(nullptr);
+}
+
+// The index's components plus what the whole process holds right now.
+template <class Core>
+nlohmann::json memory_json(const Core& index) {
+  const IndexMemory m = index.memory();
+  const ProcessMemory p = process_memory();
+  return {{"f32_heap_bytes", m.f32_heap_bytes},
+          {"f32_file_bytes", m.f32_file_bytes},
+          {"code_bytes", m.code_bytes},
+          {"link_bytes", m.link_bytes},
+          {"resident_bytes", optional_json(p.resident_bytes)},
+          {"anonymous_bytes", optional_json(p.anonymous_bytes)},
+          {"file_backed_bytes", optional_json(p.file_backed_bytes)}};
+}
+
+// Measures every ef and appends one point each. `depth` is empty for the f32 sweep, else the
+// re-rank depth of a sweep over a quantized index.
+template <class Core>
+void sweep_points(const Core& index, const BenchArgs& args, const Matrix<float>& queries,
+                  const Matrix<std::uint32_t>& gt, std::optional<std::size_t> depth,
+                  nlohmann::json& points) {
+  const std::size_t rerank_k = depth.value_or(0);
+  const QpsSampling sampling{.runs = args.runs,
+                             .min_sample_seconds = args.min_sample_seconds,
+                             .spread_threshold = args.spread_threshold,
+                             .max_reruns = args.max_reruns};
+  for (const std::size_t ef : args.ef_search) {
+    for (std::size_t w = 0; w < args.warmup; ++w) {
+      (void)index.search(queries, args.k, ef, rerank_k);
+    }
+    SearchResult last;
+    const QpsResult qps = measure_qps(
+        [&] {
+          const auto t0 = Clock::now();
+          last = index.search(queries, args.k, ef, rerank_k);
+          return seconds_since(t0);
+        },
+        queries.rows(), sampling);
+    const double recall = recall_at_k(to_ids(last.labels), gt, args.k);
+
+    // Per-query latency: one pass per measured sample, as in M1 (pooled, nearest rank).
+    std::vector<double> latencies;
+    latencies.reserve(queries.rows() * args.runs);
+    for (std::size_t r = 0; r < args.runs; ++r) {
+      for (std::size_t q = 0; q < queries.rows(); ++q) {
+        const auto t0 = Clock::now();
+        (void)index.search(queries.row(q), args.k, ef, rerank_k);
+        latencies.push_back(seconds_since(t0) * 1e6);
+      }
+    }
+    std::ranges::sort(latencies);
+
+    if (args.ids_dir) {
+      const std::string prefix = depth ? std::format("int8-rr{}_", rerank_k) : "";
+      write_npy_u64(last.labels, *args.ids_dir / std::format("ids_{}ef{}.npy", prefix, ef));
+    }
+    // Untimed: what each search did (distances, visited nodes, hops), to explain the QPS.
+    nlohmann::json search_stats = mean_search_stats(index, queries, args.k, ef, rerank_k);
+    nlohmann::json params = {{"ef_search", ef}};
+    if (depth) {
+      params["quant"] = "int8";
+      params["rerank_k"] = rerank_k;
+    }
+    points.push_back({
+        {"params", std::move(params)},
+        {"recall_at_k", recall},
+        {"recall_at_k_tie_aware", nullptr},
+        {"unstable", qps.unstable},
+        {"qps",
+         {{"median", qps.median},
+          {"samples", qps.samples},
+          {"spread", qps.spread},
+          {"reruns", qps.reruns},
+          {"earlier_samples", qps.earlier_samples}}},
+        {"latency_us",
+         {{"p50", percentile(latencies, 50)},
+          {"p99", percentile(latencies, 99)},
+          {"n", latencies.size()},
+          {"pooled_over_runs", args.runs}}},
+        {"search_stats", std::move(search_stats)},
+    });
+  }
+}
+
 // One variant's run. Core is detail::IndexCore<Graph>: the public Index's own code path, with the
 // variant's graph (run_hnsw picks it).
 template <class Core>
@@ -362,7 +460,7 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
   if (files.hdf5) {
     (void)load_hdf5_f32(files.base, "train");  // throws a clear error until the reader exists
   }
-  const Matrix<float> base = load_fvecs(files.base);
+  Matrix<float> base = load_fvecs(files.base);
   Matrix<float> queries = load_fvecs(files.query, base.dims());
   Matrix<std::uint32_t> gt = load_ivecs(files.groundtruth);
   if (gt.rows() != queries.rows()) {
@@ -388,68 +486,37 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
   index.add_batch(base, args.build_threads);
   const double build_seconds = seconds_since(build_start);
   const IndexStats stats = index.stats();
-
-  const QpsSampling sampling{.runs = args.runs,
-                             .min_sample_seconds = args.min_sample_seconds,
-                             .spread_threshold = args.spread_threshold,
-                             .max_reruns = args.max_reruns};
-  nlohmann::json points = nlohmann::json::array();
-  for (const std::size_t ef : args.ef_search) {
-    for (std::size_t w = 0; w < args.warmup; ++w) {
-      (void)index.search(queries, args.k, ef);
-    }
-    SearchResult last;
-    const QpsResult qps = measure_qps(
-        [&] {
-          const auto t0 = Clock::now();
-          last = index.search(queries, args.k, ef);
-          return seconds_since(t0);
-        },
-        queries.rows(), sampling);
-    const double recall = recall_at_k(to_ids(last.labels), gt, args.k);
-
-    // Per-query latency: one pass per measured sample, as in M1 (pooled, nearest rank).
-    std::vector<double> latencies;
-    latencies.reserve(queries.rows() * args.runs);
-    for (std::size_t r = 0; r < args.runs; ++r) {
-      for (std::size_t q = 0; q < queries.rows(); ++q) {
-        const auto t0 = Clock::now();
-        (void)index.search(queries.row(q), args.k, ef);
-        latencies.push_back(seconds_since(t0) * 1e6);
-      }
-    }
-    std::ranges::sort(latencies);
-
-    if (args.ids_dir) {
-      write_npy_u64(last.labels, *args.ids_dir / std::format("ids_ef{}.npy", ef));
-    }
-    // Untimed: what each search did (distances, visited nodes, hops), to explain the QPS.
-    nlohmann::json search_stats = mean_search_stats(index, queries, args.k, ef);
-    points.push_back({
-        {"params", {{"ef_search", ef}}},
-        {"recall_at_k", recall},
-        {"recall_at_k_tie_aware", nullptr},
-        {"unstable", qps.unstable},
-        {"qps",
-         {{"median", qps.median},
-          {"samples", qps.samples},
-          {"spread", qps.spread},
-          {"reruns", qps.reruns},
-          {"earlier_samples", qps.earlier_samples}}},
-        {"latency_us",
-         {{"p50", percentile(latencies, 50)},
-          {"p99", percentile(latencies, 99)},
-          {"n", latencies.size()},
-          {"pooled_over_runs", args.runs}}},
-        {"search_stats", std::move(search_stats)},
-    });
+  const std::size_t n_base = base.rows();
+  const std::size_t dims = base.dims();
+  if (args.quant == "int8") {
+    base = Matrix<float>();  // the loader's copy would hide what quantize() frees
   }
 
-  return {
+  nlohmann::json points = nlohmann::json::array();
+  sweep_points(index, args, queries, gt, std::nullopt, points);
+
+  nlohmann::json memory;  // --quant int8 only
+  double quantize_seconds = 0.0;
+  if (args.quant == "int8") {
+    memory["f32"] = memory_json(index);
+    const fs::path results_dir = args.out ? args.out->parent_path() : args.out_dir;
+    const fs::path dir = results_dir.empty() ? fs::path(".") : results_dir;
+    fs::create_directories(dir);
+    const auto start = Clock::now();
+    index.quantize(dir / std::format("vindex-f32-{}.tmp", ::getpid()));
+    quantize_seconds = seconds_since(start);
+    memory["int8"] = memory_json(index);
+    for (const std::size_t rerank_k : args.rerank_k) {
+      sweep_points(index, args, queries, gt, rerank_k, points);
+    }
+    memory["int8_after_search"] = memory_json(index);
+  }
+
+  nlohmann::json doc = {
       {"schema_version", schema_version_v2},
       {"kind", "run"},
       {"name", std::format("vindex-{}-M{}-efc{}{}", files.name, args.m, args.ef_construction,
-                           args.variant.suffix())},
+                           args.variant.suffix() + quant_suffix(args))},
       {"library",
        {{"name", "vindex"},
         {"version", env.value("library_version", "unknown")},
@@ -463,9 +530,9 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
       {"distance_kernel", distance::active_kernel()},
       {"dataset",
        {{"name", files.name},
-        {"n_base", base.rows()},
+        {"n_base", n_base},
         {"n_queries", queries.rows()},
-        {"dims", base.dims()},
+        {"dims", dims},
         {"metric", to_string(files.metric)}}},
       {"env", env},
       {"config",
@@ -492,6 +559,13 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
       {"peak_rss_bytes", peak_rss_bytes()},
       {"points", points},
   };
+  if (args.quant == "int8") {
+    doc["config"]["quant"] = args.quant;
+    doc["config"]["rerank_k"] = args.rerank_k;
+    doc["quantize_seconds"] = quantize_seconds;
+    doc["memory"] = std::move(memory);
+  }
+  return doc;
 }
 
 }  // namespace
@@ -529,7 +603,7 @@ fs::path default_output_path(const BenchArgs& args, const nlohmann::json& env) {
   if (args.algorithm == "hnsw") {
     return args.out_dir /
            std::format("vindex-hnsw-{}-M{}-efc{}{}{}-{}-{}.json", args.dataset, args.m,
-                       args.ef_construction, args.variant.suffix(),
+                       args.ef_construction, args.variant.suffix() + quant_suffix(args),
                        args.build_threads > 1 ? std::format("-bt{}", args.build_threads) : "", date,
                        sha);
   }

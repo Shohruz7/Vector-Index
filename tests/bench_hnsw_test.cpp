@@ -108,6 +108,25 @@ TEST(BenchHnswArgs, Rejects) {
   bad({"--spread-threshold", "0"});
   bad({"--spread-threshold", " 0.1"});
   bad({"--max-reruns", "-1"});
+  bad({"--quant", "int4"});
+  bad({"--rerank-k", "20"});                    // needs --quant int8
+  bad({"--quant", "none", "--rerank-k", "0"});  // the same
+  bad({"--quant", "int8", "--rerank-k", "9"});  // between 1 and k - 1
+  bad({"--quant", "int8", "--rerank-k", "20,20"});
+  bad({"--quant", "int8", "--rerank-k", ""});
+}
+
+TEST(BenchHnswArgs, QuantAndRerankDepths) {
+  const auto none = parse({"--dataset", "s", "--algorithm", "hnsw"});
+  EXPECT_EQ(none.quant, "none");
+  // --k after --rerank-k: the depths are checked against the final k.
+  const auto a =
+      parse({"--dataset", "s", "--algorithm", "hnsw", "--quant", "int8", "--rerank-k", "0,10,20"});
+  EXPECT_EQ(a.quant, "int8");
+  EXPECT_EQ(a.rerank_k, (std::vector<std::size_t>{0, 10, 20}));
+  EXPECT_THROW((void)parse({"--dataset", "s", "--algorithm", "hnsw", "--quant", "int8",
+                            "--rerank-k", "10", "--k", "11", "--ef-search", "16"}),
+               InvalidArgument);
 }
 
 TEST(BenchHnswArgs, EfBelowKMessageNamesBothFlags) {
@@ -338,6 +357,52 @@ TEST_F(BenchHnswRunTest, RunDocumentHasSchemaV2Fields) {
   EXPECT_EQ(doc["points"][1]["recall_at_k"], 1.0);
 }
 
+TEST_F(BenchHnswRunTest, Int8RunSweepsEveryDepthOnTheSameGraph) {
+  auto a = args();
+  a.quant = "int8";
+  a.rerank_k = {0, 300};
+  a.out_dir = dir() / "results";
+  const auto doc = vindex::bench::run_hnsw(a, vindex::bench::collect_env());
+  EXPECT_EQ(doc["name"], "vindex-siftsmall-M4-efc20-int8");
+  EXPECT_EQ(doc["config"]["quant"], "int8");
+  EXPECT_EQ(doc["config"]["rerank_k"], (std::vector<std::size_t>{0, 300}));
+  EXPECT_EQ(doc["dataset"]["n_base"], 300);
+  EXPECT_EQ(doc["dataset"]["dims"], 6);
+  EXPECT_GE(doc["quantize_seconds"].get<double>(), 0.0);
+  EXPECT_TRUE(fs::is_empty(a.out_dir));  // the scratch file is unlinked
+
+  const auto& f32 = doc["memory"]["f32"];
+  const auto& int8 = doc["memory"]["int8"];
+  EXPECT_EQ(f32["f32_heap_bytes"], 300 * 64);  // 6 dims pad to 64 B
+  EXPECT_EQ(int8["f32_heap_bytes"], 0);
+  EXPECT_EQ(int8["f32_file_bytes"], 300 * 64);
+  EXPECT_EQ(int8["code_bytes"], 300 * 64);
+  EXPECT_GT(int8["resident_bytes"].get<std::size_t>(), 0U);
+
+  ASSERT_EQ(doc["points"].size(), 6U);  // 2 ef x (f32 + 2 depths)
+  const auto& plain = doc["points"][1];
+  EXPECT_EQ(plain["params"].size(), 1U);
+  EXPECT_FALSE(plain["search_stats"].contains("rerank_distances"));
+  const auto& full = doc["points"][5];
+  EXPECT_EQ(full["params"]["ef_search"], 300);
+  EXPECT_EQ(full["params"]["quant"], "int8");
+  EXPECT_EQ(full["params"]["rerank_k"], 300);
+  EXPECT_EQ(full["recall_at_k"], 1.0);  // everything re-ranked exactly
+  EXPECT_EQ(full["search_stats"]["rerank_distances"], 300.0);
+  EXPECT_TRUE(fs::exists(a.ids_dir.value_or(fs::path{}) / "ids_int8-rr300_ef10.npy"));
+
+  const auto path = vindex::bench::default_output_path(a, vindex::bench::collect_env());
+  EXPECT_TRUE(path.filename().string().starts_with("vindex-hnsw-siftsmall-M4-efc20-int8-")) << path;
+}
+
+TEST_F(BenchHnswRunTest, DefaultDocumentHasNoQuantizationKeys) {
+  const auto doc = vindex::bench::run_hnsw(args(), vindex::bench::collect_env());
+  EXPECT_FALSE(doc.contains("memory"));
+  EXPECT_FALSE(doc.contains("quantize_seconds"));
+  EXPECT_FALSE(doc["config"].contains("quant"));
+  EXPECT_FALSE(doc["config"].contains("rerank_k"));
+}
+
 TEST_F(BenchHnswRunTest, WritesIdsPerEfMatchingTheReportedRecall) {
   const auto a = args();
   const auto doc = vindex::bench::run_hnsw(a, vindex::bench::collect_env());
@@ -360,6 +425,12 @@ TEST_F(BenchHnswRunTest, DefaultOutputPathNamesTheBuild) {
   const auto a = args();
   const auto path = vindex::bench::default_output_path(a, vindex::bench::collect_env());
   EXPECT_TRUE(path.filename().string().starts_with("vindex-hnsw-siftsmall-M4-efc20-")) << path;
+}
+
+TEST(BenchEnv, ProcessMemoryIsReadable) {
+  const auto memory = vindex::bench::process_memory();
+  EXPECT_GT(memory.resident_bytes.value_or(0), 0U);
+  EXPECT_GT(memory.anonymous_bytes.value_or(0), 0U);
 }
 
 TEST(BenchEnv, PinningIsDescribed) {

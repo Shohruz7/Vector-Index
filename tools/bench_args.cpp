@@ -1,5 +1,6 @@
 #include "bench_args.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <format>
@@ -89,6 +90,15 @@ void check_hnsw(const BenchArgs& a) {
   if (a.m < 2) {
     throw InvalidArgument(std::format("--m: must be >= 2, got {}", a.m));
   }
+  for (auto it = a.rerank_k.begin(); it != a.rerank_k.end(); ++it) {
+    if (*it != 0 && *it < a.k) {
+      throw InvalidArgument(
+          std::format("--rerank-k: every value must be 0 or >= --k ({}), got {}", a.k, *it));
+    }
+    if (std::find(a.rerank_k.begin(), it, *it) != it) {
+      throw InvalidArgument(std::format("--rerank-k: {} is listed twice", *it));
+    }
+  }
   for (const std::size_t ef : a.ef_search) {
     if (ef < a.k) {
       throw InvalidArgument(
@@ -124,17 +134,22 @@ std::string usage() {
          "  --ids-dir DIR       write each point's result ids to DIR/ids_ef<ef>.npy\n"
          "  --variant SPEC      M4 ablation, e.g. links=nested or prefetch=all (keys links,\n"
          "                      visited, prefetch; default links=flat,visited=generation,\n"
-         "                      prefetch=off)\n";
+         "                      prefetch=off)\n"
+         "  --quant Q           none (default) or int8: after the f32 sweep, quantize() and\n"
+         "                      sweep every ef again for each --rerank-k\n"
+         "  --rerank-k LIST     int8 only; comma-separated, each 0 or >= --k (default: 0)\n";
 }
 
 BenchArgs parse_args(std::span<const std::string_view> args) {
   BenchArgs a;
   std::string_view hnsw_only_flag;  // the first one seen, to reject it with --algorithm bruteforce
+  bool rerank_given = false;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view flag = args[i];
     if (flag == "--m" || flag == "--ef-construction" || flag == "--ef-search" || flag == "--seed" ||
         flag == "--min-sample-seconds" || flag == "--spread-threshold" || flag == "--max-reruns" ||
-        flag == "--ids-dir" || flag == "--variant" || flag == "--build-threads") {
+        flag == "--ids-dir" || flag == "--variant" || flag == "--build-threads" ||
+        flag == "--quant" || flag == "--rerank-k") {
       hnsw_only_flag = hnsw_only_flag.empty() ? flag : hnsw_only_flag;
     }
     if (flag == "-h" || flag == "--help") {
@@ -191,12 +206,23 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
       a.ids_dir = std::filesystem::path(value);
     } else if (flag == "--variant") {
       a.variant = parse_variant(value);
+    } else if (flag == "--quant") {
+      if (value != "none" && value != "int8") {
+        throw InvalidArgument(std::format("--quant: expected none or int8, got '{}'", value));
+      }
+      a.quant = value;
+    } else if (flag == "--rerank-k") {
+      a.rerank_k = parse_list(flag, value, 0);
+      rerank_given = true;
     } else {
       throw InvalidArgument(std::format("unknown flag '{}'", flag));
     }
   }
   if (a.dataset.empty()) {
     throw InvalidArgument("--dataset is required");
+  }
+  if (rerank_given && a.quant != "int8") {
+    throw InvalidArgument("--rerank-k needs --quant int8");
   }
   if (a.algorithm == "hnsw") {
     check_hnsw(a);

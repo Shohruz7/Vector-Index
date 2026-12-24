@@ -38,13 +38,16 @@ struct BenchArgs {
   double spread_threshold = 0.10;   // (max - min) / median above this -> resample the point
   std::size_t max_reruns = 2;       // then the point is kept and marked unstable
   std::optional<std::filesystem::path> ids_dir;  // writes ids_ef<ef>.npy (uint64) per point
+  std::string quant = "none";            // none | int8 (M7): also quantize() and sweep again
+  std::vector<std::size_t> rerank_k{0};  // int8 only: each 0 (no re-rank) or >= k
   Variant variant;  // M4 ablations: link store, visited set, prefetch (default: as Index)
 };
 
 /// Parses arguments (without argv[0]). Throws vindex::InvalidArgument with a message naming the
 /// offending flag on unknown flags, missing values, malformed numbers, threads/k/runs == 0, a
 /// missing --dataset, an unknown --algorithm, or (for hnsw) threads > 1, m < 2, an empty or
-/// zero ef list, or an ef below k.
+/// zero ef list, an ef below k, --rerank-k without --quant int8, or a re-rank depth that is
+/// repeated or between 1 and k - 1.
 [[nodiscard]] BenchArgs parse_args(std::span<const std::string_view> args);
 
 [[nodiscard]] std::string usage();
