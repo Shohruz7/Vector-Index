@@ -1,0 +1,27 @@
+{
+  "name": "vector-index-infra",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "prettier --check . && eslint .",
+    "fmt": "prettier --write .",
+    "typecheck": "tsc",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "synth": "cdk synth --quiet",
+    "check": "npm run lint && npm run typecheck && npm test && npm run synth"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "aws-cdk": "2.1152.0",
+    "aws-cdk-lib": "2.279.0",
+    "cdk-nag": "3.1.0",
+    "constructs": "10.8.1",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0"
+  }
+}
