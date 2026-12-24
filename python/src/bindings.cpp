@@ -2,6 +2,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 
@@ -9,11 +10,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "parallel_for.hpp"
@@ -172,6 +176,48 @@ void add(Index& index, const AnyArray& vectors, const std::optional<AnyArray>& i
                [&](std::size_t i) { index.add(in.data.subspan(i * in.cols, in.cols), labels[i]); });
 }
 
+template <class T>
+using ResultArray = nb::ndarray<nb::numpy, T, nb::ndim<2>>;
+
+// A rows x cols NumPy array over `values`, which a capsule owns from here on.
+template <class T>
+ResultArray<T> to_numpy(std::unique_ptr<std::vector<T>> values, std::size_t rows,
+                        std::size_t cols) {
+  const nb::capsule owner(values.get(), [](void* p) noexcept {
+    const std::unique_ptr<std::vector<T>> reclaimed(static_cast<std::vector<T>*>(p));
+  });
+  std::vector<T>* const owned = values.release();
+  return ResultArray<T>(owned->data(), {rows, cols}, owner);
+}
+
+std::pair<ResultArray<std::uint64_t>, ResultArray<float>> search(const Index& index,
+                                                                 const AnyArray& queries,
+                                                                 std::size_t k, std::size_t ef,
+                                                                 std::size_t threads) {
+  if (k == 0) {
+    throw InvalidArgument("search: k must be >= 1");
+  }
+  check_threads(threads);
+  const ArrayView<float> in = matrix_view(queries, index, "queries");
+  if (in.rows != 0 && k > std::numeric_limits<std::size_t>::max() / in.rows) {
+    throw InvalidArgument(std::format("search: {} queries x k = {} overflows", in.rows, k));
+  }
+  // Filled with the padding, which rows with fewer than k results keep.
+  auto ids = std::make_unique<std::vector<std::uint64_t>>(in.rows * k, vindex::no_label);
+  auto distances =
+      std::make_unique<std::vector<float>>(in.rows * k, std::numeric_limits<float>::infinity());
+  const std::span<std::uint64_t> id_out(*ids);
+  const std::span<float> distance_out(*distances);
+  for_each_row(in.rows, threads, [&](std::size_t i) {
+    const auto found = index.search(in.data.subspan(i * in.cols, in.cols), k, ef);
+    for (std::size_t c = 0; c < found.size(); ++c) {
+      id_out[(i * k) + c] = found[c].label;
+      distance_out[(i * k) + c] = found[c].distance;
+    }
+  });
+  return {to_numpy(std::move(ids), in.rows, k), to_numpy(std::move(distances), in.rows, k)};
+}
+
 constexpr const char* index_doc =
     R"(HNSW index over float32 vectors.
 
@@ -193,6 +239,17 @@ and ignore the duplicate-id errors.
 The array is read in place with the GIL released: don't write to it, or to ids, during the call.
 threads=1 adds the rows in order, so the same seed gives the same graph. Ctrl-C takes effect only
 when the call returns.)";
+
+constexpr const char* search_doc =
+    R"(The k nearest vectors to each row of `queries`, a C-contiguous float32 array of shape (n, dims).
+
+Returns (ids, distances), new arrays of shape (n, k), uint64 and float32, closest first. Distances
+are smaller-is-closer. A row with fewer than k results is padded with NO_LABEL and inf. ef is the
+size of the search's candidate list (at least k is used): larger is more accurate and slower.
+
+threads splits the queries over that many threads and doesn't change the results, unless vectors are
+being added at the same time. The queries are read in place with the GIL released: don't write to
+them during the call. Ctrl-C takes effect only when the call returns.)";
 
 }  // namespace
 
@@ -220,6 +277,7 @@ NB_MODULE(_vindex, m) {
            "dims"_a, "metric"_a = "l2", nb::kw_only(), "capacity"_a, "M"_a = 16,
            "ef_construction"_a = 200, "seed"_a = 100)
       .def("add", &add, "vectors"_a, "ids"_a = nb::none(), "threads"_a = 1, add_doc)
+      .def("search", &search, "queries"_a, "k"_a, "ef"_a, "threads"_a = 1, search_doc)
       .def("__len__", &Index::size)
       .def_prop_ro("dims", &Index::dims)
       .def_prop_ro("metric", [](const Index& index) { return vindex::to_string(index.metric()); })

@@ -1,6 +1,12 @@
 """The Python API of vindex.Index."""
 
+import gc
 import importlib.metadata
+import subprocess
+import sys
+import textwrap
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -127,3 +133,173 @@ def test_partial_add_can_be_retried(threads):
         except vindex.InvalidArgument as e:
             assert "label" in str(e)
     assert len(index) == 200
+
+
+def exact_distances(metric, base, queries):
+    """Distances from every query to every base vector, as the index defines them (SPEC 4)."""
+    base, queries = base.astype(np.float64), queries.astype(np.float64)
+    if metric == "l2":
+        return ((queries[:, None, :] - base[None, :, :]) ** 2).sum(axis=2)
+    if metric == "cosine":
+        base = base / np.linalg.norm(base, axis=1, keepdims=True)
+        queries = queries / np.linalg.norm(queries, axis=1, keepdims=True)
+        return 1 - queries @ base.T
+    return -(queries @ base.T)
+
+
+@pytest.mark.parametrize("metric", ["l2", "ip", "cosine"])
+def test_search_matches_brute_force(metric):
+    base, queries = random_vectors(200), random_vectors(20, seed=2)
+    index = vindex.Index(DIMS, metric, capacity=200)
+    index.add(base)
+    ids, distances = index.search(queries, k=5, ef=200)
+    assert (ids.shape, ids.dtype) == ((20, 5), np.uint64)
+    assert (distances.shape, distances.dtype) == ((20, 5), np.float32)
+    exact = exact_distances(metric, base, queries)
+    np.testing.assert_array_equal(ids, np.argsort(exact, axis=1)[:, :5])
+    np.testing.assert_allclose(distances, np.sort(exact, axis=1)[:, :5], rtol=1e-5, atol=1e-6)
+
+
+def test_short_rows_are_padded():
+    index = vindex.Index(DIMS, capacity=10)
+    ids, distances = index.search(random_vectors(2), k=3, ef=10)
+    assert (ids == vindex.NO_LABEL).all() and np.isinf(distances).all()
+    index.add(random_vectors(2), ids=np.array([5, 6]))
+    ids, distances = index.search(random_vectors(2), k=3, ef=10)
+    assert set(ids[0, :2]) == {5, 6}
+    assert (ids[:, 2] == vindex.NO_LABEL).all() and np.isinf(distances[:, 2]).all()
+
+
+def test_empty_query_batch():
+    index = vindex.Index(DIMS, capacity=1)
+    ids, distances = index.search(np.empty((0, DIMS), np.float32), k=3, ef=10, threads=4)
+    assert ids.shape == distances.shape == (0, 3)
+
+
+@pytest.mark.parametrize(
+    "kwargs, error, message",
+    [
+        ({"queries": GOOD.astype(np.float64)}, TypeError, "float32"),
+        ({"queries": GOOD[0]}, TypeError, "2-D"),
+        ({"queries": np.asfortranarray(GOOD)}, TypeError, "C-contiguous"),
+        ({"queries": misaligned(4)}, TypeError, "aligned"),
+        ({"queries": random_vectors(4, DIMS + 1)}, vindex.InvalidArgument, "9 dims"),
+        ({"queries": GOOD * np.float32(np.nan)}, vindex.InvalidArgument, "row 0.*not finite"),
+        ({"k": 0}, vindex.InvalidArgument, "k must be"),
+        ({"queries": GOOD[:0], "k": 0}, vindex.InvalidArgument, "k must be"),
+        ({"k": 2**63}, vindex.InvalidArgument, "overflows"),
+        ({"k": 2**61}, (MemoryError, ValueError), None),
+        ({"k": -1}, TypeError, None),
+        ({"threads": 0}, vindex.InvalidArgument, "threads"),
+        ({"queries": GOOD[:0], "threads": 0}, vindex.InvalidArgument, "threads"),
+    ],
+)
+def test_search_errors(kwargs, error, message):
+    index = vindex.Index(DIMS, capacity=10)
+    index.add(GOOD)
+    with pytest.raises(error, match=message):
+        index.search(**{"queries": GOOD, "k": 2, "ef": 10, **kwargs})
+
+
+def test_threads_do_not_change_results():
+    index = vindex.Index(DIMS, capacity=2000)
+    index.add(random_vectors(2000))
+    queries = random_vectors(500, seed=2)
+    one = index.search(queries, k=10, ef=20, threads=1)
+    four = index.search(queries, k=10, ef=20, threads=4)
+    np.testing.assert_array_equal(one[0], four[0])
+    np.testing.assert_array_equal(one[1], four[1])
+
+
+def test_parallel_add_makes_every_id_findable():
+    x = random_vectors(2000)
+    index = vindex.Index(DIMS, capacity=2000)
+    index.add(x, threads=4)
+    ids, _ = index.search(x, k=1, ef=len(index), threads=4)
+    np.testing.assert_array_equal(ids[:, 0], np.arange(2000))
+
+
+def test_results_outlive_the_index():
+    index = vindex.Index(DIMS, capacity=4)
+    index.add(GOOD)
+    ids, distances = index.search(GOOD, k=1, ef=4)
+    del index
+    gc.collect()
+    np.testing.assert_array_equal(ids[:, 0], np.arange(4))
+    np.testing.assert_allclose(distances[:, 0], 0)
+
+
+def test_search_while_another_thread_adds():
+    x = random_vectors(4000)
+    index = vindex.Index(DIMS, capacity=4000)
+    index.add(x[:100])
+    writer = threading.Thread(target=lambda: index.add(x[100:], threads=2))
+    writer.start()
+    while True:
+        ids, distances = index.search(x[:100], k=3, ef=50, threads=2)
+        assert (ids < 4000).all() and np.isfinite(distances).all()
+        if not writer.is_alive():
+            break
+    writer.join()
+    assert len(index) == 4000
+
+
+def assert_gil_released(call):
+    """Runs `call` while another thread records the time; it must get to run during the call."""
+    stamps = []
+    stop = threading.Event()
+
+    def tick():
+        while not stop.is_set():
+            stamps.append(time.perf_counter())
+            time.sleep(0.001)
+
+    ticker = threading.Thread(target=tick)
+    ticker.start()
+    try:
+        start = time.perf_counter()
+        call()
+        end = time.perf_counter()
+    finally:
+        stop.set()
+        ticker.join()
+    # Well inside the call: not the moments around its start and end, when the GIL is held anyway.
+    margin = (end - start) / 4
+    assert end - start > 0.05, "the call is too short to tell"
+    assert any(start + margin < s < end - margin for s in stamps)
+
+
+def test_add_and_search_release_the_gil():
+    x = random_vectors(20000, dims=32)
+    index = vindex.Index(32, capacity=len(x))
+    assert_gil_released(lambda: index.add(x))
+    assert_gil_released(lambda: index.search(x, k=10, ef=100))
+
+
+def test_add_does_not_copy_the_input():
+    # A process of its own, because peak memory never goes down. NaN in row 0 stops add at once,
+    # so only a copy of the input could grow the process by anything like its size.
+    code = textwrap.dedent("""
+        import resource
+        import numpy as np
+        import vindex
+
+        def peak():
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+
+        x = np.ones((50_000, 1024), np.float32)  # about 200 MB
+        x[0, 0] = np.nan
+        index = vindex.Index(1024, capacity=len(x))
+        before = peak()
+        try:
+            index.add(x)
+        except vindex.InvalidArgument:
+            pass
+        else:
+            raise SystemExit("add accepted NaN")
+        unit = 1 if __import__("sys").platform == "darwin" else 1024
+        print((peak() - before) * unit, x.nbytes)
+    """)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    grown, size = map(int, out.stdout.split())
+    assert grown < size / 4
