@@ -3,10 +3,12 @@
 #include <sys/utsname.h>
 
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,6 +17,7 @@
 #include "vindex/version.hpp"
 
 #ifdef __APPLE__
+#include <mach/mach.h>
 #include <pthread/qos.h>
 #include <sys/sysctl.h>
 #endif
@@ -156,6 +159,41 @@ std::string apply_qos_and_describe_pinning() {
   }
   return "unknown";
 #endif
+}
+
+ProcessMemory process_memory() {
+  ProcessMemory out;
+#ifdef __APPLE__
+  // task_info fills an integer array; bit_cast gives it its type without a reinterpret_cast.
+  std::array<integer_t, TASK_VM_INFO_COUNT> raw{};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, raw.data(), &count) == KERN_SUCCESS) {
+    const auto info = std::bit_cast<task_vm_info_data_t>(raw);
+    out.resident_bytes = info.resident_size;
+    out.anonymous_bytes = info.internal;
+    out.file_backed_bytes = info.external;
+    out.footprint_bytes = info.phys_footprint;
+  }
+#else
+  std::ifstream status("/proc/self/status");
+  std::string key;
+  while (status >> key) {
+    std::optional<std::size_t>* field = nullptr;
+    if (key == "VmRSS:") {
+      field = &out.resident_bytes;
+    } else if (key == "RssAnon:") {
+      field = &out.anonymous_bytes;
+    } else if (key == "RssFile:") {
+      field = &out.file_backed_bytes;
+    }
+    std::size_t kib = 0;
+    if (field != nullptr && status >> kib) {
+      *field = kib * 1024;
+    }
+    status.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+  }
+#endif
+  return out;
 }
 
 }  // namespace vindex::bench

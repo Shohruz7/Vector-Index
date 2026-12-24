@@ -73,7 +73,12 @@ float avx512_dot(const float* a, const float* b, std::size_t n) noexcept {
 
 }  // namespace
 
-const Kernels avx512_kernels{.name = "avx512", .l2_sq = avx512_l2_sq, .dot = avx512_dot};
+// The int8 kernels are AVX2's (kernels.hpp); dispatch.cpp only picks this table when AVX2 is there.
+const Kernels avx512_kernels{.name = "avx512",
+                             .l2_sq = avx512_l2_sq,
+                             .dot = avx512_dot,
+                             .l2_sq_i8 = avx2_l2_sq_i8,
+                             .dot_i8 = avx2_dot_i8};
 
 }  // namespace vindex::distance
 

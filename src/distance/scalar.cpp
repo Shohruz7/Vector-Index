@@ -56,9 +56,32 @@ float scalar_dot(const float* a, const float* b, std::size_t n) noexcept {
   return sum_lanes(acc);
 }
 
+// SAFETY (both int8 kernels): as above, with n readable codes per pointer. Integer sums are exact,
+// so no lane trick is needed, and n <= max_i8_dims keeps them inside int32.
+std::int32_t scalar_l2_sq_i8(const std::int8_t* a, const std::int8_t* b, std::size_t n) noexcept {
+  std::int32_t sum = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::int32_t d = std::int32_t{a[i]} - std::int32_t{b[i]};
+    sum += d * d;
+  }
+  return sum;
+}
+
+std::int32_t scalar_dot_i8(const std::int8_t* a, const std::int8_t* b, std::size_t n) noexcept {
+  std::int32_t sum = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    sum += std::int32_t{a[i]} * std::int32_t{b[i]};
+  }
+  return sum;
+}
+
 }  // namespace
 
-const Kernels scalar_kernels{.name = "scalar", .l2_sq = scalar_l2_sq, .dot = scalar_dot};
+const Kernels scalar_kernels{.name = "scalar",
+                             .l2_sq = scalar_l2_sq,
+                             .dot = scalar_dot,
+                             .l2_sq_i8 = scalar_l2_sq_i8,
+                             .dot_i8 = scalar_dot_i8};
 
 void normalize(std::span<float> v) noexcept {
   // Accumulate the norm in double: normalisation runs once per vector, not in the hot loop.

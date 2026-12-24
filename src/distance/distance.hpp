@@ -3,6 +3,7 @@
 // Distances (internal). They run on the fastest kernels the CPU supports (kernels.hpp, ADR 0002);
 // every kernel matches scalar within the tolerances stated in tests/distance_property_test.cpp.
 
+#include <cstdint>
 #include <span>
 
 #include "vindex/metric.hpp"
@@ -26,5 +27,17 @@ void normalize(std::span<float> v) noexcept;
 /// normalised (cosine is computed as 1 - dot).
 [[nodiscard]] float distance(Metric metric, std::span<const float> a,
                              std::span<const float> b) noexcept;
+
+// The same for int8 codes (ADR 0004). Preconditions (asserted): equal sizes, at most
+// distance::max_i8_dims (kernels.hpp); every code is in [-127, 127].
+[[nodiscard]] std::int32_t l2_sq(std::span<const std::int8_t> a,
+                                 std::span<const std::int8_t> b) noexcept;
+[[nodiscard]] std::int32_t dot(std::span<const std::int8_t> a,
+                               std::span<const std::int8_t> b) noexcept;
+
+/// Distance between codes, smaller is closer, in code units: l2_sq for L2, -dot for inner product
+/// and cosine. quant::ScalarQuantizer::to_metric converts it to a real distance.
+[[nodiscard]] float distance(Metric metric, std::span<const std::int8_t> a,
+                             std::span<const std::int8_t> b) noexcept;
 
 }  // namespace vindex::distance

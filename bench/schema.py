@@ -133,8 +133,36 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
     for key in ("links_bytes", "peak_rss_bytes"):
         if key in run:
             c.need(run, key, lambda x: x is None or (_int(x) and x >= 0), where)
+    # M7 (optional, checked when present): int8 runs.
+    if "quantize_seconds" in run:
+        c.need(run, "quantize_seconds", lambda x: _num(x) and x >= 0, where)
+    if "memory" in run:
+        memory = c.need(run, "memory", _obj, where)
+        if isinstance(memory, dict):
+            for stage in ("f32", "int8", "int8_after_search"):
+                at = c.need(memory, stage, _obj, f"{where}.memory")
+                if not isinstance(at, dict):
+                    continue
+                sw = f"{where}.memory.{stage}"
+                for key in ("f32_heap_bytes", "f32_file_bytes", "code_bytes", "link_bytes"):
+                    c.need(at, key, lambda x: _int(x) and x >= 0, sw)
+                for key in (
+                    "resident_bytes",
+                    "anonymous_bytes",
+                    "file_backed_bytes",
+                    "footprint_bytes",
+                ):
+                    c.need(at, key, lambda x: x is None or (_int(x) and x >= 0), sw)
     cfg = c.need(run, "config", _obj, where)
     if isinstance(cfg, dict):
+        if "quant" in cfg:
+            c.need(cfg, "quant", lambda x: x == "int8", f"{where}.config")
+            c.need(
+                cfg,
+                "rerank_k",
+                lambda x: isinstance(x, list) and len(x) > 0 and all(_int(v) and v >= 0 for v in x),
+                f"{where}.config",
+            )
         for key in ("k", "threads", "runs"):
             c.need(cfg, key, lambda x: _int(x) and x > 0, f"{where}.config")
         c.need(cfg, "warmup", lambda x: _int(x) and x >= 0, f"{where}.config")
@@ -147,7 +175,10 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
         if not isinstance(p, dict):
             c.errs.append(f"{pw}: not an object")
             continue
-        c.need(p, "params", _obj, pw)
+        params = c.need(p, "params", _obj, pw)
+        if isinstance(params, dict) and "quant" in params:  # M7
+            c.need(params, "quant", lambda x: x == "int8", f"{pw}.params")
+            c.need(params, "rerank_k", lambda x: _int(x) and x >= 0, f"{pw}.params")
         c.need(p, "recall_at_k", _fraction, pw)
         # Run files leave it null; the sweep fills it in when it merges them into a session.
         tie = c.need(p, "recall_at_k_tie_aware", lambda x: x is None or _fraction(x), pw)
@@ -178,6 +209,10 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
                 c.need(
                     st, "visited", lambda x: x is None or (_num(x) and x >= 0), f"{pw}.search_stats"
                 )
+                if "rerank_distances" in st:
+                    c.need(
+                        st, "rerank_distances", lambda x: _num(x) and x >= 0, f"{pw}.search_stats"
+                    )
                 if "hops_per_layer" in st:
                     c.need(
                         st,

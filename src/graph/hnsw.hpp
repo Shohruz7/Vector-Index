@@ -14,6 +14,8 @@
 //    reachable: don't reorder them.
 //
 // The graph does not own vectors: every call takes the Matrix that holds them (row id = node id).
+// Building is f32 only. Searching also works on int8 codes of the same rows (ADR 0004); the
+// distances are then in code units.
 // Candidates are (distance, id) pairs compared lexicographically everywhere, so ties are
 // deterministic and a search with ef >= size() is exactly brute force.
 
@@ -32,6 +34,7 @@
 #include <queue>
 #include <span>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -230,12 +233,20 @@ class HnswGraph {
     return search(q, k, ef, vectors, none);
   }
 
+  /// The same over int8 codes (row id = node id), for a query already encoded.
+  [[nodiscard]] std::vector<Candidate> search(std::span<const std::int8_t> q, std::size_t k,
+                                              std::size_t ef,
+                                              const Matrix<std::int8_t>& vectors) const {
+    PlainStats none;
+    return search(q, k, ef, vectors, none);
+  }
+
   /// The same search, reporting its work to `stats` (begin(top_level() + 1) is called first, even
   /// on an empty graph). Results are identical to the three-argument search() for every Stats.
-  template <SearchStatsPolicy Stats>
-  [[nodiscard]] std::vector<Candidate> search(std::span<const float> q, std::size_t k,
-                                              std::size_t ef, const Matrix<float>& vectors,
-                                              Stats& stats) const {
+  template <class T, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search(std::type_identity_t<std::span<const T>> q,
+                                              std::size_t k, std::size_t ef,
+                                              const Matrix<T>& vectors, Stats& stats) const {
     const EntryPoint entry = entry_now();
     stats.begin(entry.level + 1);
     if (entry.id == no_entry) {
@@ -343,8 +354,9 @@ class HnswGraph {
     }
   }
 
-  [[nodiscard]] float dist_to(std::span<const float> q, std::uint32_t id,
-                              const Matrix<float>& vectors) const {
+  template <class T>
+  [[nodiscard]] float dist_to(std::span<const T> q, std::uint32_t id,
+                              const Matrix<T>& vectors) const {
     return distance::distance(params_.metric, q, vectors.row(id));
   }
 
@@ -355,9 +367,9 @@ class HnswGraph {
   }
 
   // Greedy descent on one upper layer (ef = 1). Strictly decreasing (distance, id): terminates.
-  template <SearchStatsPolicy Stats>
-  [[nodiscard]] Candidate greedy(std::span<const float> q, Candidate ep, std::size_t lc,
-                                 const Matrix<float>& vectors, Stats& stats) const {
+  template <class T, SearchStatsPolicy Stats>
+  [[nodiscard]] Candidate greedy(std::span<const T> q, Candidate ep, std::size_t lc,
+                                 const Matrix<T>& vectors, Stats& stats) const {
     bool changed = true;
     while (changed) {
       changed = false;
@@ -377,10 +389,10 @@ class HnswGraph {
   // SEARCH-LAYER: candidate min-heap + result max-heap bounded by ef. Stops when the closest
   // candidate is farther than the farthest result and the result is full (hnswlib's rule), so
   // with ef >= size() it explores every node reachable on this layer. Returns ascending order.
-  template <SearchStatsPolicy Stats>
-  [[nodiscard]] std::vector<Candidate> search_layer(std::span<const float> q,
+  template <class T, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search_layer(std::span<const T> q,
                                                     std::span<const Candidate> eps, std::size_t ef,
-                                                    std::size_t lc, const Matrix<float>& vectors,
+                                                    std::size_t lc, const Matrix<T>& vectors,
                                                     Stats& stats) const {
     const auto lease = visited_pool_.borrow();
     Visited& visited = *lease;

@@ -62,26 +62,32 @@ concept VisitedSet = std::constructible_from<V, std::size_t> &&  // (capacity)
 /// search_layer calls before_scan(list) once before scanning a node's neighbour list, and
 /// before_visit(list, i) before checking list[i].
 template <class P>
-concept PrefetchPolicy =
-    requires(std::span<const std::uint32_t> list, std::size_t i, const Matrix<float>& vectors) {
-      { P::before_scan(list, vectors) } noexcept;
-      { P::before_visit(list, i, vectors) } noexcept;
-    };
+concept PrefetchPolicy = requires(std::span<const std::uint32_t> list, std::size_t i,
+                                  const Matrix<float>& vectors, const Matrix<std::int8_t>& codes) {
+  { P::before_scan(list, vectors) } noexcept;
+  { P::before_visit(list, i, vectors) } noexcept;
+  { P::before_scan(list, codes) } noexcept;
+  { P::before_visit(list, i, codes) } noexcept;
+};
 
 /// Today's behaviour: no software prefetch.
 struct NoPrefetch {
+  template <class T>
   static void before_scan(const NeighborRange auto& /*list*/,
-                          const Matrix<float>& /*vectors*/) noexcept {}
+                          const Matrix<T>& /*vectors*/) noexcept {}
+  template <class T>
   static void before_visit(const NeighborRange auto& /*list*/, std::size_t /*i*/,
-                           const Matrix<float>& /*vectors*/) noexcept {}
+                           const Matrix<T>& /*vectors*/) noexcept {}
 };
 
 /// SPEC §6.1: while scanning a list, prefetch the next neighbour's vector (as hnswlib does).
 struct NextNeighborPrefetch {
+  template <class T>
   static void before_scan(const NeighborRange auto& /*list*/,
-                          const Matrix<float>& /*vectors*/) noexcept {}
+                          const Matrix<T>& /*vectors*/) noexcept {}
+  template <class T>
   static void before_visit(const NeighborRange auto& list, std::size_t i,
-                           const Matrix<float>& vectors) noexcept {
+                           const Matrix<T>& vectors) noexcept {
     if (i + 1 < list.size()) {
       distance::prefetch_row(vectors, id_at(list, i + 1));
     }
@@ -91,13 +97,15 @@ struct NextNeighborPrefetch {
 /// Prefetch every neighbour's vector before the first distance of the list is computed, so the
 /// loads overlap each other instead of one load per distance.
 struct AllNeighborsPrefetch {
-  static void before_scan(const NeighborRange auto& list, const Matrix<float>& vectors) noexcept {
+  template <class T>
+  static void before_scan(const NeighborRange auto& list, const Matrix<T>& vectors) noexcept {
     for (const std::uint32_t id : list) {
       distance::prefetch_row(vectors, id);
     }
   }
+  template <class T>
   static void before_visit(const NeighborRange auto& /*list*/, std::size_t /*i*/,
-                           const Matrix<float>& /*vectors*/) noexcept {}
+                           const Matrix<T>& /*vectors*/) noexcept {}
 };
 
 // ---- per-search counters (M4, SPEC §9) ---------------------------------------------------------
@@ -125,10 +133,12 @@ struct SearchCounters {
   std::size_t distance_computations = 0;
   std::size_t visited = 0;
   std::vector<std::size_t> hops_per_layer;  // [layer], sized top level + 1 by begin()
+  std::size_t rerank_distances = 0;         // set by IndexCore, not by the graph
 
   void begin(std::size_t layers) {
     distance_computations = 0;
     visited = 0;
+    rerank_distances = 0;
     hops_per_layer.assign(layers, 0);
   }
   void distance() noexcept { ++distance_computations; }

@@ -29,3 +29,6 @@ dist/
 bench/.venv-hnswlib-*/
 bench/work/
 cdk.context.json
+
+# Scratch copy of the f32 vectors (vindex-bench --quant), if a run is killed mid-write.
+vindex-f32-*.tmp

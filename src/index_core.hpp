@@ -12,18 +12,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <format>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <span>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "distance/distance.hpp"
 #include "graph/hnsw.hpp"
+#include "persist/mapped_rows.hpp"
+#include "quant/scalar_quantizer.hpp"
 #include "scratch_pool.hpp"
 #include "vindex/error.hpp"
 #include "vindex/index.hpp"
@@ -59,6 +64,7 @@ class IndexCore {
   void add(std::span<const float> vector, std::uint64_t label) {
     check_vector(vector, params_.dims, "Index::add");
     const std::shared_lock gate(writer_gate_);
+    check_writable("Index::add");
     insert_checked(vector, label);
   }
 
@@ -82,6 +88,7 @@ class IndexCore {
     }
     // Exclusive: no other writer can take a label or a slot between these checks and the inserts.
     const std::scoped_lock gate(writer_gate_);
+    check_writable("Index::add_batch");
     if (n > params_.capacity - next_id_) {
       throw InvalidArgument(std::format("Index::add_batch: {} vectors do not fit ({} of {} used)",
                                         n, next_id_, params_.capacity));
@@ -135,27 +142,26 @@ class IndexCore {
 
   /// Plain search: calls the graph's three-argument search(), which counts nothing.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
-                                             std::size_t ef) const {
+                                             std::size_t ef, std::size_t rerank_k = 0) const {
     graph::NoStats none;
-    return search_impl(query, k, ef, none, "Index::search");
+    return search_impl(query, k, ef, rerank_k, none, "Index::search");
   }
 
   [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
-                                                  std::size_t ef) const {
+                                                  std::size_t ef, std::size_t rerank_k = 0) const {
     graph::SearchCounters c;
     SearchWithStats out;
-    out.neighbors = search_impl(query, k, ef, c, "Index::search_with_stats");
+    out.neighbors = search_impl(query, k, ef, rerank_k, c, "Index::search_with_stats");
     out.stats.distance_computations = c.distance_computations;
     out.stats.visited = c.visited;
     out.stats.hops_per_layer = std::move(c.hops_per_layer);
+    out.stats.rerank_distances = c.rerank_distances;
     return out;
   }
 
-  [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k,
-                                    std::size_t ef) const {
-    if (k == 0) {
-      throw InvalidArgument("Index::search: k must be >= 1");
-    }
+  [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k, std::size_t ef,
+                                    std::size_t rerank_k = 0) const {
+    check_search(k, rerank_k, "Index::search");  // also for an empty batch
     if (!queries.empty() && queries.dims() != params_.dims) {
       throw InvalidArgument(std::format("Index::search: queries have {} dims, index has {}",
                                         queries.dims(), params_.dims));
@@ -163,7 +169,7 @@ class IndexCore {
     SearchResult r{.labels = Matrix<std::uint64_t>(queries.rows(), k),
                    .distances = Matrix<float>(queries.rows(), k)};
     for (std::size_t q = 0; q < queries.rows(); ++q) {
-      const std::vector<Neighbor> found = search(queries.row(q), k, ef);
+      const std::vector<Neighbor> found = search(queries.row(q), k, ef, rerank_k);
       const std::span<std::uint64_t> labels = r.labels.row(q);
       const std::span<float> dists = r.distances.row(q);
       std::ranges::fill(labels, no_label);
@@ -174,6 +180,46 @@ class IndexCore {
       }
     }
     return r;
+  }
+
+  /// See Index::quantize. Everything that can throw happens before the index changes; writing the
+  /// file is last, so no allocation can fail with a file already there.
+  void quantize(const std::filesystem::path& path) {
+    const std::scoped_lock gate(writer_gate_);
+    if (quantized_) {
+      throw InvalidArgument("Index::quantize: the index is already quantized");
+    }
+    if (next_id_ == 0) {
+      throw InvalidArgument("Index::quantize: the index is empty");
+    }
+    // Rows below next_id_: a failed insert that left a gap left a finite, never-returned vector.
+    const auto quantizer = quant::ScalarQuantizer::train(params_.metric, vectors_, next_id_);
+    auto q = std::make_unique<Quantized>(
+        Quantized{.quantizer = quantizer,
+                  .codes = Matrix<std::int8_t>(next_id_, params_.dims),
+                  .raw = {},
+                  .query_pool = ScratchPool<std::vector<std::int8_t>>(params_.dims)});
+    for (std::size_t i = 0; i < next_id_; ++i) {
+      q->quantizer.encode(vectors_.row(i), q->codes.row(i));
+    }
+    q->raw = persist::MappedRows::spill(path, vectors_, next_id_);
+    static_assert(std::is_nothrow_move_assignable_v<Matrix<float>>);
+    quantized_ = std::move(q);
+    vectors_ = Matrix<float>();
+  }
+
+  [[nodiscard]] bool quantized() const noexcept { return quantized_ != nullptr; }
+
+  [[nodiscard]] IndexMemory memory() const {
+    const std::scoped_lock gate(writer_gate_);  // the lists must not grow while they are counted
+    IndexMemory m;
+    m.f32_heap_bytes = vectors_.data().size_bytes();
+    m.link_bytes = graph_.links_bytes();
+    if (quantized_) {
+      m.f32_file_bytes = quantized_->raw.size_bytes();
+      m.code_bytes = quantized_->codes.data().size_bytes();
+    }
+    return m;
   }
 
   [[nodiscard]] std::size_t size() const noexcept { return graph_.size(); }
@@ -197,17 +243,80 @@ class IndexCore {
   [[nodiscard]] std::size_t links_bytes() const noexcept { return graph_.links_bytes(); }
 
   [[nodiscard]] const Graph& graph() const noexcept { return graph_; }
+  /// The f32 rows on the heap: empty after quantize().
   [[nodiscard]] const Matrix<float>& vectors() const noexcept { return vectors_; }
   [[nodiscard]] std::uint64_t label(std::uint32_t id) const { return labels_.at(id); }
 
  private:
-  template <class Stats>
-  [[nodiscard]] std::vector<Neighbor> search_impl(std::span<const float> query, std::size_t k,
-                                                  std::size_t ef, Stats& stats,
-                                                  const char* what) const {
+  // What quantize() builds; null while the index is f32.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): only brace-built, quantizer included
+  struct Quantized {
+    quant::ScalarQuantizer quantizer;
+    Matrix<std::int8_t> codes;                         // row id = node id
+    persist::MappedRows raw;                           // the f32 rows, for re-ranking
+    ScratchPool<std::vector<std::int8_t>> query_pool;  // encoded queries
+  };
+
+  void check_writable(const char* what) const {
+    if (quantized_) {
+      throw InvalidArgument(std::format("{}: a quantized index is read-only", what));
+    }
+  }
+
+  void check_search(std::size_t k, std::size_t rerank_k, const char* what) const {
     if (k == 0) {
       throw InvalidArgument(std::format("{}: k must be >= 1", what));
     }
+    if (rerank_k != 0 && rerank_k < k) {
+      throw InvalidArgument(
+          std::format("{}: rerank_k must be 0 or >= k ({}), got {}", what, k, rerank_k));
+    }
+    if (rerank_k != 0 && !quantized_) {
+      throw InvalidArgument(std::format("{}: rerank_k needs a quantized index", what));
+    }
+  }
+
+  // The graph over the codes, then either a conversion of its distances or an exact re-rank.
+  // `query` is checked and, for cosine, normalised.
+  template <class Stats>
+  [[nodiscard]] std::vector<graph::Candidate> search_codes(std::span<const float> query,
+                                                           std::size_t k, std::size_t ef,
+                                                           std::size_t rerank_k,
+                                                           Stats& stats) const {
+    const Quantized& q = *quantized_;
+    const auto code = q.query_pool.borrow();
+    q.quantizer.encode(query, *code);
+    const std::span<const std::int8_t> encoded(*code);
+    const std::size_t wanted = std::max(k, rerank_k);
+    std::vector<graph::Candidate> found = [&] {
+      if constexpr (std::same_as<Stats, graph::NoStats>) {
+        return graph_.search(encoded, wanted, ef, q.codes);
+      } else {
+        return graph_.search(encoded, wanted, ef, q.codes, stats);
+      }
+    }();
+    if (rerank_k == 0) {
+      for (auto& [d, id] : found) {
+        d = q.quantizer.to_metric(d);
+      }
+      return found;
+    }
+    for (auto& [d, id] : found) {
+      d = distance::distance(params_.metric, query, q.raw.row(id));
+    }
+    if constexpr (!std::same_as<Stats, graph::NoStats>) {
+      stats.rerank_distances = found.size();
+    }
+    std::ranges::sort(found);
+    found.resize(std::min(k, found.size()));
+    return found;
+  }
+
+  template <class Stats>
+  [[nodiscard]] std::vector<Neighbor> search_impl(std::span<const float> query, std::size_t k,
+                                                  std::size_t ef, std::size_t rerank_k,
+                                                  Stats& stats, const char* what) const {
+    check_search(k, rerank_k, what);
     check_vector(query, params_.dims, what);
     typename ScratchPool<std::vector<float>>::Lease normalized;  // cosine only
     if (params_.metric == Metric::cosine) {
@@ -216,7 +325,10 @@ class IndexCore {
       distance::normalize(*normalized);
       query = *normalized;
     }
-    const auto found = [&] {
+    const std::vector<graph::Candidate> found = [&] {
+      if (quantized_) {
+        return search_codes(query, k, ef, rerank_k, stats);
+      }
       if constexpr (std::same_as<Stats, graph::NoStats>) {
         return graph_.search(query, k, ef, vectors_);  // the plain path
       } else {
@@ -289,12 +401,14 @@ class IndexCore {
   IndexParams params_;                 // first: validated before anything is allocated
   Matrix<float> vectors_;              // capacity rows; row id = node id
   std::vector<std::uint64_t> labels_;  // node id -> label
-  std::shared_mutex writer_gate_;      // shared by add(), exclusive for add_batch()
-  std::mutex admission_;               // guards the next two, and graph_.admit()
+  // Shared by add(); exclusive for add_batch(), quantize() and memory().
+  mutable std::shared_mutex writer_gate_;
+  std::mutex admission_;  // guards the next two, and graph_.admit()
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
   std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
   ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
+  std::unique_ptr<Quantized> quantized_;        // set once, by quantize()
 };
 
 // Compiled once, in index_core.cpp: the default and the M4 ablation variants vindex-bench runs.

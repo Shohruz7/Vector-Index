@@ -61,6 +61,7 @@ How a reader reads a neighbour list while a writer may change it:
 
 **What callers get**
 - `search` is safe from any number of threads, also while `add` or `add_batch` runs.
+- A quantized index (M7, ADR 0004) is read-only. `quantize()` takes the writer gate, and the caller must keep every other call out while it runs, as for a move.
 - Each search borrows scratch (visited array, query buffer) from a pool. Allocating it per search is not an option: at 1M vectors the visited array is 4 MB.
 - A result always has a complete vector, label and correct distance. A vector whose insert is still running may or may not be returned.
 - During inserts, a search may miss a link that is being moved within a list. "`ef >= size` is exact" holds only when no insert is running.

@@ -14,11 +14,27 @@ namespace vindex::distance {
 /// Reads exactly n floats from each pointer; no alignment requirement.
 using KernelFn = float (*)(const float* a, const float* b, std::size_t n) noexcept;
 
+/// Reads exactly n codes from each pointer; no alignment requirement. Preconditions: every code is
+/// in [-127, 127] and n <= max_i8_dims, so the sum fits in int32.
+using KernelI8Fn = std::int32_t (*)(const std::int8_t* a, const std::int8_t* b,
+                                    std::size_t n) noexcept;
+
+/// n * 254^2 <= 2^31 - 1.
+inline constexpr std::size_t max_i8_dims = 33'286;
+
 struct Kernels {
   const char* name;
   KernelFn l2_sq;
   KernelFn dot;
+  KernelI8Fn l2_sq_i8;
+  KernelI8Fn dot_i8;
 };
+
+#ifdef __x86_64__
+// Also used by the AVX-512 table: a 16-bit multiply-add there would need AVX-512BW (ADR 0002).
+std::int32_t avx2_l2_sq_i8(const std::int8_t* a, const std::int8_t* b, std::size_t n) noexcept;
+std::int32_t avx2_dot_i8(const std::int8_t* a, const std::int8_t* b, std::size_t n) noexcept;
+#endif
 
 extern const Kernels scalar_kernels;
 extern const Kernels neon_kernels;    // defined on aarch64 only
