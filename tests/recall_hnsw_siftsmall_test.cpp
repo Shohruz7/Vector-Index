@@ -12,6 +12,7 @@
 // The assertion is exactly 0.969 at ef=16. The test prints the full curve.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -20,9 +21,12 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <vector>
 
+#include "distance/distance.hpp"
 #include "graph_invariants.hpp"
 #include "index_internal.hpp"
+#include "quant/scalar_quantizer.hpp"
 #include "test_data.hpp"
 #include "vindex/data.hpp"
 #include "vindex/index.hpp"
@@ -67,6 +71,26 @@ std::uint64_t graph_digest(const Graph& g) {
 
 constexpr std::size_t asserted_ef = 16;
 
+// Searches the index's graph over int8 codes of its vectors (no re-rank yet) and returns the top
+// `n` node ids (= base row ids) of every query.
+template <class Graph>
+vindex::Matrix<std::uint32_t> search_codes(const Graph& graph,
+                                           const vindex::quant::ScalarQuantizer& quantizer,
+                                           const vindex::Matrix<std::int8_t>& codes,
+                                           const vindex::Matrix<float>& queries, std::size_t n,
+                                           std::size_t ef) {
+  vindex::Matrix<std::uint32_t> ids(queries.rows(), n);
+  std::vector<std::int8_t> query(queries.dims());
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    quantizer.encode(queries.row(q), query);
+    const auto found = graph.search(query, n, ef, codes);
+    for (std::size_t c = 0; c < found.size(); ++c) {
+      ids.row(q)[c] = found[c].second;
+    }
+  }
+  return ids;
+}
+
 std::optional<std::string> missing_siftsmall(const fs::path& dir) {
   for (const char* file :
        {"siftsmall_base.fvecs", "siftsmall_query.fvecs", "siftsmall_groundtruth.ivecs"}) {
@@ -110,6 +134,37 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(index)), "");
   // One thread must keep building exactly the graph it built before M6 (recorded at 35c4a6f).
   EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(index)), 6757497226474417450U);
+
+  // M7a: the same graph searched over int8 codes (ADR 0004).
+  const auto& graph = vindex::IndexInternals::graph(index);
+  const auto& vectors = vindex::IndexInternals::vectors(index);
+  const auto quantizer =
+      vindex::quant::ScalarQuantizer::train(vindex::Metric::l2, vectors, base.rows());
+  vindex::Matrix<std::int8_t> codes(base.rows(), 128);
+  for (std::size_t i = 0; i < base.rows(); ++i) {
+    quantizer.encode(vectors.row(i), codes.row(i));
+  }
+  std::string code_curve;
+  for (const std::size_t ef : {10U, 16U, 32U, 64U, 128U}) {
+    const auto ids = search_codes(graph, quantizer, codes, queries, 10, ef);
+    code_curve += std::format(" ef={}:{:.3f}", ef, vindex::recall_at_k(ids, gt, 10));
+  }
+  const auto top50 = search_codes(graph, quantizer, codes, queries, 50, 64);
+  std::size_t contained = 0;
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    const auto found = top50.row(q);
+    for (std::size_t c = 0; c < 10; ++c) {
+      contained += std::ranges::find(found, gt.row(q)[c]) != found.end() ? 1U : 0U;
+    }
+  }
+  const double containment =
+      static_cast<double>(contained) / static_cast<double>(queries.rows() * 10);
+  std::cout << std::format(
+      "[int8, no re-rank] recall@10{}; true top 10 in top 50 at ef=64: {:.3f}\n", code_curve,
+      containment);
+  EXPECT_GE(vindex::recall_at_k(search_codes(graph, quantizer, codes, queries, 10, 64), gt, 10),
+            0.97);
+  EXPECT_GE(containment, 0.99);
 }
 
 // M6: timing changes the graph a parallel build makes, but not how good it is.

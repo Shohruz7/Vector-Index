@@ -109,6 +109,7 @@ if(VINDEX_BUILD_TESTS)
     tests/dispatch_test.cpp
     tests/kernels_test.cpp
     tests/quantizer_test.cpp
+    tests/code_search_test.cpp
     tests/loader_test.cpp
     tests/brute_force_test.cpp
     tests/recall_test.cpp

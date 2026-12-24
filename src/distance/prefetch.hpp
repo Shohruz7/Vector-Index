@@ -13,7 +13,8 @@ namespace vindex::distance {
 /// Asks the CPU to start loading the first cache line of row `id` (a hint: it never changes
 /// results). Rows are 64-byte aligned, so that line is the start of the vector; the hardware
 /// prefetcher follows the rest of the row.
-inline void prefetch_row(const Matrix<float>& vectors, std::uint32_t id) noexcept {
+template <class T>
+void prefetch_row(const Matrix<T>& vectors, std::uint32_t id) noexcept {
   assert(id < vectors.rows());
   // SAFETY: callers pass neighbour ids, which are < the graph's size <= vectors.rows(), so the
   // subspan [id * stride, id * stride + dims) lies inside the matrix's allocation (std::span
