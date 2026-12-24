@@ -62,7 +62,7 @@ A1 and B1 are the only pair that never copies the input, and A1 leaves M7's file
 - Checked before any insert: dtype, shape, contiguity, `threads >= 1`, the length of `ids`, negative ids, and whether the batch fits in the remaining capacity.
 - Checked per row by `Index::add`: NaN or infinity, vectors that are too large, duplicate ids, the reserved id.
 - After the first error no new rows are started. The error is raised once, in the caller. Rows already added stay, and with several threads they can be any rows.
-- `ids` may be int64 (NumPy's default) or uint64. `ids=None` counts up from `len(index)`, as in C++, so it can collide with ids the caller chose earlier. That raises the duplicate-id error.
+- `ids` may be int64 (NumPy's default) or uint64. `ids=None` counts up from `len(index)`, as in C++, so it can collide with ids the caller chose earlier, with a batch that failed part-way, or with another thread adding with `ids=None`. That raises the duplicate-id error. (The last two were added after the M10a review.)
 - `threads=1` adds rows in order, so it builds the same graph as `vindex-bench` with the same seed.
 
 **`search(queries, k, ef, threads=1)`**

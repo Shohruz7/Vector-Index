@@ -80,18 +80,19 @@ GOOD = random_vectors(4)
     "kwargs, error, message",
     [
         ({"vectors": GOOD.astype(np.float64)}, TypeError, "float32.*float64"),
-        ({"vectors": GOOD.astype(">f4")}, TypeError, None),
+        ({"vectors": GOOD.astype(">f4")}, TypeError, "native byte order.*ascontiguousarray"),
         ({"vectors": GOOD[0]}, TypeError, "2-D"),
         ({"vectors": GOOD[None]}, TypeError, "2-D"),
         ({"vectors": np.asfortranarray(GOOD)}, TypeError, "C-contiguous"),
         ({"vectors": GOOD[::2]}, TypeError, "C-contiguous"),
         ({"vectors": misaligned(4)}, TypeError, "aligned"),
-        ({"vectors": GOOD.tolist()}, TypeError, None),
+        ({"vectors": GOOD.tolist()}, TypeError, "ascontiguousarray"),
+        ({"vectors": GOOD, "ids": [0, 1, 2, 3]}, TypeError, "ids.*np.asarray"),
         ({"vectors": random_vectors(4, DIMS + 1)}, vindex.InvalidArgument, "9 dims"),
         ({"vectors": GOOD, "ids": np.arange(3)}, vindex.InvalidArgument, "3 ids for 4"),
         ({"vectors": GOOD, "ids": np.arange(4) - 1}, vindex.InvalidArgument, "negative"),
         ({"vectors": GOOD, "ids": np.arange(4.0)}, TypeError, "int64 or uint64"),
-        ({"vectors": GOOD, "ids": np.arange(4, dtype=np.int32)}, TypeError, "int64 or uint64"),
+        ({"vectors": GOOD, "ids": np.arange(4, dtype=np.int32)}, TypeError, "int32.*np.asarray"),
         ({"vectors": GOOD, "ids": np.arange(8).reshape(4, 2)}, TypeError, "1-D"),
         ({"vectors": GOOD, "ids": np.arange(8)[::2]}, TypeError, "C-contiguous"),
         ({"vectors": GOOD, "ids": np.array([7, 7, 8, 9])}, vindex.InvalidArgument, "row 1"),
@@ -110,6 +111,9 @@ def test_add_errors(kwargs, error, message):
     index = vindex.Index(DIMS, capacity=10)
     with pytest.raises(error, match=message):
         index.add(**kwargs)
+    # Only a bad row (the message names it) may leave earlier rows behind.
+    if not (message or "").startswith("row "):
+        assert len(index) == 0
 
 
 def test_invalid_argument_is_a_value_error():
@@ -133,6 +137,13 @@ def test_partial_add_can_be_retried(threads):
         except vindex.InvalidArgument as e:
             assert "label" in str(e)
     assert len(index) == 200
+
+
+def test_default_ids_collide_after_a_partial_add():
+    index = vindex.Index(DIMS, capacity=20)
+    index.add(random_vectors(2), ids=np.array([2, 3]))
+    with pytest.raises(vindex.InvalidArgument, match="row 0.*label"):
+        index.add(random_vectors(2))
 
 
 def exact_distances(metric, base, queries):
@@ -188,7 +199,8 @@ def test_empty_query_batch():
         ({"k": 0}, vindex.InvalidArgument, "k must be"),
         ({"queries": GOOD[:0], "k": 0}, vindex.InvalidArgument, "k must be"),
         ({"k": 2**63}, vindex.InvalidArgument, "overflows"),
-        ({"k": 2**61}, (MemoryError, ValueError), None),
+        ({"k": 2**61}, vindex.InvalidArgument, "overflows"),
+        ({"queries": GOOD[:0], "k": 2**63}, vindex.InvalidArgument, "overflows"),
         ({"k": -1}, TypeError, None),
         ({"threads": 0}, vindex.InvalidArgument, "threads"),
         ({"queries": GOOD[:0], "threads": 0}, vindex.InvalidArgument, "threads"),

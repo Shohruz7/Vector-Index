@@ -6,6 +6,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +44,7 @@ struct ArrayView {
 };
 
 std::string describe(nb::dlpack::dtype dtype) {
-  std::string_view kind = "type code ";
+  std::string_view kind;
   switch (static_cast<nb::dlpack::dtype_code>(dtype.code)) {
     case nb::dlpack::dtype_code::Int:
       kind = "int";
@@ -64,6 +65,18 @@ std::string describe(nb::dlpack::dtype dtype) {
       return std::format("type code {}, {} bits", dtype.code, dtype.bits);
   }
   return std::format("{}{}", kind, dtype.bits);
+}
+
+// Takes the object as it is: a typed argument would reject a list or a big-endian array with
+// nanobind's "incompatible function arguments", which doesn't say how to fix it.
+AnyArray as_array(nb::handle object, std::string_view name, std::string_view fix) {
+  AnyArray out;
+  if (!nb::try_cast(object, out, false)) {
+    throw nb::type_error(
+        std::format("{}: expected a NumPy array in native byte order; convert with {}", name, fix)
+            .c_str());
+  }
+  return out;
 }
 
 // The one place a NumPy pointer becomes a span. Throws TypeError unless the array is a CPU array of
@@ -133,8 +146,10 @@ std::vector<std::uint64_t> read_ids(const AnyArray& ids, std::size_t rows) {
     const ArrayView<std::uint64_t> in = view<std::uint64_t>(ids, 1, "ids");
     out.assign(in.data.begin(), in.data.end());
   } else {
-    throw nb::type_error(
-        std::format("ids: expected dtype int64 or uint64, got {}", describe(ids.dtype())).c_str());
+    throw nb::type_error(std::format("ids: expected dtype int64 or uint64, got {}; convert with "
+                                     "np.asarray(ids, np.int64)",
+                                     describe(ids.dtype()))
+                             .c_str());
   }
   if (out.size() != rows) {
     throw InvalidArgument(std::format("ids: {} ids for {} vectors", out.size(), rows));
@@ -157,9 +172,17 @@ void for_each_row(std::size_t rows, std::size_t threads, const Work& work) {
   vindex::python::parallel_for(rows, threads, named);
 }
 
-void add(Index& index, const AnyArray& vectors, const std::optional<AnyArray>& ids,
+constexpr std::string_view vectors_fix = "np.ascontiguousarray(x, np.float32)";
+
+void add(Index& index, const nb::object& vectors_object, const nb::object& ids_object,
          std::size_t threads) {
   check_threads(threads);
+  // Kept until the call returns: they hold the references that keep the memory alive.
+  const AnyArray vectors = as_array(vectors_object, "vectors", vectors_fix);
+  std::optional<AnyArray> ids;
+  if (!ids_object.is_none()) {
+    ids = as_array(ids_object, "ids", "np.asarray(ids, np.int64)");
+  }
   const ArrayView<float> in = matrix_view(vectors, index, "vectors");
   std::vector<std::uint64_t> labels;
   if (ids) {
@@ -183,6 +206,9 @@ using ResultArray = nb::ndarray<nb::numpy, T, nb::ndim<2>>;
 template <class T>
 ResultArray<T> to_numpy(std::unique_ptr<std::vector<T>> values, std::size_t rows,
                         std::size_t cols) {
+  // SAFETY: ownership moves to the capsule. unique_ptr keeps the vector if the capsule's
+  // constructor throws; after release() the deleter is its only owner, and the vector is never
+  // resized, so data() stays valid for the array's life.
   const nb::capsule owner(values.get(), [](void* p) noexcept {
     const std::unique_ptr<std::vector<T>> reclaimed(static_cast<std::vector<T>*>(p));
   });
@@ -191,15 +217,20 @@ ResultArray<T> to_numpy(std::unique_ptr<std::vector<T>> values, std::size_t rows
 }
 
 std::pair<ResultArray<std::uint64_t>, ResultArray<float>> search(const Index& index,
-                                                                 const AnyArray& queries,
+                                                                 const nb::object& queries_object,
                                                                  std::size_t k, std::size_t ef,
                                                                  std::size_t threads) {
   if (k == 0) {
     throw InvalidArgument("search: k must be >= 1");
   }
   check_threads(threads);
+  const AnyArray queries = as_array(queries_object, "queries", vectors_fix);
   const ArrayView<float> in = matrix_view(queries, index, "queries");
-  if (in.rows != 0 && k > std::numeric_limits<std::size_t>::max() / in.rows) {
+  // The larger of the two result arrays must stay within what an allocation can be, also for an
+  // empty batch, whose k NumPy still has to accept.
+  constexpr auto max_cells =
+      static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(std::uint64_t);
+  if (k > max_cells / std::max<std::size_t>(in.rows, 1)) {
     throw InvalidArgument(std::format("search: {} queries x k = {} overflows", in.rows, k));
   }
   // Filled with the padding, which rows with fewer than k results keep.
@@ -227,14 +258,17 @@ number of vectors and is allocated up front. Any number of threads may use one i
 constexpr const char* add_doc =
     R"(Add one vector per row of `vectors`, a C-contiguous float32 array of shape (n, dims).
 
-ids is an int64 or uint64 array of n distinct ids. ids=None counts up from len(index), so it raises
-a duplicate-id error if you have already used one of those ids yourself.
+ids is an int64 or uint64 array of n distinct ids. ids=None gives row i the id len(index) + i, with
+len(index) read once when the call starts. That raises a duplicate-id error if one of those ids is
+taken: by your own ids, by a batch that failed part-way, or by another thread adding with ids=None
+at the same time. So pass explicit, separate ids when several threads add.
 
 Array-level mistakes (dtype, shape, ids length, negative ids, no room left) are raised before
 anything is added. A bad row (NaN or infinity, a vector that is too large, a duplicate or reserved
 id) raises InvalidArgument part-way: rows already added stay, and with threads > 1 they can be any
 rows. To finish such a batch, fix the bad rows, add the rows again one at a time under the same ids
-and ignore the duplicate-id errors.
+and ignore the duplicate-id errors. With ids=None those ids are n0 + row, where n0 is len(index)
+from before the failed call, so note it first. This is only safe if nothing else used those ids.
 
 The array is read in place with the GIL released: don't write to it, or to ids, during the call.
 threads=1 adds the rows in order, so the same seed gives the same graph. Ctrl-C takes effect only
@@ -276,8 +310,13 @@ NB_MODULE(_vindex, m) {
            }),
            "dims"_a, "metric"_a = "l2", nb::kw_only(), "capacity"_a, "M"_a = 16,
            "ef_construction"_a = 200, "seed"_a = 100)
-      .def("add", &add, "vectors"_a, "ids"_a = nb::none(), "threads"_a = 1, add_doc)
-      .def("search", &search, "queries"_a, "k"_a, "ef"_a, "threads"_a = 1, search_doc)
+      // nb::sig: the arguments are taken as objects (see as_array), the stub should say arrays.
+      .def("add", &add, "vectors"_a, "ids"_a = nb::none(), "threads"_a = 1, add_doc,
+           nb::sig("def add(self, vectors: numpy.ndarray, ids: numpy.ndarray | None = None, "
+                   "threads: int = 1) -> None"))
+      .def("search", &search, "queries"_a, "k"_a, "ef"_a, "threads"_a = 1, search_doc,
+           nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1) "
+                   "-> tuple[numpy.ndarray, numpy.ndarray]"))
       .def("__len__", &Index::size)
       .def_prop_ro("dims", &Index::dims)
       .def_prop_ro("metric", [](const Index& index) { return vindex::to_string(index.metric()); })

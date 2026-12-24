@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -49,6 +51,34 @@ TEST(ParallelFor, RethrowsOnceAndStartsNoNewWork) {
 TEST(ParallelFor, RethrowsOneOfSeveralThreadsErrors) {
   const auto work = [](std::size_t i) { throw std::runtime_error(std::to_string(i)); };
   EXPECT_THROW(parallel_for(1000, 4, work), std::runtime_error);
+}
+
+TEST(ParallelFor, RunsWorkOnSeveralThreadsAtOnce) {
+  std::atomic<int> started = 0;
+  std::atomic<int> met = 0;
+  // Each item waits for the other: with one thread the first would time out alone.
+  parallel_for(2, 2, [&](std::size_t) {
+    ++started;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (started < 2 && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::yield();
+    }
+    met += static_cast<int>(started == 2);
+  });
+  EXPECT_EQ(met, 2);
+}
+
+TEST(ParallelFor, AnErrorStopsTheOtherThreadsFromStartingWork) {
+  std::atomic<int> calls = 0;
+  const auto work = [&](std::size_t i) {
+    ++calls;
+    if (i == 0) {
+      throw std::runtime_error("row 0");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  };
+  EXPECT_THROW(parallel_for(10000, 4, work), std::runtime_error);
+  EXPECT_LT(calls, 10000);
 }
 
 }  // namespace
