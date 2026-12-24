@@ -189,6 +189,8 @@ class Cloud:
         if git("status", "--porcelain", "--untracked-files=no"):
             raise CheckError("the tree has uncommitted changes")
         commit = git("rev-parse", "HEAD")
+        # An untracked file passes `status` above but is missing from the machines' clone.
+        git("cat-file", "-e", f"HEAD:bench/grids/{grid}.json")
         git("fetch", "--quiet", "origin")
         if not git("branch", "-r", "--contains", commit):
             raise CheckError(f"commit {commit[:7]} is not on GitHub: push it first")
@@ -271,14 +273,19 @@ class Cloud:
             self.log("not started")
             return 2
         for name in ARCHIVES[dataset]:
+            local = self.repo / "data/downloads" / name
+            with local.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
             found = self.aws(
-                "s3api", "head-object", "--bucket", bucket, "--key", f"datasets/{name}"
-            )
-            if found.returncode != 0:
+                "s3api", "head-object", "--bucket", bucket, "--key", f"datasets/{name}",
+                "--query", "Metadata.sha256", "--output", "text",
+            )  # fmt: skip
+            if found.returncode != 0 or (found.stdout or "").strip() != digest:
                 self.log(f"uploading {name}")
-                local = str(self.repo / "data/downloads" / name)
-                copy = self.aws("s3", "cp", "--only-show-errors", local,
-                                f"s3://{bucket}/datasets/{name}")  # fmt: skip
+                copy = self.aws(
+                    "s3", "cp", "--only-show-errors", "--metadata", f"sha256={digest}",
+                    str(local), f"s3://{bucket}/datasets/{name}",
+                )  # fmt: skip
                 self.must(copy, f"uploading {name}")
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         state = {
@@ -350,7 +357,7 @@ class Cloud:
     def status_of(self, state: dict, label: str) -> dict | None:
         key = f"results/{state['run_id']}/{label}/status.json"
         url = f"s3://{state['bucket']}/{key}"
-        text = self.poll("s3", "cp", "--only-show-errors", url, "-", absent=("404", "Not Found"))
+        text = self.poll("s3", "cp", "--only-show-errors", url, "-", absent=("(404)",))
         return None if text is None else json.loads(text)
 
     def outcome(self, state: dict, label: str) -> str | None:
@@ -386,15 +393,47 @@ class Cloud:
             return "stuck"
         return "failed"
 
-    def wait(self, state: dict) -> dict[str, str]:
-        outcomes: dict[str, str] = {}
+    def save_ssm_output(self, state: dict, label: str) -> None:
+        """What the command printed. When the machine could not install `aws`, this is the only
+        log there is."""
+        machine = state["machines"][label]
+        if "command" not in machine:
+            return
+        done = self.aws(
+            "ssm", "get-command-invocation", "--command-id", machine["command"],
+            "--instance-id", machine["instance"], "--output", "json",
+        )  # fmt: skip
+        if done.returncode != 0:
+            return
+        found = json.loads(done.stdout)
+        path = self.work / state["run_id"] / label / "ssm.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            found.get("StandardOutputContent", "") + found.get("StandardErrorContent", "")
+        )
+        self.log(f"{label}: command output in {path}")
+
+    def wait(self, state: dict) -> None:
+        done: set[str] = set()
         while True:
-            for label in state["machines"]:
-                if label not in outcomes and (found := self.outcome(state, label)):
-                    outcomes[label] = found
-                    self.log(f"{label}: {found}")
-            if len(outcomes) == len(state["machines"]):
-                return outcomes
+            for label, machine in state["machines"].items():
+                if label in done or not (found := self.outcome(state, label)):
+                    continue
+                done.add(label)
+                self.log(f"{label}: {found}")
+                if found == "stuck":
+                    # Recorded now: Ctrl-C or an error later must not destroy it.
+                    machine["stuck"] = True
+                    self.save(state)
+                    self.log(
+                        f"{label} could not upload its result and stays up until the time cap. "
+                        "Fetch /opt/bench/out through SSM (see the runbook), then run "
+                        "`make bench-down`."
+                    )
+                if found != "finished":
+                    self.save_ssm_output(state, label)
+            if len(done) == len(state["machines"]):
+                return
             self.sleep(POLL_SECONDS)
 
     def collect_files(self, state: dict) -> int:
@@ -412,7 +451,9 @@ class Cloud:
                 status = json.loads(status_file.read_text())
                 name = status.get("result")
                 if status.get("exit_code") not in (0, 3) or not name:
-                    raise RunFailed(f"the run ended with exit code {status.get('exit_code')}")
+                    ended = status.get("exit_code")
+                    hint = " (stopped before the time cap)" if ended == 124 else ""
+                    raise RunFailed(f"the run ended with exit code {ended}{hint}")
                 if not RESULT_NAME.match(name):
                     raise RunFailed(f"unexpected results file name: {name!r}")
                 doc = check_result(local / name, state["commit"], label)
@@ -464,30 +505,30 @@ class Cloud:
         teardown, code = True, 1
         try:
             before_wait()
-            outcomes = self.wait(state)
+            self.wait(state)
             code = self.collect_files(state)
-            stuck = [label for label, found in outcomes.items() if found == "stuck"]
-            if stuck:
-                teardown, code = False, 1
-                self.log(
-                    f"{', '.join(stuck)} could not upload its result and stays up until the time "
-                    "cap. Fetch /opt/bench/out through SSM, then run `make bench-down`."
-                )
         except LostContact as e:
-            teardown, code = False, 4
+            code = 4
+            # With no command sent, nothing on the machines will shut them down before the cap.
+            teardown = not any("command" in m for m in state["machines"].values())
+            then = "Trying to tear down." if teardown else "The machines stop themselves."
             self.log(
-                f"lost contact with AWS: {e}\nThe machines stop themselves. Later, run:\n"
+                f"lost contact with AWS: {e}\n{then} Later, run:\n"
                 f"  python3 bench/cloud.py collect {run_id}"
             )
         except RunFailed as e:
             self.log(str(e))
         except KeyboardInterrupt:
             self.log(
-                "interrupted: tearing down. Results already uploaded can still be fetched with "
+                "interrupted. Results already uploaded can still be fetched with "
                 f"`python3 bench/cloud.py collect {run_id}`."
             )
         finally:
             # In `finally` so that an unexpected error tears down too.
+            kept = [label for label, m in state["machines"].items() if m.get("stuck")]
+            if kept:
+                teardown, code = False, max(code, 1)
+                self.log(f"BenchStack is left up for {', '.join(kept)}")
             torn_down = self.destroy() if teardown else True
         return code if torn_down else 5
 
@@ -499,8 +540,13 @@ class Cloud:
         live = self.stack_outputs("BenchStack")
         ours = {m["instance"] for m in state["machines"].values()}
         theirs = {live[key] for key, _, _ in MACHINES if key in live} if live else set()
-        if live is None or (ours and theirs != ours):
-            # Our machines are gone (or the stack belongs to a later run): only download.
+        if live is None or not ours or theirs != ours:
+            # Only download: the machines are gone, or the stack is not provably this run's.
+            if live is not None:
+                self.log(
+                    "a BenchStack exists that this run cannot claim; it is left alone. If no "
+                    "other run is using it, remove it with `make bench-down`."
+                )
             if not ours:
                 state["machines"] = {t: {} for _, t, _ in MACHINES}
             try:

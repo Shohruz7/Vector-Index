@@ -54,10 +54,14 @@ class Fake:
         self.quota = 32.0
         self.zones = ["us-east-1b", "us-east-1a"]
         self.grid_ok = True
+        self.grid_committed = True
+        self.digests: dict[str, str] = {}
         self.credentials_ok = True
         self.deploy_ok = True
         self.destroy_ok = True
         self.poll_errors: list[str] = []  # stderr for the next polls, then they work again
+        self.errors_after_start: list[str] = []  # the same, once both machines are started
+        self.started = 0
 
     def ran(self, *words: str) -> bool:
         return any(all(w in c for w in words) for c in self.calls)
@@ -71,6 +75,8 @@ class Fake:
         return (0, "", "") if self.grid_ok else (1, "", "grid: missing 'k'")
 
     def _git(self, cmd):
+        if cmd[1] == "cat-file":
+            return (0, "", "") if self.grid_committed else (128, "", "not in HEAD")
         return 0, self.git[cmd[1]], ""
 
     def _npx(self, cmd):
@@ -109,8 +115,10 @@ class Fake:
             offered = [{"Location": z, "InstanceType": t} for z in self.zones for t in (X86, ARM)]
             return 0, json.dumps({"InstanceTypeOfferings": offered}), ""
         if action == "head-object":
-            found = f"s3://bucket/{option(cmd, '--key')}" in self.s3
-            return (0, "{}", "") if found else (255, "", "404 Not Found")
+            url = f"s3://bucket/{option(cmd, '--key')}"
+            if url not in self.s3:
+                return 255, "", "An error occurred (404): Not Found"
+            return 0, self.digests.get(url, "None"), ""
         if service == "s3":
             return self._copy(cmd)
         if action == "describe-instance-information":
@@ -130,17 +138,21 @@ class Fake:
         return 0, json.dumps({"Status": status, "StandardOutputContent": output}), ""
 
     def _copy(self, cmd):
-        source, target = [a for a in cmd[3:] if not a.startswith("--")][:2]
+        args = cmd[3:]
+        if "--metadata" in args:
+            del args[args.index("--metadata") : args.index("--metadata") + 2]
+        source, target = [a for a in args if not a.startswith("--")][:2]
         if "--recursive" in cmd:
             for url, body in self.s3.items():
                 if url.startswith(source):
                     (Path(target) / url.removeprefix(source)).write_text(body)
         elif source.startswith("s3://"):
             if source not in self.s3:
-                return 1, "", "An error occurred (404): Not Found"
+                return 1, "", "fatal error: An error occurred (404): Key does not exist"
             return 0, self.s3[source], ""
         else:
             self.s3[target] = "archive"
+            self.digests[target] = option(cmd, "--metadata").removeprefix("sha256=")
         return 0, "", ""
 
     def _start(self, parameters):
@@ -158,6 +170,9 @@ class Fake:
                 self.s3[prefix + NAME] = "{}" if ending == "invalid" else body
                 status["exit_code"] = 3 if ending == "drift" else 0
             self.s3[prefix + "status.json"] = json.dumps(status)
+        self.started += 1
+        if self.started == 2:
+            self.poll_errors += self.errors_after_start
         return 0, json.dumps({"Command": {"CommandId": f"cmd-{label}"}}), ""
 
 
@@ -250,6 +265,7 @@ def _corrupt(h: Harness) -> None:
 
 CHECKS = {
     "grid": lambda h: setattr(h.fake, "grid_ok", False),
+    "grid not committed": lambda h: setattr(h.fake, "grid_committed", False),
     "dirty": lambda h: h.fake.git.update(status=" M x"),
     "not pushed": lambda h: h.fake.git.update(branch=""),
     "archive missing": lambda h: (h.repo / "data/downloads/siftsmall.tar.gz").unlink(),
@@ -327,7 +343,7 @@ def test_a_short_outage_is_retried(h: Harness) -> None:
     "errors", [["Could not connect"] * cloud.MAX_FAILED_POLLS, ["ExpiredToken: expired"]]
 )
 def test_lost_contact_leaves_the_machines_alone(h: Harness, errors: list[str]) -> None:
-    h.fake.poll_errors = list(errors)
+    h.fake.errors_after_start = list(errors)
     assert h.run() == 4
     assert not h.destroyed()
     assert h.said(f"collect {h.run_id()}")
@@ -366,6 +382,52 @@ def test_collect_never_destroys_a_later_runs_stack(h: Harness) -> None:
     h.fake.calls.clear()
     assert cloud.main(["collect", h.run_id()], h.cloud) == 0
     assert not h.destroyed()
+
+
+def test_collect_of_a_failed_deploy_leaves_a_later_stack_alone(h: Harness) -> None:
+    h.fake.deploy_ok = False
+    assert h.run() == 1
+    h.fake.stack = {"X86InstanceId": "i-new", "ArmInstanceId": "i-newer"}
+    h.fake.calls.clear()
+    assert cloud.main(["collect", h.run_id()], h.cloud) == 1
+    assert not h.destroyed() and h.said("bench-down")
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, cloud.RunFailed])
+def test_a_stuck_machine_survives_a_later_interruption(h: Harness, interruption) -> None:
+    h.fake.machines = {X86: "kept", ARM: "busy"}
+
+    def stop(_: float) -> None:
+        raise interruption
+
+    h.cloud.sleep = stop
+    assert h.run() == 1
+    assert not h.destroyed() and h.said("bench-down")
+
+
+def test_the_command_output_is_kept_for_a_failed_machine(h: Harness) -> None:
+    h.fake.machines[ARM] = "gone"
+    assert h.run() == 1
+    assert (h.repo / "bench/work/cloud" / h.run_id() / ARM / "ssm.log").exists()
+
+
+def test_lost_contact_before_any_command_tears_down(h: Harness) -> None:
+    h.fake.poll_errors = ["ExpiredToken: expired"]
+    h.cloud.check_aws = lambda: ("bucket", "us-east-1a")
+    for name in ("siftsmall.tar.gz",):
+        h.fake.s3[f"s3://bucket/datasets/{name}"] = "old"
+    assert h.run() == 4
+    assert h.destroyed()
+
+
+def test_a_changed_archive_is_uploaded_again(h: Harness) -> None:
+    url = "s3://bucket/datasets/siftsmall.tar.gz"
+    h.fake.s3[url], h.fake.digests[url] = "archive", "0" * 64
+    assert h.run() == 0
+    assert h.fake.ran("s3", "cp", url)
+    h.fake.calls.clear()
+    assert h.run() == 0
+    assert not h.fake.ran("s3", "cp", url)
 
 
 def test_collect_of_an_unknown_run(h: Harness) -> None:

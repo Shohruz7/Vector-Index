@@ -34,6 +34,8 @@ exit "$code"
 """
 )
 FAKE_RUNUSER = 'shift 3\nexec "$@"\n'  # runuser -u <user> -- cmd...
+# timeout [-k 60] <seconds> cmd... (macOS has no timeout)
+FAKE_TIMEOUT = RECORD + '[[ "$1" == -k ]] && shift 2\nshift\nexec "$@"\n'
 
 
 @dataclass
@@ -73,6 +75,7 @@ def machine(tmp_path: Path) -> Machine:
         _executable(fakes / name, RECORD + f"exit ${{FAKE_{upper}_EXIT:-0}}\n")
     _executable(fakes / "uv", FAKE_UV)
     _executable(fakes / "runuser", FAKE_RUNUSER)
+    _executable(fakes / "timeout", FAKE_TIMEOUT)
     shutil.copy(REPO / "bench/tests/fake_aws.sh", fakes / "aws")
 
     # A repository with just what the script uses from the real one.
@@ -151,7 +154,7 @@ def test_a_failed_install_still_reports_and_shuts_down(machine: Machine) -> None
 
 @pytest.mark.parametrize(
     ("codes", "runs", "final"),
-    [("1,0", 2, 0), ("1,1", 2, 1), ("1,3", 2, 3), ("3", 1, 3), ("4", 1, 4)],
+    [("1,0", 2, 0), ("1,1", 2, 1), ("1,3", 2, 3), ("3", 1, 3), ("4", 1, 4), ("124", 1, 124)],
 )
 def test_only_a_failed_unit_is_retried_and_only_once(
     machine: Machine, codes: str, runs: int, final: int
@@ -160,7 +163,7 @@ def test_only_a_failed_unit_is_retried_and_only_once(
     assert done.returncode == final
     assert len(sweeps(calls)) == runs
     assert machine.status()["exit_code"] == final
-    assert (machine.status()["result"] is None) == (final in (1, 4))
+    assert (machine.status()["result"] is None) == (final in (1, 4, 124))
 
 
 def test_a_result_that_cannot_be_uploaded_keeps_the_machine_up(machine: Machine) -> None:
@@ -171,6 +174,23 @@ def test_a_result_that_cannot_be_uploaded_keeps_the_machine_up(machine: Machine)
     assert (machine.root / "work/out/sweep-result.json").exists()
     assert "stays in" in done.stdout
     assert len([c for c in calls if c.startswith("sleep")]) == 3  # three attempts
+
+
+def test_the_sweep_is_stopped_half_an_hour_before_the_cap(machine: Machine) -> None:
+    _, calls = machine.run(MAX_HOURS="2")
+    [limit] = [c for c in calls if c.startswith("timeout -k")]
+    uptime = Path("/proc/uptime")
+    booted = int(float(uptime.read_text().split()[0])) if uptime.exists() else 0
+    left = 2 * 3600 - 1800 - booted
+    if left > 0:
+        assert left - 120 <= int(limit.split()[3]) <= left + 120
+
+
+def test_no_time_left_means_no_sweep_but_a_report(machine: Machine) -> None:
+    done, calls = machine.run(MAX_HOURS="0")
+    assert done.returncode == 124
+    assert not sweeps(calls)
+    assert machine.status()["exit_code"] == 124
 
 
 def test_without_parameters_nothing_runs(machine: Machine) -> None:

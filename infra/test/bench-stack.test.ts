@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -49,15 +50,35 @@ test("IMDSv2 is required, disks are encrypted and shutting down terminates", () 
   }
 });
 
-test("the time cap is all the user data does", () => {
-  for (const [context, minutes] of [
-    [undefined, 840],
-    [{ maxHours: "2" }, 120],
+test("user data only sets the time cap, first thing and again after a reboot", () => {
+  for (const [context, hours] of [
+    [undefined, 14],
+    [{ maxHours: "2" }, 2],
   ] as const) {
-    for (const i of resources(template(context), "AWS::EC2::Instance")) {
-      const userData = i.Properties.UserData["Fn::Base64"];
-      assert.equal(userData, `#!/bin/bash\nshutdown -P +${minutes}`);
+    const t = template(context);
+    for (const i of resources(t, "AWS::EC2::Instance")) {
+      const userData: string = i.Properties.UserData["Fn::Base64"];
+      assert.ok(userData.startsWith(`#!/bin/bash\nshutdown -P +${hours * 60}\n`));
+      assert.ok(userData.includes(`+ ${hours * 3600} )) > /var/lib/bench-deadline`));
+      assert.ok(userData.includes("/var/lib/cloud/scripts/per-boot/"));
     }
+    assert.ok(JSON.stringify(document(t)).includes(`MAX_HOURS=${hours} `));
+  }
+});
+
+test("after a reboot the machine shuts down at the original deadline", () => {
+  const userData: string = resources(template(), "AWS::EC2::Instance")[0].Properties.UserData[
+    "Fn::Base64"
+  ];
+  const script = userData.split("<<'EOF'\n")[1].split("\nEOF")[0];
+  for (const [secondsLeft, expected] of [
+    [3600, "-P +60"],
+    [-10, "-P +0"],
+  ] as const) {
+    const run = script
+      .replace("$(cat /var/lib/bench-deadline)", `$(( $(date +%s) + ${secondsLeft} ))`)
+      .replace("shutdown", "echo");
+    assert.equal(execFileSync("sh", ["-c", run], { encoding: "utf8" }).trim(), expected);
   }
 });
 

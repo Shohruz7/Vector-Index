@@ -204,6 +204,8 @@ jobs:
                        if r["library"]["name"] == "vindex"}
           assert compilers and all(c.startswith("clang") for c in compilers), compilers
           PY
+      - name: Check that the installed AWS CLI runs
+        run: '"$RUNNER_TEMP/bench/bin/aws" --version'
       # ADR 0014: clang builds hnswlib too, not only vindex.
       - name: Check the hnswlib compiler
         run: |

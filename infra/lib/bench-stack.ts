@@ -81,7 +81,7 @@ export class BenchStack extends Stack {
     for (const { id, instanceType, amiArch } of MACHINES) {
       const userData = ec2.UserData.forLinux();
       // First, so the machine ends even if nothing else ever runs on it.
-      userData.addCommands(`shutdown -P +${maxHours * 60}`);
+      userData.addCommands(`shutdown -P +${maxHours * 60}`, ...capSurvivesReboot(maxHours));
       const instance = new ec2.Instance(this, id, {
         vpc,
         vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
@@ -125,6 +125,21 @@ export class BenchStack extends Stack {
   }
 }
 
+/** `shutdown` is forgotten on reboot, and user data runs once: re-arm it on every boot. */
+function capSurvivesReboot(maxHours: number): string[] {
+  const script = "/var/lib/cloud/scripts/per-boot/bench-deadline.sh";
+  return [
+    `echo $(( $(date +%s) + ${maxHours * 3600} )) > /var/lib/bench-deadline`,
+    `cat > ${script} <<'EOF'
+#!/bin/sh
+left=$(( ($(cat /var/lib/bench-deadline) - $(date +%s)) / 60 ))
+if [ "$left" -lt 0 ]; then left=0; fi
+shutdown -P "+$left"
+EOF`,
+    `chmod +x ${script}`,
+  ];
+}
+
 function runBenchDocument(bucketName: string, maxHours: number) {
   const string = (rule: { allowedPattern?: string; allowedValues?: string[] }) => ({
     type: "String",
@@ -154,7 +169,7 @@ function runBenchDocument(bucketName: string, maxHours: number) {
             "RUN_BENCH_EOF",
             Fn.join("", [
               "COMMIT='{{ commit }}' DATASET='{{ dataset }}' GRID='{{ grid }}' ",
-              "RUN_ID='{{ runId }}' LABEL='{{ label }}' BUCKET='",
+              `MAX_HOURS=${maxHours} RUN_ID='{{ runId }}' LABEL='{{ label }}' BUCKET='`,
               bucketName,
               "' bash /root/run-bench.sh",
             ]),

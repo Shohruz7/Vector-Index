@@ -11,6 +11,7 @@ set -euo pipefail
 REPO_URL=${REPO_URL:-https://github.com/Shohruz7/Vector-Index.git}
 RUN_USER=${RUN_USER:-ubuntu}
 WORK_DIR=${WORK_DIR:-/opt/bench}
+MAX_HOURS=${MAX_HOURS:-14}
 UV_VERSION=0.13.13
 AWSCLI_VERSION=1.46.3
 export HOME="${HOME:-/root}" DEBIAN_FRONTEND=noninteractive
@@ -56,12 +57,12 @@ finish() {
   printf '{"exit_code": %d, "commit": "%s", "label": "%s", "result": %s, "kept": %s}\n' \
     "$code" "$COMMIT" "$LABEL" "$result_name" "$kept" >"$WORK_DIR/status.json"
   upload "$WORK_DIR/status.json" status.json
+  # First: cloud.py looks for this line, and SSM keeps only the start of long output.
+  [[ $stuck == 1 ]] && echo "result not uploaded; it stays in $WORK_DIR/out until the time cap" >&3
   tail -n 100 "$LOG" >&3
-  if [[ $stuck == 1 ]]; then
-    # The only copy of the result is on this disk: stay up until the time cap so that it can be
-    # fetched through SSM.
-    echo "result not uploaded; it stays in $WORK_DIR/out until the time cap" >&3
-  else
+  # A result that exists only on this disk keeps the machine up until the time cap, so that it
+  # can be fetched through SSM.
+  if [[ $stuck == 0 ]]; then
     shutdown -P +5 # replaces the time cap set at boot; SSM gets to report first
   fi
   exit "$code"
@@ -86,9 +87,8 @@ UV_TOOL_DIR="$WORK_DIR/uv-tools" UV_TOOL_BIN_DIR="$WORK_DIR/bin" \
 
 # Everything that touches the repo runs as one unprivileged user, so git trusts it and
 # git_dirty is a real answer. clang builds both vindex and hnswlib (ADR 0014).
-as_user() {
-  runuser -u "$RUN_USER" -- env HOME="$WORK_DIR/home" PATH="$PATH" CC=clang CXX=clang++ "$@"
-}
+AS_USER=(runuser -u "$RUN_USER" -- env "HOME=$WORK_DIR/home" "PATH=$PATH" CC=clang CXX=clang++)
+as_user() { "${AS_USER[@]}" "$@"; }
 
 REPO="$WORK_DIR/repo"
 as_user git clone "$REPO_URL" "$REPO"
@@ -112,9 +112,15 @@ for dataset in "${datasets[@]}"; do
   as_user env VINDEX_STRICT_CHECKSUMS=1 "$REPO/scripts/fetch_data.sh" "$dataset"
 done
 
+# The sweep is stopped 30 minutes before the time cap (counted from boot), so that the logs are
+# uploaded by a machine that is still up. 124 is timeout's "ran out of time".
 sweep() {
-  as_user uv run --frozen python sweep.py --grid "grids/$GRID.json" --dataset "$DATASET" \
-    --out-dir "$WORK_DIR/out"
+  local uptime=0 left
+  if [[ -r /proc/uptime ]]; then read -r uptime _ </proc/uptime; fi
+  left=$((MAX_HOURS * 3600 - 1800 - ${uptime%.*}))
+  if ((left <= 0)); then return 124; fi
+  timeout -k 60 "$left" "${AS_USER[@]}" uv run --frozen python sweep.py \
+    --grid "grids/$GRID.json" --dataset "$DATASET" --out-dir "$WORK_DIR/out"
 }
 code=0
 sweep || code=$?
