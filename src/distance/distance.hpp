@@ -11,7 +11,8 @@
 namespace vindex::distance {
 
 /// Name of the kernels in use: "scalar", "neon", "avx2" or "avx512". Chosen once per process;
-/// VINDEX_FORCE_SCALAR=1 forces scalar. Recorded in benchmark results (ADR 0010).
+/// VINDEX_FORCE_SCALAR=1 forces scalar, and VINDEX_KERNEL=<name> picks one the CPU supports (any
+/// other value is ignored). Recorded in benchmark results (ADR 0010).
 [[nodiscard]] const char* active_kernel() noexcept;
 
 /// Squared L2 distance. Precondition (asserted): a.size() == b.size().

@@ -141,6 +141,13 @@ if(VINDEX_BUILD_TESTS)
   add_test(NAME ForceScalarProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
   set_tests_properties(ForceScalarProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
+  add_test(NAME WantedKernelProcess
+    COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
+  set_tests_properties(WantedKernelProcess PROPERTIES ENVIRONMENT "VINDEX_KERNEL=scalar")
+  # A result must never be measured on another kernel than the one asked for.
+  add_test(NAME BenchRejectsAnUnusableKernel COMMAND vindex-bench --dataset siftsmall)
+  set_tests_properties(BenchRejectsAnUnusableKernel PROPERTIES
+    ENVIRONMENT "VINDEX_KERNEL=bogus" PASS_REGULAR_EXPRESSION "VINDEX_KERNEL=bogus: this machine")
   if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS

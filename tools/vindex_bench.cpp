@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
       std::cout << vindex::bench::usage();
       return 0;
     }
+    vindex::bench::check_kernel_request();
     nlohmann::json env = vindex::bench::collect_env();
     env["pinning"] = vindex::bench::apply_qos_and_describe_pinning();
     const nlohmann::json doc = a.algorithm == "hnsw" ? vindex::bench::run_hnsw(a, env)

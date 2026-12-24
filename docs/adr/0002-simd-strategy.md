@@ -47,7 +47,7 @@ The rules:
 - **Loads and tails:** unaligned loads, so there is no alignment precondition (our rows are 64-byte aligned anyway). Nothing is read past `n`; AVX-512 uses masked loads, the others a scalar tail.
 - **Accumulators:** at least 4 independent vector accumulators in the main loop, so additions overlap instead of waiting for each other, and rounding error is no worse than scalar's.
 - **Selection:** AVX-512F, else AVX2 and FMA together, else scalar; NEON on aarch64. Only AVX-512F is required, so any AVX-512 CPU qualifies. The rule is a pure function of CPU features, so it can be tested anywhere.
-- **Dispatch:** a table of function pointers in a function-local `static`, read on each distance call. `VINDEX_FORCE_SCALAR` (anything except empty or `0`) selects scalar. The choice is fixed for the life of the process.
+- **Dispatch:** a table of function pointers in a function-local `static`, read on each distance call. `VINDEX_FORCE_SCALAR` (anything except empty or `0`) selects scalar. `VINDEX_KERNEL=<name>` (M12b) selects a named kernel the CPU supports, so AVX2 can be compared with AVX-512 on one machine; the library ignores any other value, while `vindex-bench` stops with an error. The choice is fixed for the life of the process.
 
 **Why dispatch per distance call and not once per search?** It leaves the graph code untouched. The cost is a check that the static is initialised plus an indirect call. We haven't measured it. M5 does, at 96 to 1536 dims, by comparing the public functions with direct kernel calls.
 

@@ -59,6 +59,10 @@ struct CpuFeatures {
 /// The fastest target a CPU with these features can run, or scalar if forced.
 [[nodiscard]] Target best_target(CpuFeatures cpu, bool force_scalar) noexcept;
 
+/// The target named `wanted` (VINDEX_KERNEL: "scalar", "neon", "avx2" or "avx512") if this CPU can
+/// run it; otherwise, or if scalar is forced, best_target().
+[[nodiscard]] Target select_target(CpuFeatures cpu, bool force_scalar, const char* wanted) noexcept;
+
 /// Meaning of VINDEX_FORCE_SCALAR's value: on unless unset (nullptr), empty or "0".
 [[nodiscard]] bool parse_force_scalar(const char* value) noexcept;
 

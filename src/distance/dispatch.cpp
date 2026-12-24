@@ -1,7 +1,9 @@
 // Runtime dispatch (ADR 0002): picks the kernels once, on the first distance.
+#include <array>
 #include <cassert>
 #include <cstdlib>
 #include <string_view>
+#include <utility>
 
 #include "distance/distance.hpp"
 #include "distance/kernels.hpp"
@@ -10,10 +12,19 @@ namespace vindex::distance {
 
 namespace {
 
+constexpr std::array<std::pair<Target, std::string_view>, 4> target_names{{
+    {Target::scalar, "scalar"},
+    {Target::neon, "neon"},
+    {Target::avx2, "avx2"},
+    {Target::avx512, "avx512"},
+}};
+
 const Kernels* choose() noexcept {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): runs once, while active()'s static is initialised
+  // NOLINTBEGIN(concurrency-mt-unsafe): runs once, while active()'s static is initialised
   const bool force = parse_force_scalar(std::getenv("VINDEX_FORCE_SCALAR"));
-  return kernels_for(best_target(cpu_features(), force));
+  const char* const wanted = std::getenv("VINDEX_KERNEL");
+  // NOLINTEND(concurrency-mt-unsafe)
+  return kernels_for(select_target(cpu_features(), force, wanted));
 }
 
 const Kernels& active() noexcept {
@@ -61,6 +72,18 @@ Target best_target(CpuFeatures cpu, bool force_scalar) noexcept {
     }
   }
   return Target::scalar;
+}
+
+Target select_target(CpuFeatures cpu, bool force_scalar, const char* wanted) noexcept {
+  if (!force_scalar && wanted != nullptr) {
+    const std::string_view name(wanted);
+    for (const auto& [target, target_name] : target_names) {
+      if (name == target_name && can_run(target, cpu)) {
+        return target;
+      }
+    }
+  }
+  return best_target(cpu, force_scalar);
 }
 
 bool parse_force_scalar(const char* value) noexcept {
