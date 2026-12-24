@@ -40,6 +40,12 @@ Leave them alone. About an hour after they boot, both must reach "terminated" by
 
 The sweep is stopped 30 minutes before the cap. It prints the highest compute cost and asks you to type `yes`. The default cap is 14 hours; set `--max-hours` from measured unit times (the target is about $10 per session). Results land in `bench/results/` with the instance type in the name. Commit them unedited.
 
+## int8 and build scaling
+
+    python3 bench/cloud.py run --grid extras --dataset sift1m --max-hours 6
+
+`extras` is not a grid: the machines run `bench/extras.py`. Same collection and teardown, no drift check. The file is `extras-sift1m-<type>-<date>-<sha>.json`.
+
 | Exit code | Meaning | What to do |
 |---|---|---|
 | 0 | both results collected, stack destroyed | commit the files |

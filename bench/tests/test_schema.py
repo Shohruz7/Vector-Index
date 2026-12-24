@@ -206,6 +206,34 @@ def test_int8_violations_are_reported(mutate, message: str) -> None:
         schema.validate(run)
 
 
+def extras() -> dict:
+    keys = ("schema_version", "env", "host")
+    return {
+        **{k: copy.deepcopy(VALID_SESSION[k]) for k in keys},
+        "kind": "extras",
+        "name": "extras-siftsmall",
+        "runs": [int8_run(), copy.deepcopy(VALID_RUN)],
+    }
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d.update(runs=[]), "$.runs"),
+        (lambda d: d["runs"][1].pop("build_seconds"), "$.runs[1]: $.build_seconds: missing"),
+        (lambda d: d["runs"][1].pop("env"), "$.runs[1]"),
+        (lambda d: d["host"].pop("pinning"), "$.host"),
+    ],
+)
+def test_extras_documents(mutate, message: str) -> None:
+    doc = extras()
+    schema.validate(doc)
+    mutate(doc)
+    with pytest.raises(schema.SchemaError) as e:
+        schema.validate(doc)
+    assert message in str(e.value)
+
+
 def test_valid_v2_documents_pass() -> None:
     schema.validate(VALID_RUN)
     schema.validate(VALID_SESSION)

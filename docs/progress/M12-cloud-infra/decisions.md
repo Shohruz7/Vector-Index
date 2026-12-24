@@ -23,3 +23,12 @@ The design is ADR 0014. These are the smaller choices, with why.
 - **Not applied: the reviewer's suggested `ask` rule for any command running `cloud.py`** in `.claude/settings.json`. I don't change permissions on a subagent's suggestion. Yours to decide.
 - **Archives in the bucket carry their sha256** and are uploaded again when it differs.
 - **The local container runs** used `MAX_HOURS=47` the second time, because Docker reports the VM's uptime, not the container's.
+
+## M12b phase 2 (2026-12-24)
+| Decision | Why |
+|---|---|
+| `VINDEX_KERNEL` with an unknown or unsupported name: the library uses its best kernel, `vindex-bench` stops with an error | A typo in a user's environment must not break their program. A benchmark must never be labelled with a kernel it didn't run. |
+| The AVX2 row is skipped on ARM, and a session fails its merge if the default already runs on a compared kernel | Otherwise a machine without AVX-512 would "compare" AVX2 with itself. |
+| int8 and build scaling are one command (`bench/extras.py`) and one file, chosen with `--grid extras` | The instance script uploads one file per run, and the SSM document's parameters stay as they are. |
+| Builds in `extras.py` are not pinned, and the 1-thread build comes last | `taskset` on one core would stop them scaling. The baseline is measured the same way as the parallel builds. |
+| siftsmall uses 0.05 s samples in `extras.py`; SIFT1M uses 1 s (ADR 0010) | siftsmall only checks that the command works; with 1 s samples it took about 4 minutes. |

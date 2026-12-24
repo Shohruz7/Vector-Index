@@ -222,10 +222,7 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
                     )
 
 
-def _session_problems(c: _Checker, doc: dict) -> None:
-    c.need(doc, "name", _str, "$")
-    c.dataset(doc, "$")
-    c.env(doc, "$")
+def _host_problems(c: _Checker, doc: dict) -> None:
     host = c.need(doc, "host", _obj, "$")
     if isinstance(host, dict):
         cloud = c.need(host, "cloud", lambda x: x is None or _obj(x), "$.host")
@@ -236,6 +233,23 @@ def _session_problems(c: _Checker, doc: dict) -> None:
             c.need(host, key, _str, "$.host")
         if "low_power_mode" in host:  # M4; absent in older sessions (not recorded)
             c.need(host, "low_power_mode", lambda x: x is None or isinstance(x, bool), "$.host")
+
+
+def _extras_problems(c: _Checker, doc: dict) -> None:
+    """int8 and build scaling (M12b, bench/extras.py): whole "run" documents of one session."""
+    c.need(doc, "name", _str, "$")
+    c.env(doc, "$")
+    _host_problems(c, doc)
+    runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
+    for i, run in enumerate(runs if isinstance(runs, list) else []):
+        c.errs += [f"$.runs[{i}]: {e}" for e in problems(run)]
+
+
+def _session_problems(c: _Checker, doc: dict) -> None:
+    c.need(doc, "name", _str, "$")
+    c.dataset(doc, "$")
+    c.env(doc, "$")
+    _host_problems(c, doc)
     cfg = c.need(doc, "config", _obj, "$")
     if isinstance(cfg, dict):
         c.need(cfg, "grid", _str, "$.config")
@@ -304,11 +318,13 @@ def problems(doc: object) -> list[str]:
     if version != 2:
         return [f"$.schema_version: invalid value {version!r} (supported: {SUPPORTED_VERSIONS})"]
     c = _Checker()
-    kind = c.need(doc, "kind", lambda x: x in ("run", "session", "kernels"), "$")
+    kind = c.need(doc, "kind", lambda x: x in ("run", "session", "kernels", "extras"), "$")
     if kind == "kernels":
         _kernels_problems(c, doc)
         return c.errs
-    if kind == "run":
+    if kind == "extras":
+        _extras_problems(c, doc)
+    elif kind == "run":
         _run_problems(c, doc, "$", in_session=False)
     elif kind == "session":
         _session_problems(c, doc)

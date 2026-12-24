@@ -119,12 +119,14 @@ sweep() {
   if [[ -r /proc/uptime ]]; then read -r uptime _ </proc/uptime; fi
   left=$((MAX_HOURS * 3600 - 1800 - ${uptime%.*}))
   if ((left <= 0)); then return 124; fi
-  timeout -k 60 "$left" "${AS_USER[@]}" uv run --frozen python sweep.py \
-    --grid "grids/$GRID.json" --dataset "$DATASET" --out-dir "$WORK_DIR/out"
+  local command=(sweep.py --grid "grids/$GRID.json")
+  if [[ "$GRID" == extras ]]; then command=(extras.py); fi
+  timeout -k 60 "$left" "${AS_USER[@]}" uv run --frozen python "${command[@]}" \
+    --dataset "$DATASET" --out-dir "$WORK_DIR/out"
 }
 code=0
 sweep || code=$?
-# 1 is "a unit failed": the same command resumes. 3 (drift flagged) and 4 are final.
+# 1 is "a unit failed": the same command resumes (extras.py starts over). 3 (drift flagged) and 4 are final.
 if [[ $code == 1 ]]; then
   code=0
   sweep || code=$?
