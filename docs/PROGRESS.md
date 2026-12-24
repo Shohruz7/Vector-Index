@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M7** (Tier 1, first priority) | `../Vector-Index-M7` | `task/M7-quantization` | int8 kernels, quantizer, re-rank |
+| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8-persistence` | M8a: ADR 0007, file format, save, load, corruption tests, fuzzing ([task](tasks/M8.md)) |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -20,10 +20,11 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M6** (2026-12-23, PR #11 merged): parallel `add_batch`, concurrent `add` and searches during inserts, clean under TSan; one thread still builds the same graph. SIFT1M builds 3.79× faster with 8 threads on the Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200*-20261223-d0b1b3e.json`). See [`progress/M6-concurrency/`](progress/M6-concurrency/summary.md).
 - **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. **Nothing has been deployed.** The first deploy and final runs are M12b, after M7. See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
 - **M10** (2026-12-24, PR #17 merged): Python bindings (NumPy in and out, no copy of the input, GIL released), wheels for Linux x86_64 and aarch64 and macOS arm64, a harness adapter, and a demo that finds passages in this repo's docs. The package is `vindex-hnsw`, imported as `vindex`. Nothing is published yet: that takes a `v*` tag. See [`progress/M10-python-bindings/`](progress/M10-python-bindings/summary.md).
+- **M7** (2026-12-24, PR #15 merged): int8 codes with one global scale, exact re-ranking from a mapped file, memory report. On SIFT1M, vector storage is 4× smaller and vectors plus links 2.40× smaller; Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
 
 ## Next
-1. After M7: **M8** (persistence), because its file format must store what M7 adds. Then M9 and M11.
-2. After M7: **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
+1. **M8a**: write ADR 0007 and get it accepted, then plan the code. Then M8b (mapped open, Python `save`/`load`, SIFT1M start-up times), M9 and M11.
+2. **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -52,6 +53,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | Searches read neighbour lists with atomic loads and never lock; writers lock one node at a time; a new node is linked to its fixed parent first, so layer 0 stays strongly connected | [0003](adr/0003-concurrency-model.md) (accepted) |
 | 2026-12-23 | Cloud runs: a kept stack (bucket, budget) and an ephemeral one; machines terminate themselves (after upload, or at a 14 h cap); Ubuntu 24.04 with clang. About $10 per full session instead of SPEC's $3. The runner leaves the stack up if a result couldn't be uploaded or contact is lost | [0014](adr/0014-cloud-benchmark-infrastructure.md) (accepted, Amendment 1) |
 | 2026-12-23 | Python: the bindings add rows one by one from several threads (no copy, not all-or-nothing); strict float32 input; one stable-ABI wheel per platform for Python 3.12+; distributed as `vindex-hnsw` because PyPI's `vindex` is unrelated | [0013](adr/0013-python-bindings.md) (accepted) |
+| 2026-12-24 | M8: `load()` checks everything; `open_mmap()` skips only the f32 rows' checksum, maps only those rows and is read-only. Format version 1 has no tombstones or metadata; M9 adds them as version 2, and readers reject newer versions | 0007 (to be written; [`tasks/M8.md`](tasks/M8.md)) |
 
 ## Open questions for the human
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
