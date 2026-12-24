@@ -23,7 +23,7 @@ No problem found in the role's permissions or in the `--exclusively` deploys wit
 
 ## M12b phase 2 (2026-12-24)
 Reviewer subagent on `git diff origin/main...HEAD`: no blocking findings, 5 should-fix, 5 nits. All fixed.
-- **Not citable:** extras had no drift check and ADR 0010 didn't cover them. Drift check added; Amendment 5 proposed.
+- **Not citable:** extras had no drift check and ADR 0010 didn't cover them. Drift check added; Amendment 5 added (approved 2026-12-24).
 - **Tie-aware recall lost** for every extras point: now computed on the machine from the ids.
 - **Stray `VINDEX_KERNEL`** reached `extras.py` and `perf_gate.py`: both now use one shared helper with `sweep.py`.
 - **Schema** accepted any document inside an extras file: now only runs, with the same commit and dirty flag.

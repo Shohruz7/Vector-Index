@@ -33,4 +33,4 @@ The design is ADR 0014. These are the smaller choices, with why.
 | Builds in `extras.py` are not pinned, and the 1-thread build comes last | `taskset` on one core would stop them scaling. The baseline is measured the same way as the parallel builds. |
 | siftsmall uses 0.05 s samples in `extras.py`; SIFT1M uses 1 s (ADR 0010) | siftsmall only checks that the command works; with 1 s samples it took about 4 minutes. |
 | `extras.py` has the sweep's drift check and fills in tie-aware recall | Review findings. Without them the paid run could not be cited under ADR 0010, and the ids are gone once the machines terminate. |
-| ADR 0010 Amendment 5 is only **proposed** | It says when an extras file is citable. That is the human's decision. |
+| ADR 0010 Amendment 5: an extras file is citable under a session's conditions, build scaling always labelled indicative | Approved by the human on 2026-12-24. ADR 0010 covered only sweep sessions. |
