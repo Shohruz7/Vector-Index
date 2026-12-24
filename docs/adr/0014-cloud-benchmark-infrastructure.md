@@ -66,6 +66,13 @@ The first two work with the laptop off. The cap is a deploy setting; M12b adjust
 
 M12a also updates SPEC §8.1: two stacks, and about $10 per full session.
 
+## Amendments
+1. **Safety rules found while building and reviewing M12a** (2026-12-23, accepted under the human's standing approval to take the recommended option).
+   - **One exception to "destroy on failure":** a machine that holds the only copy of a result (it could not upload it) is left up until the time cap, and the runner leaves the stack. The same when the runner loses contact with AWS after starting a run.
+   - **`collect` destroys a stack only when its instance ids match the run's.** Otherwise it only downloads.
+   - **The sweep stops 30 minutes before the cap**, so the logs are uploaded by a machine that is still up.
+   - **The cap is re-armed on every boot**, because a scheduled `shutdown` is lost on reboot.
+
 ## Consequences
 - Easier:
   - closing the laptop is safe, and `cloud.py` can reconnect or just collect the results later;

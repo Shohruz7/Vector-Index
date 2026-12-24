@@ -32,12 +32,12 @@ It is the first real test of permissions, boot and SSM. Afterwards check by hand
 
     python3 bench/cloud.py run --grid sift1m-full --dataset sift1m
 
-It prints the highest compute cost and asks you to type `yes`. The default cap is 14 hours; set `--max-hours` from measured unit times (the target is about $10 per session). Results land in `bench/results/` with the instance type in the name. Commit them unedited.
+The sweep is stopped 30 minutes before the cap. It prints the highest compute cost and asks you to type `yes`. The default cap is 14 hours; set `--max-hours` from measured unit times (the target is about $10 per session). Results land in `bench/results/` with the instance type in the name. Commit them unedited.
 
 | Exit code | Meaning | What to do |
 |---|---|---|
 | 0 | both results collected, stack destroyed | commit the files |
-| 1 | a run failed or a result is invalid | read `bench/work/cloud/<run-id>/<type>/run.log` |
+| 1 | a run failed or a result is invalid | read `run.log` and `ssm.log` in `bench/work/cloud/<run-id>/<type>/`; exit code 124 in the message means the sweep hit the time cap |
 | 2 | a check failed or you declined | nothing was created |
 | 3 | drift check flagged | the files are kept but not citable: rerun |
 | 4 | lost contact with AWS | `collect` (below) |
@@ -47,7 +47,7 @@ It prints the highest compute cost and asks you to type `yes`. The default cap i
 
     python3 bench/cloud.py collect <run-id>
 
-The run id is printed at the start and names a file in `bench/work/cloud/`. It waits for the machines, downloads, and destroys the stack. It is safe to run again. Uploaded results stay in the bucket for 90 days.
+The run id is printed at the start and names a file in `bench/work/cloud/`. It waits for the machines, downloads, and destroys the stack, but only a stack whose instances are this run's; otherwise it only downloads. It is safe to run again. Uploaded results stay in the bucket for 90 days.
 
 Closing the laptop is safe: each machine terminates itself after uploading, or at the time cap. An empty `BenchStack` then remains until `collect` or `make bench-down`.
 

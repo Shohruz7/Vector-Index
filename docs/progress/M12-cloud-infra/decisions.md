@@ -18,3 +18,8 @@ The design is ADR 0014. These are the smaller choices, with why.
 - **The end-to-end run in a local container counts as a test, not a benchmark.** It is the siftsmall smoke grid that CI runs. No timing from it is recorded or quoted.
 - **`docs/PROGRESS.md` and `docs/progress/README.md` not edited:** other tasks are active (AGENTS.md). Update them after the merge.
 - **The first `make test-fast` of this session ran with default build parallelism,** before the limit of 3 jobs was given.
+- **ADR 0014, Amendment 1** (safety rules): approved by me under the standing approval. Read it: it adds cases where the runner does not tear down.
+- **All eight review findings fixed, and two of three nits.** Lost contact before any command now tries to tear down, because nothing on the machines would stop them before the cap.
+- **Not applied: the reviewer's suggested `ask` rule for any command running `cloud.py`** in `.claude/settings.json`. I don't change permissions on a subagent's suggestion. Yours to decide.
+- **Archives in the bucket carry their sha256** and are uploaded again when it differs.
+- **The local container runs** used `MAX_HOURS=47` the second time, because Docker reports the VM's uptime, not the container's.
