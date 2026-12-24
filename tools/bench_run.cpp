@@ -380,7 +380,8 @@ nlohmann::json memory_json(const Core& index) {
           {"link_bytes", m.link_bytes},
           {"resident_bytes", optional_json(p.resident_bytes)},
           {"anonymous_bytes", optional_json(p.anonymous_bytes)},
-          {"file_backed_bytes", optional_json(p.file_backed_bytes)}};
+          {"file_backed_bytes", optional_json(p.file_backed_bytes)},
+          {"footprint_bytes", optional_json(p.footprint_bytes)}};
 }
 
 // Measures every ef and appends one point each. `depth` is empty for the f32 sweep, else the

@@ -172,6 +172,7 @@ ProcessMemory process_memory() {
     out.resident_bytes = info.resident_size;
     out.anonymous_bytes = info.internal;
     out.file_backed_bytes = info.external;
+    out.footprint_bytes = info.phys_footprint;
   }
 #else
   std::ifstream status("/proc/self/status");

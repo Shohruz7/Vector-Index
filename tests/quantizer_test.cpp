@@ -41,7 +41,7 @@ Codes encode(const ScalarQuantizer& q, const std::vector<float>& v) {
 TEST(ScalarQuantizer, L2MapsMinAndMaxToTheEnds) {
   const auto q = ScalarQuantizer::train(Metric::l2, matrix({{0.0F, 254.0F}, {127.0F, 1.0F}}), 2);
   EXPECT_EQ(q.scale(), 1.0F);
-  EXPECT_EQ(q.offset(), 127.0F);
+  EXPECT_EQ(q.offset(), 127.0);
   EXPECT_EQ(encode(q, {0.0F, 254.0F}), (Codes{-127, 127}));
   EXPECT_EQ(encode(q, {127.0F, 130.0F}), (Codes{0, 3}));
   EXPECT_EQ(q.to_metric(9.0F), 9.0F);
@@ -51,7 +51,7 @@ TEST(ScalarQuantizer, InnerProductAndCosineScaleByTheLargestMagnitude) {
   const auto rows = matrix({{-254.0F, 100.0F}});
   const auto ip = ScalarQuantizer::train(Metric::inner_product, rows, 1);
   EXPECT_EQ(ip.scale(), 2.0F);
-  EXPECT_EQ(ip.offset(), 0.0F);
+  EXPECT_EQ(ip.offset(), 0.0);
   EXPECT_EQ(encode(ip, {-254.0F, 100.0F}), (Codes{-127, 50}));
   EXPECT_EQ(ip.to_metric(-10.0F), -40.0F);  // code distance is -dot
 
@@ -74,6 +74,12 @@ TEST(ScalarQuantizer, ConstantAndZeroDataUseScaleOne) {
 TEST(ScalarQuantizer, AllNegativeData) {
   const auto q = ScalarQuantizer::train(Metric::l2, matrix({{-300.0F, -46.0F}}), 1);
   EXPECT_EQ(encode(q, {-300.0F, -46.0F}), (Codes{-127, 127}));
+}
+
+TEST(ScalarQuantizer, LargeValuesInANarrowRangeKeepBothEnds) {
+  // Floats near 1e7 are 1 apart, so the midpoint of this range is not a float.
+  const auto q = ScalarQuantizer::train(Metric::l2, matrix({{1e7F, 1e7F + 1.0F}}), 1);
+  EXPECT_EQ(encode(q, {1e7F, 1e7F + 1.0F}), (Codes{-127, 127}));
 }
 
 TEST(ScalarQuantizer, TrainsOnTheFirstCountRowsOnly) {
@@ -121,8 +127,8 @@ RC_GTEST_PROP(ScalarQuantizerProperty, RoundTripErrorIsAtMostHalfAStep, ()) {
   for (std::size_t i = 0; i < 3; ++i) {
     q.encode(rows.row(i), codes);
     for (std::size_t j = 0; j < dims; ++j) {
-      const double decoded = (static_cast<double>(codes[j]) * static_cast<double>(q.scale())) +
-                             static_cast<double>(q.offset());
+      const double decoded =
+          (static_cast<double>(codes[j]) * static_cast<double>(q.scale())) + q.offset();
       const double error = std::abs(decoded - static_cast<double>(rows.row(i)[j]));
       RC_ASSERT(error <= (static_cast<double>(q.scale()) / 2) + 1e-3);
     }

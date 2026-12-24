@@ -163,6 +163,7 @@ MEMORY = {
     "resident_bytes": 200,
     "anonymous_bytes": None,
     "file_backed_bytes": None,
+    "footprint_bytes": None,
 }
 
 

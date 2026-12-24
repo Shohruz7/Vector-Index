@@ -31,11 +31,11 @@ ScalarQuantizer ScalarQuantizer::train(Metric metric, const Matrix<float>& rows,
   }
   // In double: hi - lo can exceed FLT_MAX.
   float scale = 0.0F;
-  float offset = 0.0F;
+  double offset = 0.0;
   if (metric == Metric::l2) {
     // The data's min..max onto [-127, 127]; the offset cancels in a - b.
     scale = static_cast<float>((static_cast<double>(hi) - static_cast<double>(lo)) / 254.0);
-    offset = static_cast<float>((static_cast<double>(hi) + static_cast<double>(lo)) / 2.0);
+    offset = (static_cast<double>(hi) + static_cast<double>(lo)) / 2.0;
   } else {
     // No offset, so the integer dot product stays proportional to the real one.
     scale = static_cast<float>(static_cast<double>(std::max(std::abs(lo), std::abs(hi))) / 127.0);
@@ -49,11 +49,10 @@ ScalarQuantizer ScalarQuantizer::train(Metric metric, const Matrix<float>& rows,
 void ScalarQuantizer::encode(std::span<const float> v, std::span<std::int8_t> out) const noexcept {
   assert(v.size() == out.size());
   const auto scale = static_cast<double>(scale_);
-  const auto offset = static_cast<double>(offset_);
   for (std::size_t i = 0; i < v.size(); ++i) {
     assert(std::isfinite(v[i]));
     // Clamped before the cast: a query far outside the trained range would overflow it.
-    const double code = std::clamp((static_cast<double>(v[i]) - offset) / scale, -127.0, 127.0);
+    const double code = std::clamp((static_cast<double>(v[i]) - offset_) / scale, -127.0, 127.0);
     out[i] = static_cast<std::int8_t>(std::lround(code));
   }
 }

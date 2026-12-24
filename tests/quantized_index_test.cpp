@@ -11,6 +11,7 @@
 #include <format>
 #include <limits>
 #include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -145,6 +146,58 @@ TEST_P(QuantizedIndex, FullRerankEqualsTheF32ExhaustiveSearch) {
   for (std::size_t q = 0; q < queries.rows(); ++q) {
     for (std::size_t c = 0; c < 10; ++c) {
       EXPECT_NEAR(got.distances.row(q)[c], truth.distances.row(q)[c], 1e-5F);
+    }
+  }
+}
+
+// A partial re-rank is exactly: take the best R by codes, order those by their f32 distance, cut to
+// k. Real-valued data, so codes and f32 disagree about the order.
+TEST_P(QuantizedIndex, PartialRerankReordersTheBestCodeCandidates) {
+  const TempDir tmp;
+  const Metric metric = GetParam();
+  constexpr std::size_t k = 5;
+  constexpr std::size_t depth = 30;
+  constexpr std::size_t ef = 60;
+  std::mt19937 rng(12);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed on purpose
+  std::normal_distribution<float> gauss(0.0F, 1.0F);
+  const auto sample = [&](std::size_t count) {
+    Matrix<float> m(count, dims);
+    for (std::size_t i = 0; i < count; ++i) {
+      for (float& x : m.row(i)) {
+        x = gauss(rng);
+      }
+      if (metric == Metric::cosine) {
+        vindex::distance::normalize(m.row(i));
+      }
+    }
+    return m;
+  };
+  const Matrix<float> base = sample(n);
+  const Matrix<float> queries = sample(20);
+  Index index = built(metric, base);
+  index.quantize(tmp.file());
+  // What the index stores and compares against: for cosine it normalises rows and query again.
+  const auto stored = [metric](std::span<const float> v) {
+    std::vector<float> out(v.begin(), v.end());
+    if (metric == Metric::cosine) {
+      vindex::distance::normalize(out);
+    }
+    return out;
+  };
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    const std::vector<float> query = stored(queries.row(q));
+    std::vector<std::pair<float, std::uint64_t>> expected;
+    for (const Neighbor& c : index.search(queries.row(q), depth, ef, 0)) {
+      expected.emplace_back(vindex::distance::distance(metric, query, stored(base.row(c.label))),
+                            c.label);
+    }
+    ASSERT_EQ(expected.size(), depth);
+    std::ranges::sort(expected);
+    const auto got = index.search(queries.row(q), k, ef, depth);
+    ASSERT_EQ(got.size(), k);
+    for (std::size_t c = 0; c < k; ++c) {
+      EXPECT_EQ(got[c].label, expected[c].second) << "q " << q << " c " << c;
+      EXPECT_EQ(got[c].distance, expected[c].first);
     }
   }
 }

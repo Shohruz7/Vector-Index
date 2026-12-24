@@ -29,15 +29,17 @@ class ScalarQuantizer {
 
   /// A code c stands for c * scale() + offset().
   [[nodiscard]] float scale() const noexcept { return scale_; }
-  [[nodiscard]] float offset() const noexcept { return offset_; }
+  [[nodiscard]] double offset() const noexcept { return offset_; }
 
  private:
-  ScalarQuantizer(Metric metric, float scale, float offset) noexcept
+  ScalarQuantizer(Metric metric, float scale, double offset) noexcept
       : metric_(metric), scale_(scale), offset_(offset) {}
 
   Metric metric_;
   float scale_;
-  float offset_;  // 0 except for L2
+  // 0 except for L2. A double: the midpoint of large, close values has no float, and rounding it
+  // would clamp one end of the range.
+  double offset_;
 };
 
 }  // namespace vindex::quant

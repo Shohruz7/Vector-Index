@@ -146,7 +146,12 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
                 sw = f"{where}.memory.{stage}"
                 for key in ("f32_heap_bytes", "f32_file_bytes", "code_bytes", "link_bytes"):
                     c.need(at, key, lambda x: _int(x) and x >= 0, sw)
-                for key in ("resident_bytes", "anonymous_bytes", "file_backed_bytes"):
+                for key in (
+                    "resident_bytes",
+                    "anonymous_bytes",
+                    "file_backed_bytes",
+                    "footprint_bytes",
+                ):
                     c.need(at, key, lambda x: x is None or (_int(x) and x >= 0), sw)
     cfg = c.need(run, "config", _obj, where)
     if isinstance(cfg, dict):

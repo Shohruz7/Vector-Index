@@ -22,11 +22,14 @@ namespace vindex::bench {
 
 /// Memory the process holds now (not the peak), split by what backs it where the OS says.
 /// Linux: VmRSS, RssAnon, RssFile (/proc/self/status; shared memory, e.g. a file on tmpfs, is in
-/// neither part). macOS: task_info's resident_size, internal and external. Unreadable: nullopt.
+/// neither part). macOS: task_info's resident_size, internal and external, and phys_footprint (what
+/// Activity Monitor calls Memory: dirty and compressed pages; resident_size can still count pages
+/// the allocator has freed but kept). Linux has no footprint. Unreadable: nullopt.
 struct ProcessMemory {
   std::optional<std::size_t> resident_bytes;
   std::optional<std::size_t> anonymous_bytes;
   std::optional<std::size_t> file_backed_bytes;
+  std::optional<std::size_t> footprint_bytes;
 };
 [[nodiscard]] ProcessMemory process_memory();
 
