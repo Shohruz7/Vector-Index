@@ -1,6 +1,7 @@
 // Concurrent use of one Index (ADR 0003). Most of the value is in `make test-tsan`.
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -8,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <format>
 #include <iostream>
 #include <latch>
 #include <new>
@@ -104,6 +107,54 @@ TEST_P(ConcurrentSearch, EveryThreadGetsTheSingleThreadResults) {
               i % 2 == 0
                   ? same(index.search(queries.row(q), k, ef), expected[q])
                   : same(index.search_with_stats(queries.row(q), k, ef).neighbors, expected[q]);
+          wrong += ok ? 0 : 1;
+        }
+      });
+    }
+  }
+  EXPECT_EQ(wrong, 0U);
+}
+
+// A quantized index is read-only, so searches share the codes and the mapped rows.
+TEST_P(ConcurrentSearch, QuantizedSearchesMatchTheSingleThreadResults) {
+  constexpr std::size_t k = 10;
+  constexpr std::size_t ef = 40;
+  constexpr std::size_t threads = 8;
+  const Matrix<float> base = random_matrix(1000, 16, 1);
+  const Matrix<float> queries = random_matrix(50, 16, 2);
+  Index index({.dims = 16, .metric = GetParam(), .capacity = 1000});
+  index.add_batch(base);
+  index.quantize(std::filesystem::temp_directory_path() /
+                 std::format("vindex-conc-{}-{}.tmp", ::getpid(), static_cast<int>(GetParam())));
+
+  std::vector<std::vector<Neighbor>> plain;
+  std::vector<std::vector<Neighbor>> reranked;
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    plain.push_back(index.search(queries.row(q), k, ef));
+    reranked.push_back(index.search(queries.row(q), k, ef, 20));
+  }
+
+  std::atomic<std::size_t> wrong = 0;
+  std::latch start(threads);
+  {
+    std::vector<std::jthread> pool;
+    pool.reserve(threads);
+    for (std::size_t t = 0; t < threads; ++t) {
+      pool.emplace_back([&, t] {
+        start.arrive_and_wait();
+        for (std::size_t i = 0; i < 4 * queries.rows(); ++i) {
+          const std::size_t q = (i + (t * 7)) % queries.rows();
+          bool ok = false;
+          switch (i % 3) {
+            case 0:
+              ok = same(index.search(queries.row(q), k, ef), plain[q]);
+              break;
+            case 1:
+              ok = same(index.search(queries.row(q), k, ef, 20), reranked[q]);
+              break;
+            default:
+              ok = same(index.search_with_stats(queries.row(q), k, ef, 20).neighbors, reranked[q]);
+          }
           wrong += ok ? 0 : 1;
         }
       });

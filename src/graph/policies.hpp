@@ -133,10 +133,12 @@ struct SearchCounters {
   std::size_t distance_computations = 0;
   std::size_t visited = 0;
   std::vector<std::size_t> hops_per_layer;  // [layer], sized top level + 1 by begin()
+  std::size_t rerank_distances = 0;         // set by IndexCore, not by the graph
 
   void begin(std::size_t layers) {
     distance_computations = 0;
     visited = 0;
+    rerank_distances = 0;
     hops_per_layer.assign(layers, 0);
   }
   void distance() noexcept { ++distance_computations; }

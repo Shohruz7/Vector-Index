@@ -112,6 +112,7 @@ if(VINDEX_BUILD_TESTS)
     tests/quantizer_test.cpp
     tests/code_search_test.cpp
     tests/mapped_rows_test.cpp
+    tests/quantized_index_test.cpp
     tests/loader_test.cpp
     tests/brute_force_test.cpp
     tests/recall_test.cpp

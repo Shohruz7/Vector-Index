@@ -196,6 +196,18 @@ struct SpyGraph : vindex::DefaultGraph {
     ++counting;
     return DefaultGraph::search(q, k, ef, vectors, stats);
   }
+  // IndexCore searches codes once quantized; these keep the int8 calls visible through the spy.
+  [[nodiscard]] std::vector<Candidate> search(std::span<const std::int8_t> q, std::size_t k,
+                                              std::size_t ef,
+                                              const Matrix<std::int8_t>& codes) const {
+    return DefaultGraph::search(q, k, ef, codes);
+  }
+  template <class Stats>
+  [[nodiscard]] std::vector<Candidate> search(std::span<const std::int8_t> q, std::size_t k,
+                                              std::size_t ef, const Matrix<std::int8_t>& codes,
+                                              Stats& stats) const {
+    return DefaultGraph::search(q, k, ef, codes, stats);
+  }
 };
 
 TEST(PlainSearchPath, IndexSearchNeverCounts) {

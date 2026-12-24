@@ -3,6 +3,7 @@
 #include "vindex/index.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <vector>
@@ -40,6 +41,25 @@ SearchWithStats Index::search_with_stats(std::span<const float> query, std::size
 
 SearchResult Index::search(const Matrix<float>& queries, std::size_t k, std::size_t ef) const {
   return impl_->search(queries, k, ef);
+}
+
+void Index::quantize(const std::filesystem::path& path) { impl_->quantize(path); }
+bool Index::quantized() const noexcept { return impl_->quantized(); }
+IndexMemory Index::memory() const { return impl_->memory(); }
+
+std::vector<Neighbor> Index::search(std::span<const float> query, std::size_t k, std::size_t ef,
+                                    std::size_t rerank_k) const {
+  return impl_->search(query, k, ef, rerank_k);
+}
+
+SearchResult Index::search(const Matrix<float>& queries, std::size_t k, std::size_t ef,
+                           std::size_t rerank_k) const {
+  return impl_->search(queries, k, ef, rerank_k);
+}
+
+SearchWithStats Index::search_with_stats(std::span<const float> query, std::size_t k,
+                                         std::size_t ef, std::size_t rerank_k) const {
+  return impl_->search_with_stats(query, k, ef, rerank_k);
 }
 
 std::size_t Index::size() const noexcept { return impl_->size(); }

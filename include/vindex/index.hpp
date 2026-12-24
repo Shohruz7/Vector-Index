@@ -3,11 +3,15 @@
 // The public HNSW index (SPEC §5). Any number of threads may use one Index at once,
 // in any mix of calls: searches never wait for inserts, add() calls run side by side, and
 // add_batch() waits for other writers and keeps them out until it returns (ADR 0003). Threads that
-// call add() without a pause can keep add_batch() waiting. Only moving, assigning and
+// call add() without a pause can keep add_batch() waiting. Only quantize(), moving, assigning and
 // destroying an Index need it to be unused.
+//
+// Once built, an Index can be quantized (ADR 0004): searches then walk int8 codes and can re-rank
+// with exact f32 distances, and the index becomes read-only.
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <span>
@@ -65,6 +69,18 @@ struct SearchStats {
   /// Neighbour lists scanned, per layer: greedy steps on upper layers, expanded candidates on
   /// layer 0. Size top_level + 1 (1 for an empty index).
   std::vector<std::size_t> hops_per_layer;
+  /// Exact f32 distances computed to re-rank (quantized index, rerank_k > 0). Not counted in
+  /// distance_computations, which are the graph's own.
+  std::size_t rerank_distances = 0;
+};
+
+/// Bytes held by an Index's main components (Index::memory). Not included: labels, the label map,
+/// the graph's tree and level arrays, and search scratch.
+struct IndexMemory {
+  std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 after quantize()
+  std::size_t f32_file_bytes = 0;  // the mapped scratch file; 0 before quantize()
+  std::size_t code_bytes = 0;      // size x padded int8 row; 0 before quantize()
+  std::size_t link_bytes = 0;      // neighbour lists
 };
 
 struct SearchWithStats {
@@ -121,6 +137,38 @@ class Index {
   /// calling thread.
   [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k,
                                     std::size_t ef) const;
+
+  /// Converts a built index to int8 (ADR 0004): learns one scale from the stored vectors, encodes
+  /// them, writes the f32 vectors to a new file at `path`, maps it read-only and frees them from
+  /// the heap. The file is unlinked before this returns: it leaves the directory at once but uses
+  /// disk until the Index is destroyed. Don't choose a directory kept in RAM (/tmp on some
+  /// Linux systems), which would save nothing. Needs the index to be otherwise unused, like a move.
+  ///
+  /// Afterwards add() and add_batch() throw InvalidArgument, and searches use the codes: see the
+  /// rerank_k overloads. Peak memory rises by the codes while this runs.
+  ///
+  /// Throws InvalidArgument (empty index, already quantized, more than 33286 dims), IoError (the
+  /// path exists, or the file can't be written or mapped) or std::bad_alloc. Whatever it throws,
+  /// the index is unchanged.
+  void quantize(const std::filesystem::path& path);
+  [[nodiscard]] bool quantized() const noexcept;
+
+  /// search() with a re-rank depth. On a quantized index the codes are searched with
+  /// max(ef, k, rerank_k); with rerank_k > 0 the best rerank_k are then recomputed in f32, so the
+  /// returned distances are exact. With rerank_k == 0 (and in the overloads above) they are
+  /// approximate. 5 * k is a good depth.
+  ///
+  /// Also throws InvalidArgument if 0 < rerank_k < k, or rerank_k > 0 on an index that is not
+  /// quantized.
+  [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
+                                             std::size_t ef, std::size_t rerank_k) const;
+  [[nodiscard]] SearchResult search(const Matrix<float>& queries, std::size_t k, std::size_t ef,
+                                    std::size_t rerank_k) const;
+  [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
+                                                  std::size_t ef, std::size_t rerank_k) const;
+
+  /// Waits for add() and add_batch() calls in progress.
+  [[nodiscard]] IndexMemory memory() const;
 
   [[nodiscard]] std::size_t size() const noexcept;
   [[nodiscard]] std::size_t capacity() const noexcept;

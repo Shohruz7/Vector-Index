@@ -11,6 +11,7 @@
 //   recall@10  ef=10: 0.935  ef=12: 0.954  ef=16: 0.969  ef=20: 0.979  ef=32: 0.993  ef=128: 0.999
 // The assertion is exactly 0.969 at ef=16. The test prints the full curve.
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -37,9 +38,10 @@ namespace {
 namespace fs = std::filesystem;
 
 double recall_at(const vindex::Index& index, const vindex::Matrix<float>& queries,
-                 const vindex::Matrix<std::uint32_t>& gt, std::size_t ef) {
+                 const vindex::Matrix<std::uint32_t>& gt, std::size_t ef,
+                 std::size_t rerank_k = 0) {
   constexpr std::size_t k = 10;
-  const vindex::SearchResult r = index.search(queries, k, ef);
+  const vindex::SearchResult r = index.search(queries, k, ef, rerank_k);
   vindex::Matrix<std::uint32_t> ids(queries.rows(), k);
   for (std::size_t q = 0; q < queries.rows(); ++q) {
     for (std::size_t c = 0; c < k; ++c) {
@@ -165,6 +167,19 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   EXPECT_GE(vindex::recall_at_k(search_codes(graph, quantizer, codes, queries, 10, 64), gt, 10),
             0.97);
   EXPECT_GE(containment, 0.99);
+
+  // M7b: quantize this index and re-rank from the mapped f32 rows. Same graph throughout.
+  const double f32_at_64 = recall_at(index, queries, gt, 64);
+  const double f32_at_128 = recall_at(index, queries, gt, 128);
+  index.quantize(fs::temp_directory_path() / std::format("vindex-recall-{}.tmp", ::getpid()));
+  std::string rerank_curve;
+  for (const std::size_t rerank_k : {0U, 20U, 50U, 100U}) {
+    rerank_curve +=
+        std::format(" rerank_k={}:{:.3f}", rerank_k, recall_at(index, queries, gt, 64, rerank_k));
+  }
+  std::cout << std::format("[int8] recall@10 at ef=64 (f32 {:.3f}){}\n", f32_at_64, rerank_curve);
+  EXPECT_GE(recall_at(index, queries, gt, 64, 50), f32_at_64 - 0.005);
+  EXPECT_GE(recall_at(index, queries, gt, 128, 50), f32_at_128 - 0.005);
 }
 
 // M6: timing changes the graph a parallel build makes, but not how good it is.
