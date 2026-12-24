@@ -25,6 +25,9 @@
     "ask": [
       "Bash(npx cdk deploy*)",
       "Bash(cdk deploy*)",
+      "Bash(npx cdk bootstrap*)",
+      "Bash(cdk bootstrap*)",
+      "Bash(make bench-base*)",
       "Bash(make bench*)",
       "Bash(curl *)",
       "Bash(make data*)",
