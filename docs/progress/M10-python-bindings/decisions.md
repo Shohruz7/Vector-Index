@@ -11,3 +11,8 @@ On 2026-12-23 the human gave standing approval for this milestone: the agent app
 | Agent | siftsmall test compares ids with `vindex-bench` and distances with exact NumPy values (relative 1e-5) | `vindex-bench` writes only ids; this avoids changing a C++ tool |
 | Agent | MIT licence (**review before pushing**) | Short and widely understood. Apache-2.0 would add a patent grant. Can't be taken back for copies already published |
 | Agent | Implementation by a Sonnet subagent; planning, checks and fixes to the plan on Opus | The human's model split, without stopping to switch models |
+| Agent | M10b plan accepted ([plan](../../tasks/M10b-plan.md)) | Standing approval |
+| Agent | Demo embeddings: fastembed with `BAAI/bge-small-en-v1.5` | Runs locally without PyTorch or an API key; Apache-2.0 library, MIT model |
+| Agent | `release.yml` also runs on pull requests that touch packaging files | GitHub offers manual runs only once a workflow is on `main`, so the wheels couldn't be tested before merging |
+| Agent | macOS wheels need macOS 14.0 or later | `std::format` needs 13.3 or 13.4 depending on Xcode; 14.0 is clear of both |
+| Agent | Harness runs from Python are named `vindex-py` and stay out of `sweep.py` | They can't be mistaken for `vindex-bench` numbers, which stay the only ones used for claims |
