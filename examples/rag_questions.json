@@ -1,0 +1,18 @@
+[
+  {"question": "Why is layer 0 stored as flat fixed-size blocks instead of nested vectors?",
+   "expected": "docs/adr/0001-graph-memory-layout.md"},
+  {"question": "How does the library choose between AVX2, AVX-512 and NEON distance kernels?",
+   "expected": "docs/adr/0002-simd-strategy.md"},
+  {"question": "How can searches read neighbour lists without locks while inserts change them?",
+   "expected": "docs/adr/0003-concurrency-model.md"},
+  {"question": "Why are libraries compared at equal recall instead of equal ef?",
+   "expected": "docs/adr/0010-benchmark-methodology.md"},
+  {"question": "Does the library report errors with exceptions or with expected-style results?",
+   "expected": "docs/adr/0011-cpp-conventions.md"},
+  {"question": "How is every node guaranteed to stay reachable in the graph?",
+   "expected": "docs/adr/0012-layer0-reachability.md"},
+  {"question": "Why does the Python API reject float64 arrays instead of converting them?",
+   "expected": "docs/adr/0013-python-bindings.md"},
+  {"question": "When does the server acknowledge a write in durable mode?",
+   "expected": "SPEC.md"}
+]
