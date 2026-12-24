@@ -153,25 +153,26 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 - An adaptive planner picks the strategy from the estimated selectivity. Benchmark all three across selectivities (§12.5); the crossover plot is the deliverable.
 
 ### 6.7 On-disk format (`persist/`)
+ADR 0007 has the exact bytes and rules. Version 1:
 ```
 [Header 4 KiB]
-  magic "VIDX" · format_version u32 · dims u32 · metric u8 · element_type u8 (f32|i8)
-  M u32 · M0 u32 · ef_construction u32 · count u64 · capacity u64 · max_level u8
-  entry_point u32 · quant params offset/len · section table (offset, len, crc32c) × N
-  header_crc32c
-[Section: vectors]      64-byte aligned rows (mmap-able directly)
-[Section: quant codes]  optional
+  magic "VIDX" · format_version u32 · file size · dims · M · ef_construction · capacity · seed
+  count (ids in use) · parent fallbacks · entry_point · metric u8 · encoding u8 (f32|i8)
+  int8 scale and offset · section table (id, crc32c, offset, len) × N · header_crc32c
+[Section: vectors]      64-byte aligned f32 rows (mmap-able directly)
+[Section: quant codes]  int8 only
 [Section: layer0 links] fixed-size blocks
-[Section: upper layers] (node, level, count, ids...)
-[Section: labels]       u64 per internal id
-[Section: tombstones]   bitset
-[Section: metadata]     serialized tags + dictionary
+[Section: upper layers] fixed-size blocks for nodes with level >= 1
+[Section: levels]       u8 per internal id
+[Section: parents]      u32 per internal id (ADR 0012)
+[Section: labels]       u64 per internal id; UINT64_MAX marks an unused id
 ```
+Version 2 (M9) adds tombstones (bitset) and metadata (serialized tags + dictionary).
 - **Encoding:** all integers fixed-width little-endian, written field by field. Never `memcpy` a struct with padding to disk.
-- **Atomic save:** write to `index.vidx.tmp`, `fsync` the file, `rename` over the target, then `fsync` the directory.
-- **Load:** verify magic, version and all CRCs; refuse to load partial or corrupt files with a precise error. A fuzz target (libFuzzer) feeds random bytes to the loader under ASan.
-- **mmap mode:** vectors (and optionally links) are served directly from the mmap'd file, so a 1M-vector index starts in milliseconds. Measure cold vs. warm start.
-- **Version policy:** a newer reader reads older formats; a writer always writes the current format.
+- **Atomic save:** write to `<path>.tmp`, sync the file (`F_FULLFSYNC` on macOS), `rename` over the target, then `fsync` the directory.
+- **Load:** `load()` verifies magic, version, all CRCs and the graph's structure; it refuses partial or corrupt files with a precise error. A fuzz target (libFuzzer) feeds random bytes to the loader under ASan and must get past the CRCs.
+- **mmap mode:** `open_mmap()` serves the f32 rows directly from the mapped file and reads the rest into memory. It checks everything except the f32 rows, and the index is read-only. Measure cold vs. warm start, including the first queries.
+- **Version policy:** a newer reader reads older formats; a writer always writes the current format; a reader rejects newer versions and unknown sections.
 
 ### 6.8 Server mode (`server/`)
 - **API:** HTTP/JSON first (cpp-httplib or Drogon; ADR 0009 decides); gRPC (grpc++) is a stretch goal. Endpoints:

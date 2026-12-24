@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8-persistence` | M8a: ADR 0007, file format, save, load, corruption tests, fuzzing ([task](tasks/M8.md)) |
+| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8-persistence` | M8a: file format, save, load, corruption tests, fuzzing ([task](tasks/M8.md)) |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -23,7 +23,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M7** (2026-12-24, PR #15 merged): int8 codes with one global scale, exact re-ranking from a mapped file, memory report. On SIFT1M, vector storage is 4× smaller and vectors plus links 2.40× smaller; Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
 
 ## Next
-1. **M8a**: write ADR 0007 and get it accepted, then plan the code. Then M8b (mapped open, Python `save`/`load`, SIFT1M start-up times), M9 and M11.
+1. **M8a**: plan the code and get the plan approved (ADR 0007 is accepted). Then M8b (mapped open, Python `save`/`load`, SIFT1M start-up times), M9 and M11.
 2. **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -53,7 +53,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | Searches read neighbour lists with atomic loads and never lock; writers lock one node at a time; a new node is linked to its fixed parent first, so layer 0 stays strongly connected | [0003](adr/0003-concurrency-model.md) (accepted) |
 | 2026-12-23 | Cloud runs: a kept stack (bucket, budget) and an ephemeral one; machines terminate themselves (after upload, or at a 14 h cap); Ubuntu 24.04 with clang. About $10 per full session instead of SPEC's $3. The runner leaves the stack up if a result couldn't be uploaded or contact is lost | [0014](adr/0014-cloud-benchmark-infrastructure.md) (accepted, Amendment 1) |
 | 2026-12-23 | Python: the bindings add rows one by one from several threads (no copy, not all-or-nothing); strict float32 input; one stable-ABI wheel per platform for Python 3.12+; distributed as `vindex-hnsw` because PyPI's `vindex` is unrelated | [0013](adr/0013-python-bindings.md) (accepted) |
-| 2026-12-24 | M8: `load()` checks everything; `open_mmap()` skips only the f32 rows' checksum, maps only those rows and is read-only. Format version 1 has no tombstones or metadata; M9 adds them as version 2, and readers reject newer versions | 0007 (to be written; [`tasks/M8.md`](tasks/M8.md)) |
+| 2026-12-24 | M8: `load()` checks everything; `open_mmap()` skips only the f32 rows' checksum, maps only those rows and is read-only. Format version 1 has no tombstones or metadata; M9 adds them as version 2, and readers reject newer versions | [0007](adr/0007-on-disk-format.md) (accepted) |
 
 ## Open questions for the human
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
