@@ -204,6 +204,14 @@ jobs:
                        if r["library"]["name"] == "vindex"}
           assert compilers and all(c.startswith("clang") for c in compilers), compilers
           PY
+      # ADR 0014: clang builds hnswlib too, not only vindex.
+      - name: Check the hnswlib compiler
+        run: |
+          for build in shipped portable; do
+            readelf -p .comment \
+              "$RUNNER_TEMP"/bench/repo/bench/.venv-hnswlib-$build/lib/python3*/site-packages/hnswlib*.so |
+              grep "clang version"
+          done
       - name: Log
         if: always()
         run: sudo cat "$RUNNER_TEMP/bench/run.log" || true
