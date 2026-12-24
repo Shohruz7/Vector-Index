@@ -88,6 +88,11 @@ void check_values(const Header& h, std::string_view name) {
   } catch (const InvalidArgument& e) {
     bad_header(name, e.what());
   }
+  // An f32 index allocates its rows for the full capacity, which the file's size says nothing
+  // about.
+  if (!(Size(h.capacity) * (Size(h.dims) * sizeof(float)).aligned()).value()) {
+    bad_header(name, std::format("capacity {} x {} dims overflows", h.capacity, h.dims));
+  }
   if (h.count > h.capacity) {
     bad_header(name, std::format("count {} exceeds capacity {}", h.count, h.capacity));
   }

@@ -13,14 +13,18 @@
 #include <filesystem>
 #include <random>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
+#include "distance/distance.hpp"
 #include "graph_invariants.hpp"
 #include "index_files.hpp"
 #include "index_internal.hpp"
+#include "persist/format.hpp"
+#include "persist/posix_file.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
 #include "vindex/index.hpp"
@@ -32,6 +36,7 @@ using vindex::FormatError;
 using vindex::Index;
 using vindex::IndexInternals;
 using vindex::Matrix;
+using vindex::Metric;
 using vindex::test::check_invariants;
 using vindex::test::index_diff;
 using vindex::test::read_bytes;
@@ -60,17 +65,29 @@ class SavedFile : public testing::TestWithParam<bool> {};
 INSTANTIATE_TEST_SUITE_P(Encodings, SavedFile, testing::Bool(),
                          [](const auto& param) { return param.param ? "int8" : "f32"; });
 
-/// "" if loading `bytes` throws a FormatError that names the file and the damaged part.
-std::string load_error(const fs::path& path, std::span<const std::byte> bytes) {
+/// The part of a file that must be named when byte `at` is damaged. Padding belongs to the section
+/// after it.
+std::string part_at(const vindex::persist::Header& header, std::size_t at) {
+  if (at < vindex::persist::header_bytes) {
+    return "header: ";
+  }
+  for (const vindex::persist::Section& s : header.sections) {
+    if (at < s.offset + s.length) {
+      return "section '" + std::string(to_string(s.id)) + "': ";
+    }
+  }
+  return "past the end";
+}
+
+/// "" if loading `bytes` throws a FormatError that names the file and `part`.
+std::string load_error(const fs::path& path, std::span<const std::byte> bytes,
+                       const std::string& part) {
   write_bytes(path, bytes);
   try {
     (void)Index::load(path);
   } catch (const FormatError& e) {
     const std::string_view what = e.what();
-    const std::string start = path.string() + ": ";
-    const bool named =
-        what.starts_with(start + "header: ") || what.starts_with(start + "section '");
-    return named ? "" : "unclear message: " + std::string(what);
+    return what.starts_with(path.string() + ": " + part) ? "" : "message: " + std::string(what);
   }
   return "it loaded";
 }
@@ -79,11 +96,12 @@ TEST_P(SavedFile, EveryFlippedByteIsDetected) {
   const TempDir dir;
   small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
   auto bytes = read_bytes(dir.file("a.vidx"));
+  const auto header = vindex::persist::decode_header(bytes, "a.vidx");
   ASSERT_GT(Index::load(dir.file("a.vidx")).stats().top_level, 0U);  // every section has bytes
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     const std::byte flip{static_cast<unsigned char>(1U << (i % 8))};
     bytes[i] ^= flip;
-    ASSERT_EQ(load_error(dir.file("bad.vidx"), bytes), "") << "byte " << i;
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), bytes, part_at(header, i)), "") << "byte " << i;
     bytes[i] ^= flip;
   }
 }
@@ -93,7 +111,7 @@ TEST_P(SavedFile, EveryTruncationIsDetected) {
   small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
   const auto bytes = read_bytes(dir.file("a.vidx"));
   for (std::size_t size = 0; size < bytes.size(); ++size) {
-    ASSERT_EQ(load_error(dir.file("bad.vidx"), std::span(bytes).first(size)), "")
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), std::span(bytes).first(size), "header: "), "")
         << "cut to " << size;
   }
 }
@@ -153,6 +171,7 @@ TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
   int mid_save = 0;
   std::mt19937 rng(1);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed on purpose
   for (int i = 0; i < kills; ++i) {
+    fs::remove(dir.file("a.vidx.tmp"));  // so that mid_save counts only this child's
     const pid_t child = ::fork();
     ASSERT_GE(child, 0);
     if (child == 0) {
@@ -188,6 +207,52 @@ TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
 
 // ---- concurrency (also under TSan) ----
 
+/// Searches for data.row(0) and compares every distance with the exact one.
+template <class AnyIndex>
+std::string search_error(const AnyIndex& index, const Matrix<float>& data) {
+  const auto found = index.search(data.row(0), 5, 20);
+  if (found.size() != 5) {
+    return "wrong number of results";
+  }
+  for (const auto& f : found) {
+    if (f.label >= data.rows() ||
+        f.distance != vindex::distance::distance(Metric::l2, data.row(0), data.row(f.label))) {
+      return "wrong distance for label " + std::to_string(f.label);
+    }
+  }
+  return {};
+}
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): FileOps takes no context
+std::atomic<int> searches_done = 0;
+std::atomic<int> searches_during_the_save = 0;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+TEST(SaveConcurrency, ASearchFinishesWhileASaveIsStuck) {
+  const TempDir dir;
+  const Matrix<float> data = small_integers(200, dims, 4);
+  vindex::detail::IndexCore<vindex::DefaultGraph> index({.dims = dims, .capacity = 200});
+  index.add_batch(data, 1);
+  vindex::persist::FileOps slow = vindex::persist::posix_ops;
+  slow.sync = [](int fd) {  // the save holds its lock here until three searches have finished
+    const int before = searches_done;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (searches_done < before + 3 && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::yield();
+    }
+    searches_during_the_save = searches_done - before;
+    return vindex::persist::posix_ops.sync(fd);
+  };
+  const std::jthread searcher([&](const std::stop_token& stop) {
+    while (!stop.stop_requested()) {
+      ASSERT_EQ(search_error(index, data), "");
+      ++searches_done;
+    }
+  });
+  index.save(dir.file("a.vidx"), slow);
+  EXPECT_GE(searches_during_the_save, 3);
+}
+
 TEST(SaveConcurrency, SearchesAndInsertsContinueDuringSaves) {
   const TempDir dir;
   constexpr std::size_t rows = 1500;
@@ -197,7 +262,6 @@ TEST(SaveConcurrency, SearchesAndInsertsContinueDuringSaves) {
     index.add(data.row(i), i);
   }
   std::atomic<std::size_t> next = 100;
-  std::atomic<bool> done = false;
   std::vector<std::jthread> threads;
   threads.reserve(3);
   for (int t = 0; t < 2; ++t) {
@@ -207,11 +271,9 @@ TEST(SaveConcurrency, SearchesAndInsertsContinueDuringSaves) {
       }
     });
   }
-  threads.emplace_back([&] {
-    while (!done) {
-      for (const auto& found : index.search(data.row(0), 5, 20)) {
-        ASSERT_LT(found.label, rows);
-      }
+  threads.emplace_back([&](const std::stop_token& stop) {  // stopped by the destructor too
+    while (!stop.stop_requested()) {
+      ASSERT_EQ(search_error(index, data), "");
     }
   });
   std::size_t last = 0;
@@ -222,8 +284,7 @@ TEST(SaveConcurrency, SearchesAndInsertsContinueDuringSaves) {
     ASSERT_GE(loaded.size(), std::max<std::size_t>(last, 100));
     last = loaded.size();
   }
-  done = true;
-  threads.clear();  // joins
+  threads.clear();  // stops the searches and joins
   index.save(dir.file("a.vidx"));
   EXPECT_EQ(index_diff(index, Index::load(dir.file("a.vidx")), small_integers(5, dims, 5)), "");
 }

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +27,7 @@
 #include "index_internal.hpp"
 #include "persist/format.hpp"
 #include "persist/index_file.hpp"
+#include "persist/posix_file.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
 #include "vindex/index.hpp"
@@ -42,8 +44,10 @@ using vindex::IoError;
 using vindex::Matrix;
 using vindex::Metric;
 using vindex::no_label;
+using vindex::persist::FileOps;
 using vindex::persist::IndexFile;
 using vindex::persist::no_id;
+using vindex::persist::posix_ops;
 using vindex::persist::put;
 using vindex::persist::SectionId;
 using vindex::test::check_invariants;
@@ -198,9 +202,10 @@ TEST(SaveLoadF32, AnUnusedIdStaysUnusedAndItsLabelIsFree) {
   const IndexParams params{.dims = dims, .m = 4, .ef_construction = 40, .capacity = 20};
   const Matrix<float> data = small_integers(20, dims, 1);
   vindex::DefaultGraph graph(vindex::detail::graph_params(params));
+  constexpr std::uint32_t gap = 3;  // has a level above 0, which the file must not keep
   std::vector<std::uint64_t> labels;
   for (std::uint32_t id = 0; id < 10; ++id) {
-    id == 6 ? graph.admit(id) : graph.insert(id, data);
+    id == gap ? graph.admit(id) : graph.insert(id, data);
     labels.push_back(100 + id);
   }
   vindex::persist::write_index(dir.file("a.vidx"), {.params = params,
@@ -210,17 +215,18 @@ TEST(SaveLoadF32, AnUnusedIdStaysUnusedAndItsLabelIsFree) {
                                                     .codes = {},
                                                     .labels = labels});
 
+  ASSERT_GT(graph.level(gap), 0U);
   Index loaded = Index::load(dir.file("a.vidx"));
   EXPECT_EQ(loaded.size(), 9U);
   EXPECT_EQ(loaded.stats().size, 9U);
-  for (const auto& found : loaded.search(data.row(6), 10, 100)) {
-    EXPECT_NE(found.label, 106U);
+  for (const auto& found : loaded.search(data.row(gap), 10, 100)) {
+    EXPECT_NE(found.label, 100 + gap);
   }
   loaded.save(dir.file("b.vidx"));
   EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(dir.file("b.vidx")));
-  loaded.add(data.row(6), 106);
+  loaded.add(data.row(gap), 100 + gap);
   EXPECT_THROW(loaded.add(data.row(7), 107), InvalidArgument);  // that one is in use
-  EXPECT_EQ(loaded.search(data.row(6), 1, 100).front().label, 106U);
+  EXPECT_EQ(loaded.search(data.row(gap), 1, 100).front().label, 100 + gap);
   EXPECT_EQ(check_invariants(IndexInternals::graph(loaded)), "");
 }
 
@@ -246,6 +252,48 @@ TEST(SaveLoadErrors, AFailedSaveKeepsTheOldFile) {
   EXPECT_EQ(read_bytes(path), before);
   EXPECT_FALSE(fs::exists(dir.file("a.vidx.tmp")));
   EXPECT_THROW(big.save(dir.file("missing/a.vidx")), IoError);
+}
+
+// The same through save(): AtomicFile's own tests cover each call in more detail.
+TEST(SaveLoadErrors, AFailingSystemCallKeepsTheOldFile) {
+  const TempDir dir;
+  const fs::path path = dir.file("a.vidx");
+  build(Metric::l2, false, {}, 5).save(path);
+  const auto before = read_bytes(path);
+  vindex::detail::IndexCore<vindex::DefaultGraph> index({.dims = dims, .capacity = 5});
+  index.add(small_integers(1, dims, 1).row(0), 0);
+  FileOps no_write = posix_ops;
+  no_write.write = [](int, const void*, std::size_t) -> ssize_t {
+    errno = ENOSPC;
+    return -1;
+  };
+  FileOps no_sync = posix_ops;
+  no_sync.sync = [](int) {
+    errno = EIO;
+    return -1;
+  };
+  FileOps no_rename = posix_ops;
+  no_rename.rename = [](const char*, const char*) {
+    errno = EACCES;
+    return -1;
+  };
+  for (const FileOps& ops : {no_write, no_sync, no_rename}) {
+    EXPECT_THROW(index.save(path, ops), IoError);
+    EXPECT_EQ(read_bytes(path), before);
+    EXPECT_FALSE(fs::exists(dir.file("a.vidx.tmp")));
+  }
+}
+
+// An empty file has no rows whose size could look wrong, but the index would still allocate them.
+TEST(SaveLoadErrors, ACapacityThatOverflowsMemoryIsAFormatError) {
+  const TempDir dir;
+  Index({.dims = 3, .capacity = 5}).save(dir.file("a.vidx"));
+  auto bytes = read_bytes(dir.file("a.vidx"));
+  put(std::span(bytes), 16, std::uint64_t{1} << 61U);  // dims
+  put(std::span(bytes), 40, std::uint64_t{1} << 20U);  // capacity
+  vindex::test::restamp(bytes);
+  write_bytes(dir.file("a.vidx"), bytes);
+  EXPECT_THROW((void)Index::load(dir.file("a.vidx")), FormatError);
 }
 
 TEST(SaveLoadErrors, MissingAndEmptyFiles) {
@@ -302,7 +350,7 @@ class Image {
   [[nodiscard]] std::size_t children(std::uint32_t id) const {
     std::size_t out = 0;
     for (std::uint32_t x = 0; x < file_.count(); ++x) {
-      out += file_.parent(x) == id ? 1 : 0;
+      out += file_.parent(x) == id ? 1U : 0U;
     }
     return out;
   }
@@ -349,6 +397,34 @@ std::uint32_t root_of(const Image& i) {
 /// A node other than the root that could take one more child.
 std::uint32_t spare(const Image& i) {
   return i.find([&](std::uint32_t id) { return id != root_of(i) && i.children(id) < 4; });
+}
+
+/// A layer-0 node without children.
+std::uint32_t childless(const Image& i) {
+  return i.find([&](std::uint32_t id) {
+    return i.file().level(id) == 0 && i.children(id) == 0 && id != root_of(i);
+  });
+}
+
+bool links(const Image& i, std::uint32_t from, std::uint32_t to) {
+  const auto list = i.list(from);
+  return std::ranges::find(list, to) != list.end();
+}
+
+/// Gives a childless node a new parent that is linked with it in one direction only.
+void one_way_parent(Image& i, bool up) {
+  for (std::uint32_t id = 0; id < i.file().count(); ++id) {
+    if (i.children(id) != 0 || id == root_of(i)) {
+      continue;
+    }
+    for (std::uint32_t p = 0; p < i.file().count(); ++p) {
+      if (p != id && i.children(p) < 4 && links(i, id, p) == up && links(i, p, id) != up) {
+        i.set_parent(id, p);
+        return;
+      }
+    }
+  }
+  ADD_FAILURE() << "the test index has no one-way link";
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -403,6 +479,10 @@ INSTANTIATE_TEST_SUITE_P(
                   }));
                 },
                 "both ways"},
+        BadFile{"ParentDoesNotLinkBack", false, [](Image& i) { one_way_parent(i, true); },
+                "both ways"},
+        BadFile{"NoLinkToTheParent", false, [](Image& i) { one_way_parent(i, false); },
+                "both ways"},
         // Links.
         BadFile{"TooManyLinks", false, [](Image& i) { i.set_layer0(5, 0, max_links + 1); },
                 "at most 8"},
@@ -418,6 +498,23 @@ INSTANTIATE_TEST_SUITE_P(
         BadFile{"LinkToItself", false, [](Image& i) { i.set_layer0(5, 1, 5); }, "links to 5"},
         BadFile{"RepeatedLink", false, [](Image& i) { i.set_layer0(5, 2, i.list(5).front()); },
                 "twice"},
+        BadFile{"RepeatedUpperLink", false,
+                [](Image& i) {
+                  const std::uint32_t id =
+                      i.find([&](std::uint32_t x) { return i.file().level(x) > 0; });
+                  i.set_first_upper(2, i.list(id, 1).front());
+                },
+                "twice"},
+        BadFile{"LinkToAnUnusedId", false,
+                [](Image& i) {
+                  const std::uint32_t id = childless(i);
+                  i.set(SectionId::labels, std::size_t{id} * 8, no_label);
+                  i.set_parent(id, no_id);
+                  for (std::size_t word = 0; word <= max_links; ++word) {
+                    i.set_layer0(id, word, 0);
+                  }
+                },
+                "which is not another node"},
         BadFile{"UpperLinkOutOfRange", false, [](Image& i) { i.set_first_upper(1, n); },
                 "'upper layers': "},
         BadFile{"UpperLinkToALowerNode", false,

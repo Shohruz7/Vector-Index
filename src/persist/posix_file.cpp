@@ -40,9 +40,12 @@ int open_file(const char* path, int flags, mode_t mode = 0) { return ::open(path
 int sync_file(int fd) {
 #ifdef F_FULLFSYNC
   // On macOS fsync() leaves the data in the drive's cache. Some file systems (network ones) don't
-  // support F_FULLFSYNC; fsync() is the best there is for them.
+  // support F_FULLFSYNC; fsync() is the best there is for them. Any other error is a real one.
   if (::fcntl(fd, F_FULLFSYNC) == 0) {
     return 0;
+  }
+  if (errno != ENOTSUP && errno != EINVAL && errno != ENOTTY) {
+    return -1;
   }
 #endif
   return ::fsync(fd);
@@ -153,6 +156,9 @@ void AtomicFile::write_start(std::span<const std::byte> bytes) {
 }
 
 void AtomicFile::commit() {
+  // First, because after the rename nothing but the directory sync may fail.
+  const std::filesystem::path parent = path_.parent_path();
+  const std::filesystem::path directory = parent.empty() ? "." : parent;
   if (ops_.sync(fd_) != 0) {
     detail::fail("sync", tmp_, errno);
   }
@@ -160,8 +166,6 @@ void AtomicFile::commit() {
     detail::fail("rename", path_, errno);
   }
   renamed_ = true;
-  const std::filesystem::path parent = path_.parent_path();
-  const std::filesystem::path directory = parent.empty() ? "." : parent;
   if (ops_.sync_dir(directory.c_str()) != 0) {
     detail::fail("directory sync", directory, errno);
   }
