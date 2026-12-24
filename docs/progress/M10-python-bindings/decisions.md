@@ -20,3 +20,4 @@ On 2026-12-23 the human gave standing approval for this milestone: the agent app
 | Agent | `ids=None` keeps C++'s rule (`len(index)` + row); collisions are documented, not prevented | Reserving ranges needs state the C++ index doesn't have. A collision raises an error, it never overwrites |
 | Agent | The demo's passage limit stays at 200 words | Set before the first run. 150 fits the model better but makes one of the 8 questions miss; picking a number to pass the check would make the check meaningless |
 | Agent | cibuildwheel pinned by commit, and `release.yml` also runs when `src/` or `include/` change | It builds published binaries; library changes can break the wheels |
+| Human | macOS wheel built on `macos-26`, deployment target still 14.0 | AppleClang 17 on `macos-15` hides `std::jthread` |

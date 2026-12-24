@@ -21,14 +21,11 @@ No memory-safety or GIL bug found. Fixed:
 - After a local sanitizer build of the bindings, delete `build/python` before `make py`; CMake remembers the setting.
 - `release.yml` checks the tag against the version only after building the wheels. Nothing is published on a mismatch.
 
-## Check on the first CI run
-- `python` job, above all the x86 sanitizer entry.
-- `release.yml` on the pull request: the macOS runner, and all three wheels on GitHub.
-- `make lint` on Ubuntu, which now builds the bindings with gcc and runs clang-tidy on them.
-- `bench-harness`: the adapter step.
+## First CI run (PR #17)
+Everything passed except the macOS wheel: `macos-15` has AppleClang 17, whose libc++ hides `std::jthread`. The job moved to `macos-26` (AppleClang 21); the wheel still targets macOS 14. Building from source on a Mac needs the newer compiler too, and the README doesn't say so yet.
 
 ## Questions for the human
-- Is MIT the licence you want, and "Shohruz7" the right name in it? Decide before pushing: the repo is public.
+- Is MIT the licence you want, and "Shohruz7" the right name in it? The repo is public, so decide soon.
 - Is `vindex-hnsw` a good distribution name? Easiest to change before the first release.
 
 ## Ideas for later

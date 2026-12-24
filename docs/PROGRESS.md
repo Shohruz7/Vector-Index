@@ -1,11 +1,10 @@
 # Progress: Vector-Index
 
-**Active tasks:** two, one per worktree (rules in `AGENTS.md`, "Parallel worktrees").
+**Active tasks:** one (rules in `AGENTS.md`, "Parallel worktrees").
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
 | **M7** (Tier 1, first priority) | `../Vector-Index-M7` | `task/M7-quantization` | int8 kernels, quantizer, re-rank |
-| **M10** | `../Vector-Index-M10` | `task/M10-python-bindings` | bindings for today's API, wheels, RAG demo; int8 after M7 merges |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -20,6 +19,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M5** (2026-12-23, PR #10 merged): AVX2, AVX-512 and NEON kernels with runtime dispatch, all run in CI (AVX-512 under Intel SDE); micro-benchmarks; callgrind gate (+5% limit). NEON is 1.22× scalar on L2² at 128 dims and 1.88× at 1536 on the Mac (`bench/results/kernels-20261223-f7743fb.json`); siftsmall ids unchanged. See [`progress/M5-simd/`](progress/M5-simd/summary.md).
 - **M6** (2026-12-23, PR #11 merged): parallel `add_batch`, concurrent `add` and searches during inserts, clean under TSan; one thread still builds the same graph. SIFT1M builds 3.79× faster with 8 threads on the Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200*-20261223-d0b1b3e.json`). See [`progress/M6-concurrency/`](progress/M6-concurrency/summary.md).
 - **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. **Nothing has been deployed.** The first deploy and final runs are M12b, after M7. See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
+- **M10** (2026-12-24, PR #17 merged): Python bindings (NumPy in and out, no copy of the input, GIL released), wheels for Linux x86_64 and aarch64 and macOS arm64, a harness adapter, and a demo that finds passages in this repo's docs. The package is `vindex-hnsw`, imported as `vindex`. Nothing is published yet: that takes a `v*` tag. See [`progress/M10-python-bindings/`](progress/M10-python-bindings/summary.md).
 
 ## Next
 1. After M7: **M8** (persistence), because its file format must store what M7 adds. Then M9 and M11.
@@ -51,13 +51,17 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | Dispatch stays per distance call: it costs over 5% of a 128-dim call but about 0.3 µs per query. ADR 0002's limit is now 1% of a query. SIMD does not explain FAISS's M3b lead on the Mac: it saves about 1 µs of a 23 µs gap (estimate) | [0002](adr/0002-simd-strategy.md), [M5 results](progress/M5-simd/results.md) |
 | 2026-12-23 | Searches read neighbour lists with atomic loads and never lock; writers lock one node at a time; a new node is linked to its fixed parent first, so layer 0 stays strongly connected | [0003](adr/0003-concurrency-model.md) (accepted) |
 | 2026-12-23 | Cloud runs: a kept stack (bucket, budget) and an ephemeral one; machines terminate themselves (after upload, or at a 14 h cap); Ubuntu 24.04 with clang. About $10 per full session instead of SPEC's $3. The runner leaves the stack up if a result couldn't be uploaded or contact is lost | [0014](adr/0014-cloud-benchmark-infrastructure.md) (accepted, Amendment 1) |
+| 2026-12-23 | Python: the bindings add rows one by one from several threads (no copy, not all-or-nothing); strict float32 input; one stable-ABI wheel per platform for Python 3.12+; distributed as `vindex-hnsw` because PyPI's `vindex` is unrelated | [0013](adr/0013-python-bindings.md) (accepted) |
 
 ## Open questions for the human
+- **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
 - Local benchmarks: the Mac failed the drift check three times (up to 2× speed swings, AC, Low Power Mode off, idle overnight). Are Mac numbers acceptable as indicative only until M12, or should M12 move earlier for anything citable? (Assumed: indicative until M12.)
 - CI lint takes 11–21 min (clang-tidy over 8 graph instantiations). Worth caching clang-tidy results in CI?
 
 ## Later / ideas (not in scope yet)
+- **After M7:** int8 in the Python bindings (`quantize()` and `rerank_k`; SPEC §6.9 calls it `quant`)
+- README: building from source on a Mac needs a newer compiler than AppleClang 17, which hides `std::jthread` (21 works); say so in Setup
 - FAISS's M3b lead: look at memory access next (prefetch, layout), not arithmetic
 - Add `{"kernel": "scalar"}` to `bench/grids/sift1m-ablation.json` for M12's SIMD on/off row on x86
 - Universal macOS wheels (M10) need AVX flags per architecture slice
