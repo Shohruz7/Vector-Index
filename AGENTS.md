@@ -51,7 +51,8 @@ tests/        GoogleTest + RapidCheck tests
 benchmarks/   Google Benchmark micro-benchmarks
 fuzz/         libFuzzer targets (from M8)
 cmake/        dependency pins (FetchContent)
-python/       nanobind bindings (from M10)
+python/       nanobind bindings, wheel settings
+examples/     rag_demo.py and its question set
 server/       HTTP server: collections, WAL, snapshots (local + S3), recovery (from M11)
 scripts/      fetch_data.sh and helpers
 infra/        AWS CDK (TypeScript): BenchStack (c7i + c7g), optional ServerStack
