@@ -38,6 +38,7 @@ add_library(vindex
   src/distance/avx2.cpp
   src/distance/avx512.cpp
   src/quant/scalar_quantizer.cpp
+  src/persist/crc32c.cpp
   src/persist/mapped_rows.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
@@ -111,6 +112,7 @@ if(VINDEX_BUILD_TESTS)
     tests/kernels_test.cpp
     tests/quantizer_test.cpp
     tests/code_search_test.cpp
+    tests/crc32c_test.cpp
     tests/mapped_rows_test.cpp
     tests/quantized_index_test.cpp
     tests/loader_test.cpp
