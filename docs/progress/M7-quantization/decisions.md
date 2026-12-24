@@ -15,3 +15,6 @@ On 2026-12-23 the human gave standing approval to finish M7 without check-ins: t
 | **(agent)** New `SearchStats::rerank_distances`; `distance_computations` stays graph-only | Keeps its FAISS-comparable meaning | Adding them together |
 | **(agent)** Memory report is per component in `Index::memory()`; process memory is measured by `vindex-bench` | RSS belongs to the process | RSS inside the library |
 | **(agent)** One reviewer pass and the TSan, Rosetta and perf checks run once over all of M7, not once per half | Same branch, one PR; avoids repeating long runs on a shared Mac | Two passes and two PRs, as M7.md suggests |
+| **(agent)** Checked the int8 bench output end to end on a generated 400-vector dataset, not siftsmall | Benchmarks are off limits; this checks the format, and its timings were discarded | No end-to-end check before CI |
+| **(agent)** Ran a gcc build, tests and the callgrind gate in a local `ubuntu:24.04` container | CI builds with gcc and `-Werror`; earlier milestones had gcc-only failures | Waiting for CI |
+| **(agent)** No separate test-writer pass | Tests were written with each step, and the reviewer's one gap is filled | A second subagent |
