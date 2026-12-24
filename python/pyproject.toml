@@ -1,0 +1,53 @@
+[build-system]
+requires = ["scikit-build-core==1.2.1", "nanobind==3.1.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+# Imported as `vindex`. On PyPI, "vindex" is an unrelated project.
+name = "vindex-hnsw"
+version = "0.1.0"
+description = "HNSW vector search (Vector-Index)"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.1"]
+
+# nanobind and scikit-build-core are listed again here because the build runs without isolation:
+# their headers must stay on disk so clang-tidy can read them.
+[dependency-groups]
+dev = ["scikit-build-core==1.2.1", "nanobind==3.1.0", "ruff>=0.6", "pytest>=8.3"]
+
+[tool.uv]
+no-build-isolation-package = ["vindex-hnsw"]
+
+[tool.scikit-build]
+build-dir = "../build/python"
+wheel.py-api = "cp312"
+wheel.packages = ["vindex"]
+
+# release.yml: one stable-ABI wheel per platform (ADR 0013).
+[tool.cibuildwheel]
+build = "cp312-*"
+skip = "*musllinux*"
+test-requires = ["pytest>=8.3"]
+# Twice: with the SIMD kernels the CPU picks, then with the scalar ones forced.
+test-command = [
+  "pytest -q {package}/tests",
+  "VINDEX_FORCE_SCALAR=1 pytest -q {package}/tests",
+]
+
+# GCC 14, which std::format needs (13+).
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+
+[tool.cibuildwheel.macos]
+# std::format needs 13.3 or 13.4, depending on Xcode.
+environment = { MACOSX_DEPLOYMENT_TARGET = "14.0" }
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+# ../bench for datasets.py, the loaders the comparison harness uses.
+pythonpath = ["../bench"]
+testpaths = ["tests"]

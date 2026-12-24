@@ -44,12 +44,12 @@ The rules:
 - **Hot-path internal preconditions are `assert`s, not throws.** Distance kernels and inner search loops are `noexcept` and check lengths with `assert` (active in the Debug + ASan/UBSan build that runs every test). Public entry points validate once before entering the hot loop.
 - **Exceptions never cross a thread boundary silently.** A worker thread catches, stores in a `std::exception_ptr`, and the caller rethrows after join.
 - **Ownership: RAII only.** No raw `new`/`delete`. Owning buffers are `std::unique_ptr` (with a custom deleter for aligned allocation) or standard containers. Views are `std::span`, never pointer plus length.
-- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics** are allowed only in `src/distance/` and `src/persist/` (enforced by `.clang-tidy`). Every such block carries a `// SAFETY:` comment naming the invariant it relies on (length, alignment, lifetime).
+- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics** are allowed only in `src/distance/` and `src/persist/` (enforced by `.clang-tidy`), plus the one NumPy-to-`std::span` helper in `python/` ([ADR 0013](0013-python-bindings.md)). Every such block carries a `// SAFETY:` comment naming the invariant it relies on (length, alignment, lifetime).
   - The one aligned allocation call (`::operator new(bytes, std::align_val_t)`) lives in `src/storage/aligned_alloc.cpp` and is wrapped immediately in a `std::unique_ptr`.
 - **Binary decoding** never casts a byte buffer to a struct. Integers and floats are decoded field by field, little-endian, with `std::bit_cast`.
 
 ## Consequences
-- Easier: precise error messages everywhere; Python gets `RuntimeError`/`ValueError` subclasses for free; tests use `EXPECT_THROW` plus a message check.
+- Easier: precise error messages everywhere; Python gets `RuntimeError` for free, and `ValueError` for `InvalidArgument` through an explicit registration (corrected 2026-12-23, [ADR 0013](0013-python-bindings.md)); tests use `EXPECT_THROW` plus a message check.
 - Harder: callers must remember that public functions can throw (documented on each one). The server must catch at the request boundary.
 - Revisit if: the project moves to C++23 (then consider `std::expected` for the persistence load path), or profiling shows exception-related code-size issues in hot paths (unlikely; they're `noexcept`).
 

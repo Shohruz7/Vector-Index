@@ -1,6 +1,8 @@
-.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench bench-kernels perf bench-base bench-up bench-down infra-check clean
+.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py test-py bench bench-kernels perf bench-base bench-up bench-down infra-check clean
 
 SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
+# Apart from SOURCES: `make tidy` uses build/dev, which doesn't know these; lint uses build/python.
+PY_SOURCES := $(shell find python/src -name '*.cpp' -o -name '*.hpp')
 
 # clang-format and clang-tidy are pinned to one LLVM version and run through uv, so the
 # Mac and CI format and lint identically (no Homebrew LLVM needed).
@@ -35,21 +37,26 @@ data:
 	./scripts/fetch_data.sh
 
 fmt:
-	$(CLANG_FORMAT) -i $(SOURCES)
+	$(CLANG_FORMAT) -i $(SOURCES) $(PY_SOURCES)
 	cd bench && uv run ruff format .
+	cd python && uv run ruff format . ../examples
 
-lint: tidy
-	$(CLANG_FORMAT) --dry-run -Werror $(SOURCES)
+lint: tidy py
+	$(CLANG_FORMAT) --dry-run -Werror $(SOURCES) $(PY_SOURCES)
+	$(CLANG_TIDY) -p build/python --quiet $(TIDY_EXTRA) $(filter %.cpp,$(PY_SOURCES))
 	cd bench && uv run ruff format --check .
 	cd bench && uv run ruff check .
+	cd python && uv run --no-sync ruff format --check . ../examples
+	cd python && uv run --no-sync ruff check . ../examples
 
 tidy: build
 	$(CLANG_TIDY) -p build/dev --quiet $(TIDY_EXTRA) $(filter %.cpp,$(SOURCES))
 
-# Full suite: sanitizer build, then the Release build (catches optimiser-only bugs).
+# Full suite: sanitizer build, then the Release build (catches optimiser-only bugs), then Python.
 test: build release
 	ctest --preset dev
 	ctest --preset release
+	$(MAKE) test-py
 
 # Sanitizer build only. Used by the Claude Stop hook.
 test-fast: build
@@ -61,8 +68,15 @@ test-tsan:
 	cmake --build --preset tsan
 	ctest --preset tsan
 
+# Two syncs: the first installs the build tools, which the build (no isolation) imports. Reinstall
+# every time, because uv doesn't notice changes in ../src.
 py:
-	cd python && uv run pip install -e .
+	cd python && uv sync --no-install-project
+	cd python && uv sync --reinstall-package vindex-hnsw
+
+# The siftsmall test compares against build/release/vindex-bench.
+test-py: py release
+	cd python && uv run --no-sync pytest -q
 
 bench: release
 	cd bench && uv run python run.py --dataset $(DATASET)
