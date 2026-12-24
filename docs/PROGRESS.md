@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8-persistence` | M8a: file format, save, load, corruption tests, fuzzing ([task](tasks/M8.md)) |
+| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8-persistence` | M8a done, PR pending; then M8b: mapped open, Python, measurements ([task](tasks/M8.md)) |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -21,9 +21,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. **Nothing has been deployed.** The first deploy and final runs are M12b, after M7. See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
 - **M10** (2026-12-24, PR #17 merged): Python bindings (NumPy in and out, no copy of the input, GIL released), wheels for Linux x86_64 and aarch64 and macOS arm64, a harness adapter, and a demo that finds passages in this repo's docs. The package is `vindex-hnsw`, imported as `vindex`. Nothing is published yet: that takes a `v*` tag. See [`progress/M10-python-bindings/`](progress/M10-python-bindings/summary.md).
 - **M7** (2026-12-24, PR #15 merged): int8 codes with one global scale, exact re-ranking from a mapped file, memory report. On SIFT1M, vector storage is 4× smaller and vectors plus links 2.40× smaller; Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
+- **M8a** (2026-12-24, PR pending): `Index::save` and `Index::load` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, and loader fuzzing in CI. See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 
 ## Next
-1. **M8a**: plan the code and get the plan approved (ADR 0007 is accepted). Then M8b (mapped open, Python `save`/`load`, SIFT1M start-up times), M9 and M11.
+1. **M8a**: push and open the PR ([text](progress/M8-persistence/pr.md)). Then M8b (mapped open, Python `save`/`load`, SIFT1M start-up times), M9 and M11.
 2. **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
