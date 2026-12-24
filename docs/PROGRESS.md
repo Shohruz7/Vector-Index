@@ -1,12 +1,11 @@
 # Progress: Vector-Index
 
-**Active tasks:** three, one per worktree (rules in `AGENTS.md`, "Parallel worktrees"). None has an approved task file yet; each starts with `/task <id>`.
+**Active tasks:** two, one per worktree (rules in `AGENTS.md`, "Parallel worktrees").
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
 | **M7** (Tier 1, first priority) | `../Vector-Index-M7` | `task/M7-quantization` | int8 kernels, quantizer, re-rank |
 | **M10** | `../Vector-Index-M10` | `task/M10-python-bindings` | bindings for today's API, wheels, RAG demo; int8 after M7 merges |
-| **M12** | `../Vector-Index-M12` | `task/M12-cloud-infra` | CDK stack and `bench/cloud.py` only; no deploys, final runs wait for M7 |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -20,10 +19,11 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 - **M5** (2026-12-23, PR #10 merged): AVX2, AVX-512 and NEON kernels with runtime dispatch, all run in CI (AVX-512 under Intel SDE); micro-benchmarks; callgrind gate (+5% limit). NEON is 1.22× scalar on L2² at 128 dims and 1.88× at 1536 on the Mac (`bench/results/kernels-20261223-f7743fb.json`); siftsmall ids unchanged. See [`progress/M5-simd/`](progress/M5-simd/summary.md).
 - **M6** (2026-12-23, PR #11 merged): parallel `add_batch`, concurrent `add` and searches during inserts, clean under TSan; one thread still builds the same graph. SIFT1M builds 3.79× faster with 8 threads on the Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200*-20261223-d0b1b3e.json`). See [`progress/M6-concurrency/`](progress/M6-concurrency/summary.md).
+- **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. **Nothing has been deployed.** The first deploy and final runs are M12b, after M7. See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
 
 ## Next
 1. After M7: **M8** (persistence), because its file format must store what M7 adds. Then M9 and M11.
-2. Later in M12: the citable ablation on AWS and the ADR 0001 default decision (see Later).
+2. After M7: **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -50,6 +50,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | Hand-written intrinsics, one file per target, dispatched at run time through function pointers; kernels take raw pointers inside `src/distance/` only | [0002](adr/0002-simd-strategy.md) (accepted) |
 | 2026-12-23 | Dispatch stays per distance call: it costs over 5% of a 128-dim call but about 0.3 µs per query. ADR 0002's limit is now 1% of a query. SIMD does not explain FAISS's M3b lead on the Mac: it saves about 1 µs of a 23 µs gap (estimate) | [0002](adr/0002-simd-strategy.md), [M5 results](progress/M5-simd/results.md) |
 | 2026-12-23 | Searches read neighbour lists with atomic loads and never lock; writers lock one node at a time; a new node is linked to its fixed parent first, so layer 0 stays strongly connected | [0003](adr/0003-concurrency-model.md) (accepted) |
+| 2026-12-23 | Cloud runs: a kept stack (bucket, budget) and an ephemeral one; machines terminate themselves (after upload, or at a 14 h cap); Ubuntu 24.04 with clang. About $10 per full session instead of SPEC's $3. The runner leaves the stack up if a result couldn't be uploaded or contact is lost | [0014](adr/0014-cloud-benchmark-infrastructure.md) (accepted, Amendment 1) |
 
 ## Open questions for the human
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
