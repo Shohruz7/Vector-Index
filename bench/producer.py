@@ -81,6 +81,11 @@ class Config:
             raise ValueError(f"every ef must be >= k ({self.k}), got {list(self.efs)}")
 
 
+def package_name(adapter: Adapter) -> str:
+    """The installed distribution to report the version of; `name` unless the adapter says."""
+    return getattr(adapter, "package", adapter.name)
+
+
 def peak_rss_bytes() -> int:
     """Peak resident set size of this process (ru_maxrss: bytes on macOS, KiB on Linux)."""
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -100,7 +105,7 @@ def run(
     cfg.check()
     if cfg.k > ds.groundtruth.shape[1]:  # fail before the (possibly long) build
         raise ValueError(f"k {cfg.k} exceeds the ground-truth width {ds.groundtruth.shape[1]}")
-    env = env or envinfo.collect_env(packages=("numpy", adapter.name))
+    env = env or envinfo.collect_env(packages=("numpy", package_name(adapter)))
     n, dims = ds.base.shape
     nq = len(ds.queries)
 
@@ -251,7 +256,7 @@ def main(adapter_factory, description: str, argv: list[str] | None = None) -> in
     except (ValueError, datasets.DatasetError, OSError, ImportError) as e:
         print(f"{Path(sys.argv[0]).name}: {e}", file=sys.stderr)
         return 2
-    env = envinfo.collect_env(packages=("numpy", adapter.name))
+    env = envinfo.collect_env(packages=("numpy", package_name(adapter)))
     env["pinning"] = qos.apply_qos_and_describe_pinning()
     doc = run(adapter, ds, cfg, ids_dir=a.ids_dir, env=env, seed_used=adapter.uses_seed)
     a.out.parent.mkdir(parents=True, exist_ok=True)
