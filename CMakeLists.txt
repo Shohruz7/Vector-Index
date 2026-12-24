@@ -41,6 +41,7 @@ add_library(vindex
   src/persist/crc32c.cpp
   src/persist/format.cpp
   src/persist/mapped_rows.cpp
+  src/persist/posix_file.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
   src/data/hdf5.cpp
@@ -115,6 +116,7 @@ if(VINDEX_BUILD_TESTS)
     tests/code_search_test.cpp
     tests/crc32c_test.cpp
     tests/index_format_test.cpp
+    tests/posix_file_test.cpp
     tests/mapped_rows_test.cpp
     tests/quantized_index_test.cpp
     tests/loader_test.cpp

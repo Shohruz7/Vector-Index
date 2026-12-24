@@ -1,7 +1,6 @@
 // Index::quantize() and search on a quantized index (ADR 0004).
 #include <gtest/gtest.h>
 #include <sys/resource.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <csignal>
@@ -18,6 +17,7 @@
 
 #include "distance/distance.hpp"
 #include "quant/scalar_quantizer.hpp"
+#include "temp_dir.hpp"
 #include "vindex/brute_force.hpp"
 #include "vindex/error.hpp"
 #include "vindex/index.hpp"
@@ -32,29 +32,7 @@ using vindex::IoError;
 using vindex::Matrix;
 using vindex::Metric;
 using vindex::Neighbor;
-
-/// A directory of its own for every test, removed afterwards.
-class TempDir {
- public:
-  TempDir() {
-    std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
-    std::ranges::replace(name, '/', '-');
-    path_ = fs::temp_directory_path() / std::format("vindex-quant-{}-{}", ::getpid(), name);
-    fs::create_directories(path_);
-  }
-  TempDir(const TempDir&) = delete;
-  TempDir& operator=(const TempDir&) = delete;
-  TempDir(TempDir&&) = delete;
-  TempDir& operator=(TempDir&&) = delete;
-  ~TempDir() {
-    std::error_code ignored;
-    fs::remove_all(path_, ignored);
-  }
-  [[nodiscard]] fs::path file(const char* name = "f32.tmp") const { return path_ / name; }
-
- private:
-  fs::path path_;
-};
+using vindex::test::TempDir;
 
 /// Small integers, so that equal distances are common.
 Matrix<float> random_matrix(std::size_t rows, std::size_t dims, unsigned seed, int spread = 3) {
@@ -94,9 +72,9 @@ TEST_P(QuantizedIndex, SearchWithoutRerankEqualsBruteForceOverTheCodes) {
   const Matrix<float> base = random_matrix(n, dims, 1);
   const Matrix<float> queries = random_matrix(20, dims, 2);
   Index index = built(metric, base);
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   EXPECT_TRUE(index.quantized());
-  EXPECT_FALSE(fs::exists(tmp.file()));
+  EXPECT_FALSE(fs::exists(tmp.file("f32.tmp")));
 
   // The same codes, computed here (rows and queries normalised for cosine, as the index does).
   const auto normalised = [metric](const Matrix<float>& m) {
@@ -138,7 +116,7 @@ TEST_P(QuantizedIndex, FullRerankEqualsTheF32ExhaustiveSearch) {
   const Matrix<float> queries = random_matrix(20, dims, 4);
   Index index = built(metric, base);
   const vindex::SearchResult f32 = index.search(queries, 10, n);
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   const vindex::SearchResult got = index.search(queries, 10, n, n);
   EXPECT_TRUE(std::ranges::equal(got.labels.data(), f32.labels.data()));
   EXPECT_TRUE(std::ranges::equal(got.distances.data(), f32.distances.data()));
@@ -175,7 +153,7 @@ TEST_P(QuantizedIndex, PartialRerankReordersTheBestCodeCandidates) {
   const Matrix<float> base = sample(n);
   const Matrix<float> queries = sample(20);
   Index index = built(metric, base);
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   // What the index stores and compares against: for cosine it normalises rows and query again.
   const auto stored = [metric](std::span<const float> v) {
     std::vector<float> out(v.begin(), v.end());
@@ -218,7 +196,7 @@ TEST(Quantize, ReportsMemoryByComponent) {
   EXPECT_EQ(before.f32_file_bytes, 0U);
   EXPECT_EQ(before.code_bytes, 0U);
   EXPECT_GT(before.link_bytes, 0U);
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   const vindex::IndexMemory after = index.memory();
   EXPECT_EQ(after.f32_heap_bytes, 0U);
   EXPECT_EQ(after.f32_file_bytes, 50U * 448);  // stored rows only
@@ -231,7 +209,7 @@ TEST(Quantize, KeepsSizeStatsLabelsPaddingAndMoves) {
   Index index(IndexParams{.dims = 2, .capacity = 8});
   index.add(std::vector<float>{0, 0}, 70);
   index.add(std::vector<float>{5, 5}, 71);
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   EXPECT_EQ(index.size(), 2U);
   EXPECT_EQ(index.stats().size, 2U);
   const Index moved = std::move(index);
@@ -249,7 +227,7 @@ TEST(Quantize, ReadOnlyAfterwards) {
   const TempDir tmp;
   const Matrix<float> base = random_matrix(20, 4, 6);
   Index index = built(Metric::l2, base);
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   EXPECT_THROW(index.add(std::vector<float>{1, 2, 3, 4}, 999), InvalidArgument);
   EXPECT_THROW(index.add_batch(base), InvalidArgument);
   EXPECT_NO_THROW(index.add_batch(Matrix<float>()));  // adding nothing stays a no-op
@@ -259,11 +237,11 @@ TEST(Quantize, ReadOnlyAfterwards) {
 TEST(Quantize, RejectsAnEmptyIndexASecondCallAndTooManyDims) {
   const TempDir tmp;
   Index empty(IndexParams{.dims = 4, .capacity = 4});
-  EXPECT_THROW(empty.quantize(tmp.file()), InvalidArgument);
-  EXPECT_FALSE(fs::exists(tmp.file()));
+  EXPECT_THROW(empty.quantize(tmp.file("f32.tmp")), InvalidArgument);
+  EXPECT_FALSE(fs::exists(tmp.file("f32.tmp")));
 
   Index index = built(Metric::l2, random_matrix(10, 4, 7));
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   EXPECT_THROW(index.quantize(tmp.file("second")), InvalidArgument);
   EXPECT_FALSE(fs::exists(tmp.file("second")));
 
@@ -299,14 +277,14 @@ TEST(Quantize, AFailedWriteLeavesTheIndexUsable) {
   rlimit small = old;
   small.rlim_cur = 4096;
   ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &small), 0);
-  EXPECT_THROW(index.quantize(tmp.file()), IoError);
+  EXPECT_THROW(index.quantize(tmp.file("f32.tmp")), IoError);
   ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &old), 0);
   (void)std::signal(SIGXFSZ, old_handler);
-  EXPECT_FALSE(fs::exists(tmp.file()));
+  EXPECT_FALSE(fs::exists(tmp.file("f32.tmp")));
   expect_unchanged(index, queries, before);
 
-  index.add(base.row(0), 10'000);  // still writable
-  index.quantize(tmp.file());      // and a retry works
+  index.add(base.row(0), 10'000);       // still writable
+  index.quantize(tmp.file("f32.tmp"));  // and a retry works
   EXPECT_TRUE(index.quantized());
 }
 
@@ -321,7 +299,7 @@ TEST(Rerank, ValidatesTheDepthOnEveryForm) {
   EXPECT_THROW((void)index.search_with_stats(q, 5, 10, 10), InvalidArgument);
   EXPECT_TRUE(same(index.search(q, 5, 10, 0), index.search(q, 5, 10)));
 
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   for (const std::size_t bad : {1U, 4U}) {
     EXPECT_THROW((void)index.search(q, 5, 10, bad), InvalidArgument);
     EXPECT_THROW((void)index.search(none, 5, 10, bad), InvalidArgument);
@@ -335,7 +313,7 @@ TEST(Rerank, ValidatesTheDepthOnEveryForm) {
 TEST(Rerank, CountsItsDistancesApart) {
   const TempDir tmp;
   Index index = built(Metric::l2, random_matrix(100, 8, 11));
-  index.quantize(tmp.file());
+  index.quantize(tmp.file("f32.tmp"));
   const std::vector<float> q(8, 0.5F);
   const auto plain = index.search_with_stats(q, 5, 40, 0);
   EXPECT_EQ(plain.stats.rerank_distances, 0U);
