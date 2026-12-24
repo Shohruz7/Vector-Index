@@ -1,6 +1,8 @@
 .PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py test-py bench bench-kernels perf bench-up bench-down clean
 
 SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
+# Apart from SOURCES: `make tidy` uses build/dev, which doesn't know these; lint uses build/python.
+PY_SOURCES := $(shell find python/src -name '*.cpp' -o -name '*.hpp')
 
 # clang-format and clang-tidy are pinned to one LLVM version and run through uv, so the
 # Mac and CI format and lint identically (no Homebrew LLVM needed).
@@ -35,13 +37,17 @@ data:
 	./scripts/fetch_data.sh
 
 fmt:
-	$(CLANG_FORMAT) -i $(SOURCES)
+	$(CLANG_FORMAT) -i $(SOURCES) $(PY_SOURCES)
 	cd bench && uv run ruff format .
+	cd python && uv run ruff format .
 
-lint: tidy
-	$(CLANG_FORMAT) --dry-run -Werror $(SOURCES)
+lint: tidy py
+	$(CLANG_FORMAT) --dry-run -Werror $(SOURCES) $(PY_SOURCES)
+	$(CLANG_TIDY) -p build/python --quiet $(TIDY_EXTRA) $(filter %.cpp,$(PY_SOURCES))
 	cd bench && uv run ruff format --check .
 	cd bench && uv run ruff check .
+	cd python && uv run --no-sync ruff format --check .
+	cd python && uv run --no-sync ruff check .
 
 tidy: build
 	$(CLANG_TIDY) -p build/dev --quiet $(TIDY_EXTRA) $(filter %.cpp,$(SOURCES))
