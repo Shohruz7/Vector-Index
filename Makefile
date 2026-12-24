@@ -39,15 +39,15 @@ data:
 fmt:
 	$(CLANG_FORMAT) -i $(SOURCES) $(PY_SOURCES)
 	cd bench && uv run ruff format .
-	cd python && uv run ruff format .
+	cd python && uv run ruff format . ../examples
 
 lint: tidy py
 	$(CLANG_FORMAT) --dry-run -Werror $(SOURCES) $(PY_SOURCES)
 	$(CLANG_TIDY) -p build/python --quiet $(TIDY_EXTRA) $(filter %.cpp,$(PY_SOURCES))
 	cd bench && uv run ruff format --check .
 	cd bench && uv run ruff check .
-	cd python && uv run --no-sync ruff format --check .
-	cd python && uv run --no-sync ruff check .
+	cd python && uv run --no-sync ruff format --check . ../examples
+	cd python && uv run --no-sync ruff check . ../examples
 
 tidy: build
 	$(CLANG_TIDY) -p build/dev --quiet $(TIDY_EXTRA) $(filter %.cpp,$(SOURCES))
