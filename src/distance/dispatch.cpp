@@ -47,7 +47,7 @@ bool can_run(Target target, CpuFeatures cpu) noexcept {
     case Target::avx2:
       return cpu.avx2 && cpu.fma;
     case Target::avx512:
-      return cpu.avx512f;
+      return cpu.avx512f && cpu.avx2 && cpu.fma;  // its int8 kernels are AVX2's
   }
   return false;
 }
@@ -99,6 +99,24 @@ float l2_sq(std::span<const float> a, std::span<const float> b) noexcept {
 float dot(std::span<const float> a, std::span<const float> b) noexcept {
   assert(a.size() == b.size());
   return active().dot(a.data(), b.data(), a.size());
+}
+
+std::int32_t l2_sq(std::span<const std::int8_t> a, std::span<const std::int8_t> b) noexcept {
+  assert(a.size() == b.size() && a.size() <= max_i8_dims);
+  return active().l2_sq_i8(a.data(), b.data(), a.size());
+}
+
+std::int32_t dot(std::span<const std::int8_t> a, std::span<const std::int8_t> b) noexcept {
+  assert(a.size() == b.size() && a.size() <= max_i8_dims);
+  return active().dot_i8(a.data(), b.data(), a.size());
+}
+
+float distance(Metric metric, std::span<const std::int8_t> a,
+               std::span<const std::int8_t> b) noexcept {
+  if (metric == Metric::l2) {
+    return static_cast<float>(l2_sq(a, b));
+  }
+  return -static_cast<float>(dot(a, b));
 }
 
 }  // namespace vindex::distance

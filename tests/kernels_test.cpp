@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <span>
 #include <sstream>
@@ -73,6 +74,27 @@ rc::Gen<std::vector<float>> gen_vector(std::size_t n) {
   return rc::gen::container<std::vector<float>>(
       n, rc::gen::map(rc::gen::inRange(-1'000'000, 1'000'001),
                       [](int v) { return static_cast<float>(v) / 1000.0F; }));
+}
+
+struct ReferenceI8 {
+  std::int64_t l2_sq = 0;
+  std::int64_t dot = 0;
+};
+
+ReferenceI8 reference(std::span<const std::int8_t> a, std::span<const std::int8_t> b) {
+  ReferenceI8 r;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    const std::int64_t d = std::int64_t{a[i]} - std::int64_t{b[i]};
+    r.l2_sq += d * d;
+    r.dot += std::int64_t{a[i]} * std::int64_t{b[i]};
+  }
+  return r;
+}
+
+rc::Gen<std::vector<std::int8_t>> gen_codes(std::size_t n) {
+  return rc::gen::container<std::vector<std::int8_t>>(
+      n,
+      rc::gen::map(rc::gen::inRange(-127, 128), [](int v) { return static_cast<std::int8_t>(v); }));
 }
 
 class KernelTest : public testing::TestWithParam<Target> {
@@ -183,6 +205,67 @@ TEST_P(KernelTest, SiftsmallDistancesAreIdenticalToScalar) {
     }
   }
   EXPECT_EQ(different, 0U);
+}
+
+TEST_P(KernelTest, Int8EqualsScalarAndReference) {
+  const Kernels& k = kernels();
+  const Kernels& scalar = dist::scalar_kernels;
+  EXPECT_TRUE(rc::check([&] {
+    const auto n = *rc::gen::inRange<std::size_t>(1, 1025);
+    const auto a = *gen_codes(n);
+    const auto b = *gen_codes(n);
+    const ReferenceI8 ref = reference(a, b);
+    RC_ASSERT(k.l2_sq_i8(a.data(), b.data(), n) == ref.l2_sq);
+    RC_ASSERT(k.dot_i8(a.data(), b.data(), n) == ref.dot);
+    RC_ASSERT(scalar.l2_sq_i8(a.data(), b.data(), n) == ref.l2_sq);
+    RC_ASSERT(scalar.dot_i8(a.data(), b.data(), n) == ref.dot);
+    RC_ASSERT(k.l2_sq_i8(b.data(), a.data(), n) == ref.l2_sq);
+    RC_ASSERT(k.dot_i8(b.data(), a.data(), n) == ref.dot);
+    RC_ASSERT(k.l2_sq_i8(a.data(), a.data(), n) == 0);
+  }));
+}
+
+TEST_P(KernelTest, Int8EveryLengthAndMisalignmentIsExact) {
+  for (std::size_t n = 0; n <= 130; ++n) {
+    for (std::size_t offset = 0; offset < 4; ++offset) {
+      std::vector<std::int8_t> a(offset + n);
+      std::vector<std::int8_t> b(offset + n);
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        a[i] = static_cast<std::int8_t>(static_cast<int>((i * 7) % 255) - 127);
+        b[i] = static_cast<std::int8_t>(static_cast<int>((i * 11 + 3) % 255) - 127);
+      }
+      const auto sa = std::span<const std::int8_t>(a).subspan(offset);
+      const auto sb = std::span<const std::int8_t>(b).subspan(offset);
+      const ReferenceI8 ref = reference(sa, sb);
+      ASSERT_EQ(kernels().l2_sq_i8(sa.data(), sb.data(), n), ref.l2_sq)
+          << "n=" << n << " offset=" << offset;
+      ASSERT_EQ(kernels().dot_i8(sa.data(), sb.data(), n), ref.dot)
+          << "n=" << n << " offset=" << offset;
+    }
+  }
+}
+
+// The largest sums the contract allows, one step under int32 overflow.
+TEST_P(KernelTest, Int8ExtremesAtMaxDimsDoNotOverflow) {
+  const std::vector<std::int8_t> high(dist::max_i8_dims, 127);
+  const std::vector<std::int8_t> low(dist::max_i8_dims, -127);
+  EXPECT_EQ(kernels().l2_sq_i8(high.data(), low.data(), high.size()), 2'147'479'576);
+  EXPECT_EQ(kernels().dot_i8(high.data(), low.data(), high.size()), -536'869'894);
+}
+
+TEST_P(KernelTest, Int8NeverReadsPastTheEnd) {
+  const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  void* memory = mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  ASSERT_NE(memory, MAP_FAILED);
+  const std::span<std::int8_t> readable(static_cast<std::int8_t*>(memory), page);
+  const std::span<std::int8_t> both(static_cast<std::int8_t*>(memory), 2 * page);
+  ASSERT_EQ(mprotect(both.subspan(page).data(), page, PROT_NONE), 0);
+  for (std::size_t n = 0; n <= 130; ++n) {
+    const auto v = readable.last(n);
+    EXPECT_EQ(kernels().l2_sq_i8(v.data(), v.data(), n), 0);
+    EXPECT_EQ(kernels().dot_i8(v.data(), v.data(), n), 0);
+  }
+  EXPECT_EQ(munmap(memory, 2 * page), 0);
 }
 
 TEST(RequireKernels, EveryNameIsKnown) {

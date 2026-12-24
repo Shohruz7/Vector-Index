@@ -20,6 +20,12 @@ TEST(Dispatch, PicksTheFastestTargetTheCpuSupports) {
   EXPECT_EQ(dist::best_target({.avx2 = true, .fma = true, .avx512f = true}, false), Target::avx512);
 }
 
+// The AVX-512 table takes its int8 kernels from avx2.cpp.
+TEST(Dispatch, Avx512NeedsAvx2AndFma) {
+  EXPECT_EQ(dist::best_target({.fma = true, .avx512f = true}, false), Target::scalar);
+  EXPECT_EQ(dist::best_target({.avx2 = true, .avx512f = true}, false), Target::scalar);
+}
+
 TEST(Dispatch, Avx2WithoutFmaIsScalar) {
   EXPECT_EQ(dist::best_target({.avx2 = true}, false), Target::scalar);
   EXPECT_EQ(dist::best_target({.fma = true}, false), Target::scalar);

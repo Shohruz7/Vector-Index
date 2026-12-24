@@ -21,29 +21,29 @@ namespace dist = vindex::distance;
 
 constexpr std::size_t rows = 16;
 
-template <class Distance>
+template <class T, class Distance>
 void run(benchmark::State& state, Distance distance) {
   const auto dims = static_cast<std::size_t>(state.range(0));
-  std::vector<float> query(dims);
-  std::vector<float> base(dims * rows);
+  std::vector<T> query(dims);
+  std::vector<T> base(dims * rows);
   for (std::size_t i = 0; i < query.size(); ++i) {
-    query[i] = static_cast<float>(i % 97);
+    query[i] = static_cast<T>(i % 97);
   }
   for (std::size_t i = 0; i < base.size(); ++i) {
-    base[i] = static_cast<float>((i * 7) % 101);
+    base[i] = static_cast<T>((i * 7) % 101);
   }
   std::size_t row = 0;
   for (auto _ : state) {
     benchmark::DoNotOptimize(
-        distance(std::span<const float>(query), std::span(base).subspan(row * dims, dims)));
+        distance(std::span<const T>(query), std::span(base).subspan(row * dims, dims)));
     row = (row + 1) % rows;
   }
 }
 
-template <class Distance>
+template <class T = float, class Distance>
 void add(const std::string& name, Distance distance) {
   auto* b = benchmark::RegisterBenchmark(
-      name, [distance](benchmark::State& state) { run(state, distance); });
+      name, [distance](benchmark::State& state) { run<T>(state, distance); });
   for (const std::int64_t dims : {96, 100, 128, 384, 768, 1536}) {
     b->Arg(dims);
   }
@@ -52,6 +52,11 @@ void add(const std::string& name, Distance distance) {
 void add_kernel(const char* function, const char* name, dist::KernelFn kernel) {
   add(std::string(function) + "/" + name,
       [kernel](auto a, auto b) { return kernel(a.data(), b.data(), a.size()); });
+}
+
+void add_kernel_i8(const char* function, const char* name, dist::KernelI8Fn kernel) {
+  add<std::int8_t>(std::string(function) + "/" + name,
+                   [kernel](auto a, auto b) { return kernel(a.data(), b.data(), a.size()); });
 }
 
 }  // namespace
@@ -66,6 +71,8 @@ int main(int argc, char** argv) {
     if (const dist::Kernels* k = dist::kernels_for(target)) {
       add_kernel("l2_sq", k->name, k->l2_sq);
       add_kernel("dot", k->name, k->dot);
+      add_kernel_i8("l2_sq_i8", k->name, k->l2_sq_i8);
+      add_kernel_i8("dot_i8", k->name, k->dot_i8);
     }
   }
   add("l2_sq/dispatched", [](auto a, auto b) { return dist::l2_sq(a, b); });
