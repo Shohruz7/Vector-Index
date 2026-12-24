@@ -1,4 +1,4 @@
-.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py bench bench-kernels perf bench-up bench-down clean
+.PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py test-py bench bench-kernels perf bench-up bench-down clean
 
 SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 
@@ -61,8 +61,15 @@ test-tsan:
 	cmake --build --preset tsan
 	ctest --preset tsan
 
+# Two syncs: the first installs the build tools, which the build (no isolation) imports. Reinstall
+# every time, because uv doesn't notice changes in ../src.
 py:
-	cd python && uv run pip install -e .
+	cd python && uv sync --no-install-project
+	cd python && uv sync --reinstall-package vindex
+
+# The siftsmall test compares against build/release/vindex-bench.
+test-py: py release
+	cd python && uv run --no-sync pytest -q
 
 bench: release
 	cd bench && uv run python run.py --dataset $(DATASET)
