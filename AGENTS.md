@@ -94,7 +94,7 @@ Several sessions may work at once, each in its own git worktree and branch.
 ## Project-specific rules
 
 - **Correctness before speed.** Every optimisation shows recall unchanged on the 10K test subset and includes a Google Benchmark or harness before/after.
-- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics only in `src/distance/` and `src/persist/`.** Every such block has a `// SAFETY:` comment stating the invariant it relies on (length, alignment, lifetime). clang-tidy enforces the restriction everywhere else; those two directories have their own `.clang-tidy` that relaxes it. Every SIMD kernel has a property test against the scalar version.
+- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics only in `src/distance/` and `src/persist/`.** Every such block has a `// SAFETY:` comment stating the invariant it relies on (length, alignment, lifetime). One exception: the helper in `python/` that turns a NumPy array into a `std::span` (ADR 0013). clang-tidy enforces the restriction everywhere else; those two directories have their own `.clang-tidy` that relaxes it. Every SIMD kernel has a property test against the scalar version.
 - **Modern C++ only.** C++20. No raw `new`/`delete` (RAII and `std::unique_ptr`); `std::span` for views over buffers; no C-style casts; `const` by default. Follow the accepted C++ conventions ADR (0011) for error handling.
 - **Sanitizers are not optional.** `make test` runs everything under ASan + UBSan. Any change touching threads, atomics or locks must also pass `make test-tsan`. Never silence a sanitizer report; fix the cause.
 - **No `-march=native`.** SIMD targets are chosen per translation unit and dispatched at runtime, so binaries run on any CPU of the architecture.
