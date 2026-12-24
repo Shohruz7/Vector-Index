@@ -1,6 +1,6 @@
 # M7: what was built (int8 quantization, exact re-rank)
 
-Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new), 0002 and 0003 (one line each) · status: **code done, measurements pending** (PR #15, CI green on 899e0b1)
+Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new), 0002 and 0003 (one line each) · status: **done, not merged** (PR #15, CI green on 899e0b1)
 
 ## The pieces
 | Piece | Where | What it does |
@@ -26,5 +26,5 @@ Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new)
 | No f32 on the heap after quantize; byte counts | `Quantize.ReportsMemoryByComponent` |
 | A failed quantize leaves the index unchanged | `Quantize.AFailedWriteLeavesTheIndexUsable` (bad path, short write); out of memory is covered by the order of steps only, **not tested** |
 | Concurrent searches, TSan | `ConcurrentSearch.QuantizedSearches*`, `make test-tsan` |
-| SIFT1M §12.3 table, "4×" wording, equal-recall QPS | **pending** the SIFT1M run ([results.md](results.md)) |
+| SIFT1M §12.3 table, "4×" wording, equal-recall QPS | SIFT1M run of 2026-12-24 ([results.md](results.md)) |
 | `make lint` and `make test` pass in CI | pass in CI on PR #15 |

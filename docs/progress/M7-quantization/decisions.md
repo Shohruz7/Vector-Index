@@ -18,3 +18,4 @@ On 2026-12-23 the human gave standing approval to finish M7 without check-ins: t
 | **(agent)** Checked the int8 bench output end to end on a generated 400-vector dataset, not siftsmall | Benchmarks are off limits; this checks the format, and its timings were discarded | No end-to-end check before CI |
 | **(agent)** Ran a gcc build, tests and the callgrind gate in a local `ubuntu:24.04` container | CI builds with gcc and `-Werror`; earlier milestones had gcc-only failures | Waiting for CI |
 | **(agent)** No separate test-writer pass | Tests were written with each step, and the reviewer's one gap is filled | A second subagent |
+| **(agent)** ADR 0004's suggested re-rank depth stays 5k (50) although 20 matched f32 on SIFT1M | One dataset; 50 is margin for harder data and was also fine here | Amend to 2k on one run |
