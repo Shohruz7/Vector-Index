@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(VINDEX_SANITIZE "" CACHE STRING "Sanitizers to enable: empty, address,undefined or thread")
 option(VINDEX_WERROR "Treat warnings as errors" ON)
 option(VINDEX_BUILD_TESTS "Build tests" ON)
+option(VINDEX_FUZZ "Build the libFuzzer target (clang on Linux; preset fuzz)" OFF)
 option(VINDEX_HDF5 "Build the C++ HDF5 dataset reader" OFF)
 if(VINDEX_HDF5)
   # M1 ships the switch only; GloVe (HDF5) is read by the Python harness for now.
@@ -40,6 +41,7 @@ add_library(vindex
   src/quant/scalar_quantizer.cpp
   src/persist/crc32c.cpp
   src/persist/format.cpp
+  src/persist/index_file.cpp
   src/persist/mapped_rows.cpp
   src/persist/posix_file.cpp
   src/data/metric.cpp
@@ -103,6 +105,15 @@ if(VINDEX_BUILD_TESTS)
     benchmark::benchmark)
 endif()
 
+# ---- fuzzing -------------------------------------------------------------
+if(VINDEX_FUZZ)
+  add_executable(vindex-fuzz-load fuzz/load_index.cpp)
+  target_compile_definitions(vindex-fuzz-load PRIVATE VINDEX_LIBFUZZER)
+  target_include_directories(vindex-fuzz-load PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(vindex-fuzz-load PRIVATE vindex vindex_options)
+  target_link_options(vindex-fuzz-load PRIVATE -fsanitize=fuzzer)
+endif()
+
 # ---- tests ---------------------------------------------------------------
 if(VINDEX_BUILD_TESTS)
   enable_testing()
@@ -117,6 +128,8 @@ if(VINDEX_BUILD_TESTS)
     tests/crc32c_test.cpp
     tests/index_format_test.cpp
     tests/posix_file_test.cpp
+    tests/save_load_test.cpp
+    tests/save_robustness_test.cpp
     tests/mapped_rows_test.cpp
     tests/quantized_index_test.cpp
     tests/loader_test.cpp
@@ -162,6 +175,12 @@ if(VINDEX_BUILD_TESTS)
   add_test(NAME BenchRejectsAnUnusableKernel COMMAND vindex-bench --dataset siftsmall)
   set_tests_properties(BenchRejectsAnUnusableKernel PROPERTIES
     ENVIRONMENT "VINDEX_KERNEL=bogus" PASS_REGULAR_EXPRESSION "VINDEX_KERNEL=bogus: this machine")
+  # The fuzz target on its seeds, without libFuzzer.
+  add_executable(vindex-fuzz-replay fuzz/replay_main.cpp fuzz/load_index.cpp)
+  target_include_directories(vindex-fuzz-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(vindex-fuzz-replay PRIVATE vindex vindex_options)
+  add_test(NAME FuzzSeedsReplay
+    COMMAND vindex-fuzz-replay ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
   if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS

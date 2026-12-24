@@ -1,0 +1,231 @@
+// Damaged files, kills during a save, and saves beside searches and inserts (ADR 0007).
+#include <gtest/gtest.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "graph_invariants.hpp"
+#include "index_files.hpp"
+#include "index_internal.hpp"
+#include "temp_dir.hpp"
+#include "vindex/error.hpp"
+#include "vindex/index.hpp"
+
+namespace {
+
+namespace fs = std::filesystem;
+using vindex::FormatError;
+using vindex::Index;
+using vindex::IndexInternals;
+using vindex::Matrix;
+using vindex::test::check_invariants;
+using vindex::test::index_diff;
+using vindex::test::read_bytes;
+using vindex::test::small_integers;
+using vindex::test::TempDir;
+using vindex::test::write_bytes;
+
+constexpr std::size_t dims = 6;
+
+/// Small, but with upper layers. Its files are a few KB.
+Index small_index(bool int8, const fs::path& scratch, std::size_t rows = 40) {
+  Index index({.dims = dims, .m = 3, .ef_construction = 20, .capacity = 50});
+  const Matrix<float> data = small_integers(rows, dims, 1);
+  for (std::size_t i = 0; i < data.rows(); ++i) {
+    index.add(data.row(i), 1000 + i);
+  }
+  if (int8) {
+    index.quantize(scratch);
+  }
+  return index;
+}
+
+// ---- damage ----
+
+class SavedFile : public testing::TestWithParam<bool> {};
+INSTANTIATE_TEST_SUITE_P(Encodings, SavedFile, testing::Bool(),
+                         [](const auto& param) { return param.param ? "int8" : "f32"; });
+
+/// "" if loading `bytes` throws a FormatError that names the file and the damaged part.
+std::string load_error(const fs::path& path, std::span<const std::byte> bytes) {
+  write_bytes(path, bytes);
+  try {
+    (void)Index::load(path);
+  } catch (const FormatError& e) {
+    const std::string_view what = e.what();
+    const std::string start = path.string() + ": ";
+    const bool named =
+        what.starts_with(start + "header: ") || what.starts_with(start + "section '");
+    return named ? "" : "unclear message: " + std::string(what);
+  }
+  return "it loaded";
+}
+
+TEST_P(SavedFile, EveryFlippedByteIsDetected) {
+  const TempDir dir;
+  small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
+  auto bytes = read_bytes(dir.file("a.vidx"));
+  ASSERT_GT(Index::load(dir.file("a.vidx")).stats().top_level, 0U);  // every section has bytes
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    const std::byte flip{static_cast<unsigned char>(1U << (i % 8))};
+    bytes[i] ^= flip;
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), bytes), "") << "byte " << i;
+    bytes[i] ^= flip;
+  }
+}
+
+TEST_P(SavedFile, EveryTruncationIsDetected) {
+  const TempDir dir;
+  small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
+  const auto bytes = read_bytes(dir.file("a.vidx"));
+  for (std::size_t size = 0; size < bytes.size(); ++size) {
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), std::span(bytes).first(size)), "")
+        << "cut to " << size;
+  }
+}
+
+// ---- version 1 files must stay readable, and today's writer must still produce them ----
+
+// To create the files for a new format version: VINDEX_WRITE_FIXTURES=1 vindex_tests
+// --gtest_filter='*Version1Fixture*'. Never overwrite those of a released version.
+TEST_P(SavedFile, Version1FixtureLoadsAndIsStillWhatSaveWrites) {
+  const fs::path fixture = fs::path(VINDEX_SOURCE_DIR) / "tests" / "data" /
+                           (GetParam() ? "index-v1-int8.vidx" : "index-v1-f32.vidx");
+  const TempDir dir;
+  const Index index = small_index(GetParam(), dir.file("scratch"));
+  if (std::getenv("VINDEX_WRITE_FIXTURES") != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    index.save(fixture);
+  }
+  const Index loaded = Index::load(fixture);
+  EXPECT_EQ(index_diff(index, loaded, small_integers(20, dims, 2)), "");
+  const auto found = loaded.search(small_integers(1, dims, 2).row(0), 3, 50, GetParam() ? 50 : 0);
+  ASSERT_EQ(found.size(), 3U);
+  EXPECT_EQ(found[0].label, 1037U);
+  EXPECT_EQ(found[0].distance, 19.0F);
+  EXPECT_EQ(found[1].label, 1033U);
+  EXPECT_EQ(found[1].distance, 38.0F);
+  EXPECT_EQ(found[2].label, 1034U);
+  EXPECT_EQ(found[2].distance, 54.0F);
+  index.save(dir.file("a.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(fixture));
+}
+
+// ---- a kill during a save ----
+
+TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
+  const TempDir dir;
+  const fs::path path = dir.file("a.vidx");
+  const Index a = small_index(false, {});
+  Index b({.dims = dims, .capacity = 3000});
+  b.add_batch(small_integers(2000, dims, 3));
+  b.save(path);
+  const auto bytes_b = read_bytes(path);
+  a.save(path);
+  const auto bytes_a = read_bytes(path);
+
+  using Clock = std::chrono::steady_clock;
+  constexpr int timed = 5;
+  const auto start = Clock::now();
+  for (int i = 0; i < timed; ++i) {
+    b.save(path);
+    a.save(path);
+  }
+  const auto both =
+      std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start) / timed;
+
+  constexpr int kills = 100;
+  int left_a = 0;
+  int left_b = 0;
+  int mid_save = 0;
+  std::mt19937 rng(1);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed on purpose
+  for (int i = 0; i < kills; ++i) {
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+      try {
+        while (true) {
+          b.save(path);
+          a.save(path);
+        }
+      } catch (...) {
+        ::_exit(1);
+      }
+    }
+    std::this_thread::sleep_for(both * (rng() % 1000) / 1000);
+    ASSERT_EQ(::kill(child, SIGKILL), 0);
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFSIGNALED(status)) << "a save failed in the child";
+
+    mid_save += fs::exists(dir.file("a.vidx.tmp")) ? 1 : 0;
+    const auto bytes = read_bytes(path);
+    ASSERT_TRUE(bytes == bytes_a || bytes == bytes_b) << "kill " << i;
+    (bytes == bytes_a ? left_a : left_b) += 1;
+    ASSERT_EQ(Index::load(path).size(), bytes == bytes_a ? a.size() : b.size());
+  }
+  // The test proves nothing unless the kills hit running saves.
+  EXPECT_GT(mid_save, kills / 10);
+  EXPECT_GT(left_a, 0);
+  EXPECT_GT(left_b, 0);
+  a.save(path);  // over whatever the last kill left
+  EXPECT_EQ(read_bytes(path), bytes_a);
+  EXPECT_FALSE(fs::exists(dir.file("a.vidx.tmp")));
+}
+
+// ---- concurrency (also under TSan) ----
+
+TEST(SaveConcurrency, SearchesAndInsertsContinueDuringSaves) {
+  const TempDir dir;
+  constexpr std::size_t rows = 1500;
+  const Matrix<float> data = small_integers(rows, dims, 4);
+  Index index({.dims = dims, .m = 4, .ef_construction = 20, .capacity = rows});
+  for (std::size_t i = 0; i < 100; ++i) {
+    index.add(data.row(i), i);
+  }
+  std::atomic<std::size_t> next = 100;
+  std::atomic<bool> done = false;
+  std::vector<std::jthread> threads;
+  threads.reserve(3);
+  for (int t = 0; t < 2; ++t) {
+    threads.emplace_back([&] {
+      for (std::size_t i = next++; i < rows; i = next++) {
+        index.add(data.row(i), i);
+      }
+    });
+  }
+  threads.emplace_back([&] {
+    while (!done) {
+      for (const auto& found : index.search(data.row(0), 5, 20)) {
+        ASSERT_LT(found.label, rows);
+      }
+    }
+  });
+  std::size_t last = 0;
+  for (int i = 0; i < 10; ++i) {
+    index.save(dir.file("a.vidx"));
+    const Index loaded = Index::load(dir.file("a.vidx"));
+    ASSERT_EQ(check_invariants(IndexInternals::graph(loaded), true), "");
+    ASSERT_GE(loaded.size(), std::max<std::size_t>(last, 100));
+    last = loaded.size();
+  }
+  done = true;
+  threads.clear();  // joins
+  index.save(dir.file("a.vidx"));
+  EXPECT_EQ(index_diff(index, Index::load(dir.file("a.vidx")), small_integers(5, dims, 5)), "");
+}
+
+}  // namespace

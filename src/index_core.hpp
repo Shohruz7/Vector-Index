@@ -27,7 +27,9 @@
 
 #include "distance/distance.hpp"
 #include "graph/hnsw.hpp"
+#include "persist/index_file.hpp"
 #include "persist/mapped_rows.hpp"
+#include "persist/posix_file.hpp"
 #include "quant/scalar_quantizer.hpp"
 #include "scratch_pool.hpp"
 #include "vindex/error.hpp"
@@ -36,7 +38,7 @@
 
 namespace vindex {
 
-using DefaultGraph = graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited>;
+using DefaultGraph = persist::SavedGraph;
 
 namespace detail {
 
@@ -58,6 +60,40 @@ class IndexCore {
         labels_(p.capacity, no_label),
         graph_(graph_params(p)),
         query_pool_(p.dims) {}
+
+  /// See Index::load.
+  explicit IndexCore(persist::IndexFile file)
+    requires std::same_as<Graph, persist::SavedGraph>
+      : params_(params_of(file.header())),
+        vectors_(file.header().int8 ? Matrix<float>()
+                                    : Matrix<float>(params_.capacity, params_.dims)),
+        labels_(params_.capacity, no_label),
+        next_id_(file.count()),
+        graph_(graph_params(params_)),
+        query_pool_(params_.dims) {
+    label_to_id_.reserve(next_id_);
+    for (std::uint32_t id = 0; id < file.count(); ++id) {
+      labels_[id] = file.label(id);
+      if (file.linked(id) && !label_to_id_.emplace(labels_[id], id).second) {
+        throw FormatError(
+            std::format("{}: section 'labels': label {} is used twice", file.name(), labels_[id]));
+      }
+    }
+    graph_.restore(file);
+    if (!file.header().int8) {
+      std::ranges::copy(file.rows(), vectors_.data().begin());
+      return;
+    }
+    auto q = std::make_unique<Quantized>(
+        Quantized{.quantizer = quant::ScalarQuantizer::from_parts(
+                      params_.metric, file.header().scale, file.header().offset),
+                  .codes = Matrix<std::int8_t>(next_id_, params_.dims),
+                  .raw = {},
+                  .query_pool = ScratchPool<std::vector<std::int8_t>>(params_.dims)});
+    std::ranges::copy(file.codes(), q->codes.data().begin());
+    q->raw = std::move(file).take_rows();
+    quantized_ = std::move(q);
+  }
 
   // Lock order (ADR 0003): writer_gate_, then at most one of admission_ and the graph's link locks.
 
@@ -210,6 +246,29 @@ class IndexCore {
 
   [[nodiscard]] bool quantized() const noexcept { return quantized_ != nullptr; }
 
+  /// See Index::save. Holding the gate exclusively means that no insert is half done.
+  void save(const std::filesystem::path& path,
+            const persist::FileOps& ops = persist::posix_ops) const
+    requires std::same_as<Graph, persist::SavedGraph>
+  {
+    const std::scoped_lock gate(writer_gate_);
+    persist::IndexImage image{.params = params_,
+                              .graph = &graph_,
+                              .count = next_id_,
+                              .rows = {},
+                              .codes = {},
+                              .labels = labels_};
+    if (quantized_) {
+      image.rows = quantized_->raw.data();
+      image.codes = quantized_->codes.data();
+      image.scale = quantized_->quantizer.scale();
+      image.offset = quantized_->quantizer.offset();
+    } else {
+      image.rows = vectors_.data().first(next_id_ * vectors_.stride());
+    }
+    persist::write_index(path, image, ops);
+  }
+
   [[nodiscard]] IndexMemory memory() const {
     const std::scoped_lock gate(writer_gate_);  // the lists must not grow while they are counted
     IndexMemory m;
@@ -256,6 +315,15 @@ class IndexCore {
     persist::MappedRows raw;                           // the f32 rows, for re-ranking
     ScratchPool<std::vector<std::int8_t>> query_pool;  // encoded queries
   };
+
+  [[nodiscard]] static IndexParams params_of(const persist::Header& h) {
+    return {.dims = h.dims,
+            .metric = h.metric,
+            .m = h.m,
+            .ef_construction = h.ef_construction,
+            .capacity = h.capacity,
+            .seed = h.seed};
+  }
 
   void check_writable(const char* what) const {
     if (quantized_) {
@@ -401,7 +469,7 @@ class IndexCore {
   IndexParams params_;                 // first: validated before anything is allocated
   Matrix<float> vectors_;              // capacity rows; row id = node id
   std::vector<std::uint64_t> labels_;  // node id -> label
-  // Shared by add(); exclusive for add_batch(), quantize() and memory().
+  // Shared by add(); exclusive for add_batch(), quantize(), save() and memory().
   mutable std::shared_mutex writer_gate_;
   std::mutex admission_;  // guards the next two, and graph_.admit()
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
