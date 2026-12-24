@@ -52,10 +52,11 @@ lint: tidy py
 tidy: build
 	$(CLANG_TIDY) -p build/dev --quiet $(TIDY_EXTRA) $(filter %.cpp,$(SOURCES))
 
-# Full suite: sanitizer build, then the Release build (catches optimiser-only bugs).
+# Full suite: sanitizer build, then the Release build (catches optimiser-only bugs), then Python.
 test: build release
 	ctest --preset dev
 	ctest --preset release
+	$(MAKE) test-py
 
 # Sanitizer build only. Used by the Claude Stop hook.
 test-fast: build

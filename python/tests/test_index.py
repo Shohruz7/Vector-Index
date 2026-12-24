@@ -280,12 +280,18 @@ def test_add_does_not_copy_the_input():
     # A process of its own, because peak memory never goes down. NaN in row 0 stops add at once,
     # so only a copy of the input could grow the process by anything like its size.
     code = textwrap.dedent("""
+        import pathlib
         import resource
+        import sys
         import numpy as np
         import vindex
 
-        def peak():
-            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        def peak():  # bytes
+            if sys.platform == "darwin":
+                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            # Not ru_maxrss: Linux carries the parent's peak into the child.
+            status = pathlib.Path("/proc/self/status").read_text()
+            return int(status.split("VmHWM:")[1].split()[0]) * 1024
 
         x = np.ones((50_000, 1024), np.float32)  # about 200 MB
         x[0, 0] = np.nan
@@ -297,8 +303,7 @@ def test_add_does_not_copy_the_input():
             pass
         else:
             raise SystemExit("add accepted NaN")
-        unit = 1 if __import__("sys").platform == "darwin" else 1024
-        print((peak() - before) * unit, x.nbytes)
+        print(peak() - before, x.nbytes)
     """)
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     grown, size = map(int, out.stdout.split())

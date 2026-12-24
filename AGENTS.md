@@ -25,6 +25,7 @@ Do not write code until you have read these three.
 | Fast tests | `make test-fast` (ASan + UBSan build only) |
 | Race check | `make test-tsan` (ThreadSanitizer build; required for any concurrency change) |
 | Python bindings | `make py` (nanobind; editable install in `python/`) |
+| Python tests | `make test-py` (rebuilds the bindings, then pytest; `make test` runs it too) |
 | Benchmark (local) | `make bench DATASET=sift1m` (**ask first; long-running**) |
 | Benchmark (cloud, c7i + c7g) | `uv run python bench/cloud.py` → creates, runs, collects, destroys (**always ask; costs money**) |
 | Kernel micro-benchmarks | `make bench-kernels` (under a minute; needs a quiet machine; writes `bench/results/`) |
