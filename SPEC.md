@@ -116,7 +116,7 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 - **Prefetch:** when scanning a node's neighbours, issue software prefetch for the next neighbour's vector (`__builtin_prefetch`, which maps to `prefetcht0` / `prfm`). Measure the effect.
 
 ### 6.2 Distance kernels (`src/distance/`, raw pointers and intrinsics allowed)
-- Kernels: L2² and dot product for f32×f32 (M5), and int8×int8 (i32 accumulation) or f32×int8 (asymmetric) (M7, where they are first used).
+- Kernels: L2² and dot product for f32×f32 (M5), and int8×int8 (i32 accumulation) (M7, where they are first used; f32×int8 is deferred, ADR 0004).
 - Implementations: scalar reference; x86 AVX2+FMA; AVX-512 (if available); aarch64 NEON. Each x86 kernel lives in its own translation unit compiled with its own target flags (`-mavx2 -mfma`, `-mavx512f`), so **the binary never assumes a CPU it may not run on** (no `-march=native`).
 - **Runtime dispatch:** detect CPU features once (`__builtin_cpu_supports("avx2")` on x86; NEON is baseline on aarch64) and store function pointers in a function-local `static` (thread-safe initialisation in C++11+). A `VINDEX_FORCE_SCALAR` environment variable forces the scalar path for tests and ablations.
 - Remainder handling for dims not divisible by lane width; alignment assumptions documented and asserted in debug builds.
@@ -124,10 +124,9 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
 - Google Benchmark micro-benchmarks per kernel and dim (96, 100, 128, 384, 768, 1536).
 
 ### 6.3 Quantization (`quant/`)
-- **Scalar int8:** per-dimension `min`/`max` trained on a sample (or the full set), mapping to [-127, 127]. Stored codes plus scale and offset per dimension.
+- **Scalar int8 (ADR 0004):** one global scale trained on all stored vectors, mapping to [-127, 127]: the data's min..max for L2, the largest absolute value with no offset for inner product and cosine. `quantize(path)` converts a finished f32 index once; it is read-only afterwards.
 - **Search modes:**
-  - (a) symmetric int8 distances for the graph traversal
-  - (b) asymmetric (f32 query vs. int8 data)
+  - symmetric int8 distances for the graph traversal (asymmetric f32 query vs. int8 data is deferred, ADR 0004)
   - then **re-rank** the top `rerank_k` candidates with exact f32 distances, read from an mmap'd f32 file so it doesn't have to be resident
 - Report recall loss vs. f32 at each `ef`, and how `rerank_k` recovers it.
 - Stretch: product quantization (PQ) with ADC lookup tables.
