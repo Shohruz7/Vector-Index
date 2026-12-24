@@ -25,6 +25,7 @@ Do not write code until you have read these three.
 | Fast tests | `make test-fast` (ASan + UBSan build only) |
 | Race check | `make test-tsan` (ThreadSanitizer build; required for any concurrency change) |
 | Python bindings | `make py` (nanobind; editable install in `python/`) |
+| Python tests | `make test-py` (rebuilds the bindings, then pytest; `make test` runs it too) |
 | Benchmark (local) | `make bench DATASET=sift1m` (**ask first; long-running**) |
 | Benchmark (cloud, c7i + c7g) | `python3 bench/cloud.py run --grid <grid> --dataset <dataset>` → creates, runs, collects, destroys (**always ask; costs money**; see `docs/runbooks/cloud-bench.md`) · `make infra-check` checks `infra/` without AWS |
 | Kernel micro-benchmarks | `make bench-kernels` (under a minute; needs a quiet machine; writes `bench/results/`) |
@@ -50,7 +51,8 @@ tests/        GoogleTest + RapidCheck tests
 benchmarks/   Google Benchmark micro-benchmarks
 fuzz/         libFuzzer targets (from M8)
 cmake/        dependency pins (FetchContent)
-python/       nanobind bindings (from M10)
+python/       nanobind bindings, wheel settings
+examples/     rag_demo.py and its question set
 server/       HTTP server: collections, WAL, snapshots (local + S3), recovery (from M11)
 scripts/      fetch_data.sh and helpers
 infra/        AWS CDK (TypeScript): BenchStack (c7i + c7g), optional ServerStack
@@ -94,7 +96,7 @@ Several sessions may work at once, each in its own git worktree and branch.
 ## Project-specific rules
 
 - **Correctness before speed.** Every optimisation shows recall unchanged on the 10K test subset and includes a Google Benchmark or harness before/after.
-- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics only in `src/distance/` and `src/persist/`.** Every such block has a `// SAFETY:` comment stating the invariant it relies on (length, alignment, lifetime). clang-tidy enforces the restriction everywhere else; those two directories have their own `.clang-tidy` that relaxes it. Every SIMD kernel has a property test against the scalar version.
+- **Raw pointers, pointer arithmetic, `reinterpret_cast` and intrinsics only in `src/distance/` and `src/persist/`.** Every such block has a `// SAFETY:` comment stating the invariant it relies on (length, alignment, lifetime). One exception: the helper in `python/` that turns a NumPy array into a `std::span` (ADR 0013). clang-tidy enforces the restriction everywhere else; those two directories have their own `.clang-tidy` that relaxes it. Every SIMD kernel has a property test against the scalar version.
 - **Modern C++ only.** C++20. No raw `new`/`delete` (RAII and `std::unique_ptr`); `std::span` for views over buffers; no C-style casts; `const` by default. Follow the accepted C++ conventions ADR (0011) for error handling.
 - **Sanitizers are not optional.** `make test` runs everything under ASan + UBSan. Any change touching threads, atomics or locks must also pass `make test-tsan`. Never silence a sanitizer report; fix the cause.
 - **No `-march=native`.** SIMD targets are chosen per translation unit and dispatched at runtime, so binaries run on any CPU of the architecture.

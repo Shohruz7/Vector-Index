@@ -1,0 +1,78 @@
+# Python wheels (SPEC §8.3, ADR 0013): one stable-ABI wheel per platform. A v* tag publishes them
+# as a GitHub release; a manual run, or a pull request that changes what goes into them, only
+# builds and tests them. The server image part arrives with M11.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - python/**
+      - src/**
+      - include/**
+      - CMakeLists.txt
+      - cmake/**
+      - LICENSE
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-26, not 15: AppleClang 17's libc++ hides std::jthread, AppleClang 21 has it. The wheel
+        # still targets macOS 14 (python/pyproject.toml).
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # Run from the repository root: python/ builds from the files above it. Builds the wheel and
+      # tests it in a clean environment (python/pyproject.toml, [tool.cibuildwheel]).
+      # Pinned by commit: it builds the binaries we publish.
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93  # v4.4.0
+        with:
+          package-dir: python
+          output-dir: wheelhouse
+      # The same cp312 wheel on a later Python, to prove the stable ABI.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Test the wheel on Python 3.14
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install wheelhouse/*.whl "pytest>=8.3"
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q python/tests/test_index.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: wheels
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the package version
+        run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("python/pyproject.toml", "rb"))["project"]["version"])')"
+          test "v$version" = "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the wheels and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -- *.whl > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

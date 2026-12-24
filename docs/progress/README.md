@@ -16,4 +16,5 @@ The live dashboard (current task, next steps, resume numbers) is `docs/PROGRESS.
 | M4: ablations (layout, visited set, prefetch, counters) | ✅ done (M4b indicative; citable run in M12) | [M4-ablations/](M4-ablations/) |
 | M5: SIMD kernels, dispatch, callgrind gate | ✅ merged (PR #10) | [M5-simd/](M5-simd/) |
 | M6: parallel build, search during insert | ✅ merged (PR #11) | [M6-concurrency/](M6-concurrency/) |
+| M10: Python bindings, wheels, RAG demo | ready for PR | [M10-python-bindings/](M10-python-bindings/) |
 | M12: cloud benchmarks on AWS | M12a ✅ merged (PR #13); M12b waits for M7 | [M12-cloud-infra/](M12-cloud-infra/) |

@@ -1,0 +1,329 @@
+// Python bindings for vindex::Index (ADR 0013).
+#include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/string_view.h>
+
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <limits>
+#include <memory>
+#include <numeric>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "parallel_for.hpp"
+#include "vindex/error.hpp"
+#include "vindex/index.hpp"
+#include "vindex/metric.hpp"
+
+namespace nb = nanobind;
+
+namespace {
+
+using vindex::Index;
+using vindex::InvalidArgument;
+
+// No dtype: nanobind would copy the array to make it fit.
+using AnyArray = nb::ndarray<nb::ro>;
+
+template <class T>
+struct ArrayView {
+  std::span<const T> data;  // rows * cols elements, row-major
+  std::size_t rows = 0;
+  std::size_t cols = 0;  // 1 for a 1-D array
+};
+
+std::string describe(nb::dlpack::dtype dtype) {
+  std::string_view kind;
+  switch (static_cast<nb::dlpack::dtype_code>(dtype.code)) {
+    case nb::dlpack::dtype_code::Int:
+      kind = "int";
+      break;
+    case nb::dlpack::dtype_code::UInt:
+      kind = "uint";
+      break;
+    case nb::dlpack::dtype_code::Float:
+      kind = "float";
+      break;
+    case nb::dlpack::dtype_code::Complex:
+      kind = "complex";
+      break;
+    case nb::dlpack::dtype_code::Bool:
+      kind = "bool";
+      break;
+    default:
+      return std::format("type code {}, {} bits", dtype.code, dtype.bits);
+  }
+  return std::format("{}{}", kind, dtype.bits);
+}
+
+// Takes the object as it is: a typed argument would reject a list or a big-endian array with
+// nanobind's "incompatible function arguments", which doesn't say how to fix it.
+AnyArray as_array(nb::handle object, std::string_view name, std::string_view fix) {
+  AnyArray out;
+  if (object.is_none() || !nb::try_cast(object, out, false)) {
+    throw nb::type_error(
+        std::format("{}: expected a NumPy array in native byte order; convert with {}", name, fix)
+            .c_str());
+  }
+  return out;
+}
+
+// The one place a NumPy pointer becomes a span. Throws TypeError unless the array is a CPU array of
+// T with `ndim` dimensions, C-contiguous and aligned for T.
+template <class T>
+ArrayView<T> view(const AnyArray& a, std::size_t ndim, std::string_view name) {
+  const auto fail = [&](std::string_view problem) {
+    throw nb::type_error(std::format("{}: {}", name, problem).c_str());
+  };
+  if (a.dtype() != nb::dtype<T>()) {
+    fail(std::format("expected dtype {0}, got {1}; convert with np.ascontiguousarray(x, np.{0})",
+                     describe(nb::dtype<T>()), describe(a.dtype())));
+  }
+  if (a.device_type() != nb::device::cpu::value) {
+    fail("expected an array in CPU memory");
+  }
+  if (a.ndim() != ndim) {
+    fail(std::format("expected a {}-D array, got {}-D{}", ndim, a.ndim(),
+                     ndim == 2 && a.ndim() == 1 ? "; for one vector pass x[np.newaxis, :]" : ""));
+  }
+  // The stride of an axis of length 1 is never used, and an empty array has no elements to misread.
+  if (a.size() != 0) {
+    std::int64_t expected = 1;
+    for (std::size_t axis = ndim; axis-- > 0;) {
+      if (a.shape(axis) != 1 && a.stride(axis) != expected) {
+        fail("expected a C-contiguous array; convert with np.ascontiguousarray(x)");
+      }
+      expected *= static_cast<std::int64_t>(a.shape(axis));
+    }
+    if (std::bit_cast<std::uintptr_t>(a.data()) % alignof(T) != 0) {
+      fail("array data is not aligned for its dtype; copy it with np.array(x)");
+    }
+  }
+  // SAFETY: the checks above make the buffer a.size() consecutive, aligned values of T. `a` holds a
+  // reference to the array, so the memory lives as long as the caller keeps `a`.
+  return {.data = {static_cast<const T*>(a.data()), a.size()},
+          .rows = a.shape(0),
+          .cols = ndim == 2 ? a.shape(1) : 1};
+}
+
+ArrayView<float> matrix_view(const AnyArray& a, const Index& index, std::string_view name) {
+  const ArrayView<float> out = view<float>(a, 2, name);
+  if (out.cols != index.dims()) {
+    throw InvalidArgument(
+        std::format("{}: rows have {} dims, index has {}", name, out.cols, index.dims()));
+  }
+  return out;
+}
+
+void check_threads(std::size_t threads) {
+  if (threads == 0) {
+    throw InvalidArgument("threads must be >= 1");
+  }
+}
+
+std::vector<std::uint64_t> read_ids(const AnyArray& ids, std::size_t rows) {
+  std::vector<std::uint64_t> out;
+  if (ids.dtype() == nb::dtype<std::int64_t>()) {
+    const ArrayView<std::int64_t> in = view<std::int64_t>(ids, 1, "ids");
+    out.reserve(in.rows);
+    for (const std::int64_t id : in.data) {
+      if (id < 0) {
+        throw InvalidArgument(std::format("ids: {} is negative (row {})", id, out.size()));
+      }
+      out.push_back(static_cast<std::uint64_t>(id));
+    }
+  } else if (ids.dtype() == nb::dtype<std::uint64_t>()) {
+    const ArrayView<std::uint64_t> in = view<std::uint64_t>(ids, 1, "ids");
+    out.assign(in.data.begin(), in.data.end());
+  } else {
+    // No advice for float ids: converting them would silently round.
+    const auto code = static_cast<nb::dlpack::dtype_code>(ids.dtype().code);
+    const bool integer =
+        code == nb::dlpack::dtype_code::Int || code == nb::dlpack::dtype_code::UInt;
+    throw nb::type_error(std::format("ids: expected dtype int64 or uint64, got {}{}",
+                                     describe(ids.dtype()),
+                                     integer ? "; convert with np.asarray(ids, np.int64)" : "")
+                             .c_str());
+  }
+  if (out.size() != rows) {
+    throw InvalidArgument(std::format("ids: {} ids for {} vectors", out.size(), rows));
+  }
+  return out;
+}
+
+// Calls work(i) for every row without the GIL, naming the row in an InvalidArgument. `work` must
+// not touch Python objects.
+template <class Work>
+void for_each_row(std::size_t rows, std::size_t threads, const Work& work) {
+  const auto named = [&](std::size_t i) {
+    try {
+      work(i);
+    } catch (const InvalidArgument& e) {
+      throw InvalidArgument(std::format("row {}: {}", i, e.what()));
+    }
+  };
+  const nb::gil_scoped_release release;
+  vindex::python::parallel_for(rows, threads, named);
+}
+
+constexpr std::string_view vectors_fix = "np.ascontiguousarray(x, np.float32)";
+
+void add(Index& index, const nb::object& vectors_object, const nb::object& ids_object,
+         std::size_t threads) {
+  check_threads(threads);
+  // Kept until the call returns: they hold the references that keep the memory alive.
+  const AnyArray vectors = as_array(vectors_object, "vectors", vectors_fix);
+  std::optional<AnyArray> ids;
+  if (!ids_object.is_none()) {
+    ids = as_array(ids_object, "ids", "np.asarray(ids, np.int64)");
+  }
+  const ArrayView<float> in = matrix_view(vectors, index, "vectors");
+  std::vector<std::uint64_t> labels;
+  if (ids) {
+    labels = read_ids(*ids, in.rows);
+  } else {
+    labels.resize(in.rows);
+    std::iota(labels.begin(), labels.end(), std::uint64_t{index.size()});
+  }
+  if (in.rows > index.capacity() - index.size()) {
+    throw InvalidArgument(std::format("add: {} vectors do not fit ({} of {} used)", in.rows,
+                                      index.size(), index.capacity()));
+  }
+  for_each_row(in.rows, threads,
+               [&](std::size_t i) { index.add(in.data.subspan(i * in.cols, in.cols), labels[i]); });
+}
+
+template <class T>
+using ResultArray = nb::ndarray<nb::numpy, T, nb::ndim<2>>;
+
+// A rows x cols NumPy array over `values`, which a capsule owns from here on.
+template <class T>
+ResultArray<T> to_numpy(std::unique_ptr<std::vector<T>> values, std::size_t rows,
+                        std::size_t cols) {
+  // SAFETY: ownership moves to the capsule. unique_ptr keeps the vector if the capsule's
+  // constructor throws; after release() the deleter is its only owner, and the vector is never
+  // resized, so data() stays valid for the array's life.
+  const nb::capsule owner(values.get(), [](void* p) noexcept {
+    const std::unique_ptr<std::vector<T>> reclaimed(static_cast<std::vector<T>*>(p));
+  });
+  std::vector<T>* const owned = values.release();
+  return ResultArray<T>(owned->data(), {rows, cols}, owner);
+}
+
+std::pair<ResultArray<std::uint64_t>, ResultArray<float>> search(const Index& index,
+                                                                 const nb::object& queries_object,
+                                                                 std::size_t k, std::size_t ef,
+                                                                 std::size_t threads) {
+  if (k == 0) {
+    throw InvalidArgument("search: k must be >= 1");
+  }
+  check_threads(threads);
+  const AnyArray queries = as_array(queries_object, "queries", vectors_fix);
+  const ArrayView<float> in = matrix_view(queries, index, "queries");
+  // The larger of the two result arrays must stay within what an allocation can be, also for an
+  // empty batch, whose k NumPy still has to accept.
+  constexpr auto max_cells =
+      static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(std::uint64_t);
+  if (k > max_cells / std::max<std::size_t>(in.rows, 1)) {
+    throw InvalidArgument(std::format("search: {} queries x k = {} overflows", in.rows, k));
+  }
+  // Filled with the padding, which rows with fewer than k results keep.
+  auto ids = std::make_unique<std::vector<std::uint64_t>>(in.rows * k, vindex::no_label);
+  auto distances =
+      std::make_unique<std::vector<float>>(in.rows * k, std::numeric_limits<float>::infinity());
+  const std::span<std::uint64_t> id_out(*ids);
+  const std::span<float> distance_out(*distances);
+  for_each_row(in.rows, threads, [&](std::size_t i) {
+    const auto found = index.search(in.data.subspan(i * in.cols, in.cols), k, ef);
+    for (std::size_t c = 0; c < found.size(); ++c) {
+      id_out[(i * k) + c] = found[c].label;
+      distance_out[(i * k) + c] = found[c].distance;
+    }
+  });
+  return {to_numpy(std::move(ids), in.rows, k), to_numpy(std::move(distances), in.rows, k)};
+}
+
+constexpr const char* index_doc =
+    R"(HNSW index over float32 vectors.
+
+metric is "l2" (squared Euclidean), "ip" (negated dot product) or "cosine". capacity is the maximum
+number of vectors and is allocated up front. Any number of threads may use one index at once.)";
+
+constexpr const char* add_doc =
+    R"(Add one vector per row of `vectors`, a C-contiguous float32 array of shape (n, dims).
+
+ids is an int64 or uint64 array of n distinct ids. ids=None gives row i the id len(index) + i, with
+len(index) read once when the call starts. That raises a duplicate-id error if one of those ids is
+taken: by your own ids, by a batch that failed part-way, or by another thread adding with ids=None
+at the same time. So pass explicit, separate ids when several threads add.
+
+Array-level mistakes (dtype, shape, ids length, negative ids, no room left) are raised before
+anything is added. A bad row (NaN or infinity, a vector that is too large, a duplicate or reserved
+id) raises InvalidArgument part-way: rows already added stay, and with threads > 1 they can be any
+rows. To finish such a batch, fix the bad rows, add the rows again one at a time under the same ids
+and ignore the duplicate-id errors. With ids=None those ids are n0 + row, where n0 is len(index)
+from before the failed call, so note it first. This is only safe if nothing else used those ids.
+
+The array is read in place with the GIL released: don't write to it, or to ids, during the call.
+threads=1 adds the rows in order, so the same seed gives the same graph. Ctrl-C takes effect only
+when the call returns.)";
+
+constexpr const char* search_doc =
+    R"(The k nearest vectors to each row of `queries`, a C-contiguous float32 array of shape (n, dims).
+
+Returns (ids, distances), new arrays of shape (n, k), uint64 and float32, closest first. Distances
+are smaller-is-closer. A row with fewer than k results is padded with NO_LABEL and inf. ef is the
+size of the search's candidate list (at least k is used): larger is more accurate and slower.
+
+threads splits the queries over that many threads and doesn't change the results, unless vectors are
+being added at the same time. The queries are read in place with the GIL released: don't write to
+them during the call. Ctrl-C takes effect only when the call returns.)";
+
+}  // namespace
+
+// NB_MODULE's signature takes the module by value.
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+NB_MODULE(_vindex, m) {
+  using nb::literals::operator""_a;
+
+  m.attr("__version__") = VINDEX_VERSION;
+  m.attr("NO_LABEL") = vindex::no_label;
+  // The object registers the translator; the module keeps the type alive.
+  [[maybe_unused]] const nb::exception<InvalidArgument> invalid_argument(m, "InvalidArgument",
+                                                                         PyExc_ValueError);
+
+  nb::class_<Index>(m, "Index", index_doc)
+      .def(nb::new_([](std::size_t dims, const std::string& metric, std::size_t capacity,
+                       std::size_t max_links, std::size_t ef_construction, std::uint64_t seed) {
+             return Index({.dims = dims,
+                           .metric = vindex::parse_metric(metric),
+                           .m = max_links,
+                           .ef_construction = ef_construction,
+                           .capacity = capacity,
+                           .seed = seed});
+           }),
+           "dims"_a, "metric"_a = "l2", nb::kw_only(), "capacity"_a, "M"_a = 16,
+           "ef_construction"_a = 200, "seed"_a = 100)
+      // nb::sig: the arguments are taken as objects (see as_array), the stub should say arrays.
+      .def("add", &add, "vectors"_a.none(), "ids"_a = nb::none(), "threads"_a = 1, add_doc,
+           nb::sig("def add(self, vectors: numpy.ndarray, ids: numpy.ndarray | None = None, "
+                   "threads: int = 1) -> None"))
+      .def("search", &search, "queries"_a.none(), "k"_a, "ef"_a, "threads"_a = 1, search_doc,
+           nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1) "
+                   "-> tuple[numpy.ndarray, numpy.ndarray]"))
+      .def("__len__", &Index::size)
+      .def_prop_ro("dims", &Index::dims)
+      .def_prop_ro("metric", [](const Index& index) { return vindex::to_string(index.metric()); })
+      .def_prop_ro("capacity", &Index::capacity);
+}

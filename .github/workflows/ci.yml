@@ -12,7 +12,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
       - run: cmake --preset dev
-      - run: make lint   # clang-format + clang-tidy (pinned LLVM via uv) + ruff in bench/
+      - run: make lint   # clang-format + clang-tidy (pinned LLVM via uv) + ruff in bench/ and python/
 
   test:
     strategy:
@@ -94,6 +94,50 @@ jobs:
         run: ./scripts/fetch_data.sh siftsmall
       - run: cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan --timeout 600
 
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest }
+          - { os: ubuntu-24.04-arm }
+          - { os: ubuntu-latest, sanitize: "address,undefined" }
+    runs-on: ${{ matrix.os }}
+    env:
+      VINDEX_REQUIRE_DATA: "1"   # the siftsmall test fails instead of skipping
+      # uv's own Python: the runner's system one may lack the headers the extension needs.
+      UV_PYTHON: "3.12"
+      UV_PYTHON_PREFERENCE: only-managed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Cache siftsmall
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: data-siftsmall-${{ hashFiles('scripts/checksums.txt') }}
+      - name: Fetch siftsmall
+        run: ./scripts/fetch_data.sh siftsmall
+      - name: Build and test
+        if: ${{ !matrix.sanitize }}
+        timeout-minutes: 20
+        run: make test-py
+      # Python isn't instrumented, so the ASan runtime is preloaded, with libstdc++ so that ASan
+      # finds __cxa_throw. Leak detection is off because CPython leaves memory allocated at exit.
+      - name: Build and test under ASan + UBSan
+        if: ${{ matrix.sanitize }}
+        timeout-minutes: 30
+        env:
+          SKBUILD_CMAKE_DEFINE: VINDEX_SANITIZE=${{ matrix.sanitize }}
+        run: |
+          make py release
+          cd python
+          LD_PRELOAD="$(g++ -print-file-name=libasan.so) $(g++ -print-file-name=libstdc++.so)" \
+            ASAN_OPTIONS=detect_leaks=0 .venv/bin/python -m pytest -q
+
   bench-harness:
     runs-on: ubuntu-latest
     env:
@@ -128,6 +172,12 @@ jobs:
       - name: Build vindex-bench (release)
         working-directory: .
         run: cmake --preset release && cmake --build --preset release --target vindex-bench
+      # The Python adapter gives the same recall as vindex-bench. `--with` builds the bindings.
+      - name: Python adapter against vindex-bench
+        timeout-minutes: 20
+        env:
+          VINDEX_REQUIRE_PY: "1"
+        run: uv run --with ../python pytest -q tests/test_run_vindex_py.py
       # Exit 3 (drift flagged) is accepted here: shared runners are noisy. The file is still
       # written and analyze.py labels it not citable. Exit 1 or 2 fails the job.
       - name: Smoke sweep + analysis

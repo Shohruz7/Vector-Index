@@ -128,9 +128,12 @@ if(VINDEX_BUILD_TESTS)
     tests/hnsw_stats_test.cpp
     tests/concurrency_test.cpp
     tests/recall_hnsw_siftsmall_test.cpp
+    tests/parallel_for_test.cpp
   )
-  # Tests may include internal headers (src/), e.g. the distance kernels.
-  target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  # Tests may include internal headers (src/), e.g. the distance kernels, and the bindings' worker
+  # loop (python/src/).
+  target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/python/src)
   target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
   target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_options GTest::gtest_main
