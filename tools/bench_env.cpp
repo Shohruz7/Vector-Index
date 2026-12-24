@@ -178,10 +178,14 @@ ProcessMemory process_memory() {
   std::ifstream status("/proc/self/status");
   std::string key;
   while (status >> key) {
-    auto* field = key == "VmRSS:"     ? &out.resident_bytes
-                  : key == "RssAnon:" ? &out.anonymous_bytes
-                  : key == "RssFile:" ? &out.file_backed_bytes
-                                      : nullptr;
+    std::optional<std::size_t>* field = nullptr;
+    if (key == "VmRSS:") {
+      field = &out.resident_bytes;
+    } else if (key == "RssAnon:") {
+      field = &out.anonymous_bytes;
+    } else if (key == "RssFile:") {
+      field = &out.file_backed_bytes;
+    }
     std::size_t kib = 0;
     if (field != nullptr && status >> kib) {
       *field = kib * 1024;
