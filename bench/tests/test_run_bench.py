@@ -130,6 +130,7 @@ def test_success_uploads_result_then_status_and_shuts_down(machine: Machine) -> 
         "commit": machine.env["COMMIT"],
         "label": "c7i.2xlarge",
         "result": "sweep-result.json",
+        "kept": False,
     }
     assert shutdowns(calls) == ["shutdown -P +5"]
     assert [c for c in calls if c.startswith("fetch_data")] == [
@@ -165,6 +166,7 @@ def test_only_a_failed_unit_is_retried_and_only_once(
 def test_a_result_that_cannot_be_uploaded_keeps_the_machine_up(machine: Machine) -> None:
     done, calls = machine.run(FAKE_AWS_FAIL="sweep-result.json")
     assert machine.status()["result"] is None
+    assert machine.status()["kept"] is True
     assert not shutdowns(calls)
     assert (machine.root / "work/out/sweep-result.json").exists()
     assert "stays in" in done.stdout

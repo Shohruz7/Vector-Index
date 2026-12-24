@@ -36,7 +36,7 @@ upload() { # upload <file> <name>
 
 # Runs on every exit. status.json goes last: cloud.py reads it as "this machine is finished".
 finish() {
-  local code=$? result result_name=null stuck=0
+  local code=$? result result_name=null stuck=0 kept=false
   set +e
   result=$(find "$WORK_DIR/out" -name '*.json' | head -n 1)
   if [[ -d "$WORK_DIR/repo/bench/work" ]]; then
@@ -52,8 +52,9 @@ finish() {
   fi
   echo "finished with exit code $code"
   upload "$LOG" run.log
-  printf '{"exit_code": %d, "commit": "%s", "label": "%s", "result": %s}\n' \
-    "$code" "$COMMIT" "$LABEL" "$result_name" >"$WORK_DIR/status.json"
+  [[ $stuck == 1 ]] && kept=true # tells cloud.py not to destroy this machine
+  printf '{"exit_code": %d, "commit": "%s", "label": "%s", "result": %s, "kept": %s}\n' \
+    "$code" "$COMMIT" "$LABEL" "$result_name" "$kept" >"$WORK_DIR/status.json"
   upload "$WORK_DIR/status.json" status.json
   tail -n 100 "$LOG" >&3
   if [[ $stuck == 1 ]]; then
