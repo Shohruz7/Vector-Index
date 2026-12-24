@@ -1,6 +1,6 @@
 # M10: what was built (Python bindings, wheels, RAG demo)
 
-Branch `task/M10-python-bindings` · task file `docs/tasks/M10.md`, plans `M10a-plan.md` and `M10b-plan.md` · ADR 0013 (new), 0011 (corrected) · status: **ready for PR**, not pushed
+Branch `task/M10-python-bindings` · task file `docs/tasks/M10.md`, plans `M10a-plan.md` and `M10b-plan.md` · ADR 0013 (new), 0011 (corrected) · status: **PR #17 open**
 
 ## The pieces
 | Piece | Where | What it does |

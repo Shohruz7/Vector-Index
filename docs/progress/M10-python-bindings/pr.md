@@ -17,22 +17,20 @@
 Nothing in `src/` or `include/` changed.
 
 ## How it was tested
-See `results.md` in this folder. `make lint`, `make test` and `make test-tsan` pass on the Mac with `origin/main` merged. In Docker: pytest under ASan + UBSan on aarch64, and both Linux wheels (x86_64 under emulation).
+See `results.md` in this folder. `make lint`, `make test` and `make test-tsan` pass on the Mac with `origin/main` (M7 and M12b included) merged. In Docker: pytest under ASan + UBSan on aarch64, and both Linux wheels (x86_64 under emulation).
 
-**Not tested yet, only GitHub can show it:** `release.yml` and the new CI steps have never run there. That includes the sanitizer job on x86, and `make lint` on Ubuntu with the bindings.
+On GitHub: all three wheels, the Python tests on x86_64 and aarch64, the sanitizer job and the harness adapter pass. The macOS wheel is built on `macos-26`, because AppleClang 17 on `macos-15` hides `std::jthread`.
+
+**Not tested:** publishing. It runs only on a `v*` tag.
 
 ## Acceptance criteria
-`docs/tasks/M10.md`: four are open, all waiting for GitHub:
-- the `python` job on x86_64, on aarch64 and under the sanitizers;
-- `make lint` and `make test` in CI;
-- the three wheels built by `release.yml`;
-- the harness adapter in CI.
+`docs/tasks/M10.md`: all ticked.
 
 ## Review closely
 1. `view`, `as_array` and `to_numpy` in `python/src/bindings.cpp`: memory coming in and going out.
 2. `for_each_row` in the same file: the only place the GIL is released.
-3. `LICENSE` and the name `vindex-hnsw`: chosen by the agent. Confirm them before pushing.
+3. `LICENSE` and the name `vindex-hnsw`: chosen by the agent. Confirm them before the first release.
 
 ## After merging
 - Update `docs/PROGRESS.md` (not edited here because other tasks are active): M10 done, `quant` in Python follows M7, ADR 0013 in the decision log.
-- Before the first `v*` tag, start `release.yml` by hand once and check all three wheels.
+- After the first `v*` tag, check the release page: publishing has never run.
