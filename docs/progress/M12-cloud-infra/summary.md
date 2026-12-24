@@ -1,6 +1,6 @@
 # M12a: what was built (cloud benchmark infrastructure)
 
-Branch `task/M12-cloud-infra` · task file `docs/tasks/M12.md` · ADR 0014 (new), 0010 · status: **M12a done, nothing deployed**. M12b (first deploy and final runs) waits for M7.
+Branch `task/M12-cloud-infra` · task file `docs/tasks/M12.md` · ADR 0014 (new), 0010 · status: **M12a merged (PR #13, 2026-12-23), nothing deployed**. M12b (first deploy and final runs) waits for M7.
 
 ## The pieces
 | Piece | Where | What it does |
