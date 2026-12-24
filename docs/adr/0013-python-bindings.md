@@ -88,6 +88,7 @@ A1 and B1 are the only pair that never copies the input, and A1 leaves M7's file
 **Build**
 - `python/CMakeLists.txt` includes the repo root with tests off and position-independent code on. Shared build files barely change.
 - The library is a normal optimised target. nanobind's size optimisation applies to the binding module; check in M10a that it doesn't reach the library.
+- The distribution is called `vindex-hnsw` and imported as `vindex`, because PyPI's `vindex` is an unrelated project. (Added 2026-12-23 after the M10b review.)
 - Wheels only, no source distribution, because `python/` builds from files above it.
 
 ## Consequences

@@ -16,3 +16,7 @@ On 2026-12-23 the human gave standing approval for this milestone: the agent app
 | Agent | `release.yml` also runs on pull requests that touch packaging files | GitHub offers manual runs only once a workflow is on `main`, so the wheels couldn't be tested before merging |
 | Agent | macOS wheels need macOS 14.0 or later | `std::format` needs 13.3 or 13.4 depending on Xcode; 14.0 is clear of both |
 | Agent | Harness runs from Python are named `vindex-py` and stay out of `sweep.py` | They can't be mistaken for `vindex-bench` numbers, which stay the only ones used for claims |
+| Agent | **Distribution renamed to `vindex-hnsw`**, still imported as `vindex` | PyPI's `vindex` is an unrelated project. The first version of the demo listed that name and downloaded it (see [review](review.md)). `vindex-hnsw` had no release on PyPI on 2026-12-23 |
+| Agent | `ids=None` keeps C++'s rule (`len(index)` + row); collisions are documented, not prevented | Reserving ranges needs state the C++ index doesn't have. A collision raises an error, it never overwrites |
+| Agent | The demo's passage limit stays at 200 words | Set before the first run. 150 fits the model better but makes one of the 8 questions miss; picking a number to pass the check would make the check meaningless |
+| Agent | cibuildwheel pinned by commit, and `release.yml` also runs when `src/` or `include/` change | It builds published binaries; library changes can break the wheels |
