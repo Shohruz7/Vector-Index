@@ -1,6 +1,6 @@
 # M7: what was built (int8 quantization, exact re-rank)
 
-Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new), 0002 and 0003 (one line each) · status: **code done, measurements pending** (not pushed, no CI run yet)
+Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new), 0002 and 0003 (one line each) · status: **code done, measurements pending** (PR #15, CI green on 899e0b1)
 
 ## The pieces
 | Piece | Where | What it does |
@@ -17,7 +17,7 @@ Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new)
 |---|---|
 | ADR 0004 accepted, SPEC §6.3 updated first | commit de20b6d |
 | int8 kernels equal scalar exactly; no overflow at 33,286 dims; no read past the end | `KernelTest.Int8*` |
-| int8 tests on AVX2, NEON, AVX-512; symbol check | NEON and AVX2 ran locally; **AVX-512 and the symbol check need CI** |
+| int8 tests on AVX2, NEON, AVX-512; symbol check | CI on PR #15: AVX2, NEON, AVX-512 under SDE, symbol check |
 | Round-trip error at most half a step | `ScalarQuantizerProperty.RoundTripErrorIsAtMostHalfAStep` |
 | Code search with `ef >= size` equals brute force over codes | `CodeSearch.ExhaustiveEfEqualsBruteForceOverCodes`, `QuantizedIndex.SearchWithoutRerank*` |
 | f32 unchanged | graph digest and recall 0.969 in `RecallHnswSiftsmall`; callgrind gate on Linux arm64 within 5% |
@@ -27,4 +27,4 @@ Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new)
 | A failed quantize leaves the index unchanged | `Quantize.AFailedWriteLeavesTheIndexUsable` (bad path, short write); out of memory is covered by the order of steps only, **not tested** |
 | Concurrent searches, TSan | `ConcurrentSearch.QuantizedSearches*`, `make test-tsan` |
 | SIFT1M §12.3 table, "4×" wording, equal-recall QPS | **pending** the SIFT1M run ([results.md](results.md)) |
-| `make lint` and `make test` pass in CI | pass locally; **CI needs a push** |
+| `make lint` and `make test` pass in CI | pass in CI on PR #15 |
