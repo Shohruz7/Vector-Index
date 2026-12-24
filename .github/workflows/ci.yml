@@ -105,6 +105,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VINDEX_REQUIRE_DATA: "1"   # the siftsmall test fails instead of skipping
+      # uv's own Python: the runner's system one may lack the headers the extension needs.
+      UV_PYTHON: "3.12"
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -169,6 +172,12 @@ jobs:
       - name: Build vindex-bench (release)
         working-directory: .
         run: cmake --preset release && cmake --build --preset release --target vindex-bench
+      # The Python adapter gives the same recall as vindex-bench. `--with` builds the bindings.
+      - name: Python adapter against vindex-bench
+        timeout-minutes: 20
+        env:
+          VINDEX_REQUIRE_PY: "1"
+        run: uv run --with ../python pytest -q tests/test_run_vindex_py.py
       # Exit 3 (drift flagged) is accepted here: shared runners are noisy. The file is still
       # written and analyze.py labels it not citable. Exit 1 or 2 fails the job.
       - name: Smoke sweep + analysis
