@@ -24,7 +24,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M8a** (2026-12-24, PR #21 merged): `Index::save` and `Index::load` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, and loader fuzzing in CI. See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 
 ## Next
-1. **M8b**: mapped open, Python `save`/`load`, SIFT1M start-up times. Then M9 and M11.
+1. **M8b**: done on its branch, waiting for the PR and CI ([results](progress/M8-persistence/results.md)). Then M9 and M11.
 2. **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -57,6 +57,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-24 | M8: `load()` checks everything; `open_mmap()` skips only the f32 rows' checksum, maps only those rows and is read-only. Format version 1 has no tombstones or metadata; M9 adds them as version 2, and readers reject newer versions | [0007](adr/0007-on-disk-format.md) (accepted) |
 
 ## Open questions for the human
+- **M8/M11:** a cold SIFT1M start takes 0.578 s to the first result with `open_mmap()` (f32, Mac, indicative, `bench/results/startup-sift1m-20261225-1ebbf82.json`). Is that enough for the optional "cold start in X ms" claim, or should M11 also map the links?
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
 - Local benchmarks: the Mac failed the drift check three times (up to 2× speed swings, AC, Low Power Mode off, idle overnight). Are Mac numbers acceptable as indicative only until M12, or should M12 move earlier for anything citable? (Assumed: indicative until M12.)

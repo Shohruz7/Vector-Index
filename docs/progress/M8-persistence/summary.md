@@ -31,7 +31,7 @@ Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks
 
 # M8b: mapped open, Python, start-up measurements
 
-Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: code done; the SIFT1M run and CI are still open.
+Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: done locally; CI is still open.
 
 ## The pieces
 | Piece | Where | What it does |
@@ -50,5 +50,5 @@ Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: code d
 | Survives its file being replaced | `SaveLoad.AMappedIndexSurvivesItsFileBeingReplaced`, `AnIndexOpenedFromALeftoverTmpCanBeSaved` |
 | Callgrind within 5%, same siftsmall ids | [results.md](results.md), `RecallHnswSiftsmall` |
 | Python round trip and errors | `python/tests/test_index.py` |
-| SIFT1M run | open |
+| SIFT1M run | [results.md](results.md) |
 | `make lint` and `make test` in CI | open |

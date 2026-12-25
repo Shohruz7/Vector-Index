@@ -37,3 +37,4 @@
 
 ## Later
 - Mapping the links too, if the measured start-up is too slow for M11.
+- Reading the f32 rows ahead in the background after `open_mmap()`: the first 1,000 queries after a cold start take about a second.
