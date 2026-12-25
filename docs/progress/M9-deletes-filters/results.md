@@ -34,3 +34,6 @@ The drop in search was not investigated; the likely cause is different inlining.
 
 ## Loader fuzzing
 One minute of `vindex-fuzz-load` under ASan + UBSan (clang 18, Ubuntu 24.04 arm64 container), with version 1 and 2 seeds: 187,073 inputs, no findings. The target now also removes and compacts. The 10-minute run is nightly CI's.
+
+## Stress test
+`ConcurrencyStress.*` under ThreadSanitizer for 10 minutes on the Mac, with searches, adds, removes and re-adds on one index: 21,619 rounds and 7,241,499 searches, no reports. The nightly CI run on Linux is still open.
