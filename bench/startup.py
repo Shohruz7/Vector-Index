@@ -65,10 +65,10 @@ def sudo_session() -> Iterator[None]:
 
 
 def table(runs: list[dict]) -> str:
-    """Medians over the samples of each kind of start."""
+    """Medians over the samples of each kind of start. The faults show whether cold was cold."""
     header = (
         f"{'file':5} {'open':5} {'cache':5} {'open s':>9} {'1st result s':>13} "
-        f"{'first queries s':>16} {'QPS after':>10}"
+        f"{'first queries s':>16} {'faults: open':>13} {'queries':>8} {'QPS after':>10}"
     )
     rows = [header]
     groups: dict[tuple[str, str, str], list[dict]] = {}
@@ -83,6 +83,8 @@ def table(runs: list[dict]) -> str:
             f"{statistics.median(o['seconds'] for o in opens):9.4f} "
             f"{statistics.median(o['first_result_seconds'] for o in opens):13.4f} "
             f"{statistics.median(o['first_queries']['seconds'] for o in opens):16.4f} "
+            f"{statistics.median(o['pages']['major_faults'] for o in opens):13.0f} "
+            f"{statistics.median(o['first_queries']['pages']['major_faults'] for o in opens):8.0f} "
             f"{statistics.median(r['points'][0]['qps']['median'] for r in group):10.0f}"
         )
     return "\n".join(rows)
@@ -125,7 +127,6 @@ def measure(a: argparse.Namespace, caches: tuple[str, ...]) -> int:
                     ["--build", "--preset", "release", "--target", "vindex-bench"]):  # fmt: skip
             subprocess.run(["cmake", *cmd], cwd=envinfo.REPO, check=True, stdout=subprocess.DEVNULL)
     binary = (a.vindex_bench or envinfo.REPO / "build/release/vindex-bench").resolve()
-    host = envinfo.host_info("none (macOS QoS user-interactive)", cpu=0)
     with tempfile.TemporaryDirectory(prefix="startup-", dir=a.work_root) as tmp:
         work = Path(tmp)
 
@@ -143,8 +144,10 @@ def measure(a: argparse.Namespace, caches: tuple[str, ...]) -> int:
             return doc
 
         build = run("build", *BUILD, "--quant", "int8", *INT8, "--save-index", str(work))
+        host = envinfo.host_info(build["env"]["pinning"])
+        # The build's points: f32, then int8, as in FILES.
+        recall = {file: p["recall_at_k"] for file, p in zip(FILES, build["points"], strict=True)}
         runs = []
-        recall: dict[str, float] = {}
         # Every kind of start once per round, so that a slow spell doesn't hit only one of them.
         for i in range(a.samples):
             for cache in caches:
@@ -156,8 +159,8 @@ def measure(a: argparse.Namespace, caches: tuple[str, ...]) -> int:
                                   "--open-index", str(path), "--open-mode", mode)  # fmt: skip
                         doc["open"]["cache"] = cache
                         [point] = doc["points"]
-                        if recall.setdefault(file, point["recall_at_k"]) != point["recall_at_k"]:
-                            raise ValueError(f"{file}: recall differs between starts")
+                        if recall[file] != point["recall_at_k"]:
+                            raise ValueError(f"{file} {mode}: recall differs from the build's")
                         runs.append(doc)
     doc = {
         "schema_version": 2,

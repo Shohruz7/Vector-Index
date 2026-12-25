@@ -572,6 +572,9 @@ nlohmann::json run_document(const BenchArgs& args, const nlohmann::json& env,
 nlohmann::json run_opened(const BenchArgs& args, const fs::path& path, const nlohmann::json& env) {
   using Core = detail::IndexCore<DefaultGraph>;
   const DatasetFiles files = resolve_dataset(args.dataset, args.data_dir);
+  if (files.hdf5) {
+    (void)load_hdf5_f32(files.base, "train");  // throws a clear error until the reader exists
+  }
   const Queries queries = load_queries(files, std::nullopt, args);  // before the clock starts
   const bool mmap = args.open_mode == "mmap";
   const std::size_t n_first = std::min<std::size_t>(1000, queries.vectors.rows());
@@ -590,6 +593,13 @@ nlohmann::json run_opened(const BenchArgs& args, const fs::path& path, const nlo
   }
   if (!index.quantized() && args.rerank_k != std::vector<std::size_t>{0}) {
     throw InvalidArgument("--rerank-k: the index in --open-index is not int8");
+  }
+  // An fvecs row is its length and its values.
+  const std::size_t n_base =
+      fs::file_size(files.base) / (sizeof(std::int32_t) + (index.params().dims * sizeof(float)));
+  if (index.stats().size != n_base) {
+    throw InvalidArgument(std::format("--open-index: {} has {} vectors, but {} has {}",
+                                      path.string(), index.stats().size, files.name, n_base));
   }
   const std::size_t rerank_k = args.rerank_k.front();
   const PageIns before_queries = page_ins();

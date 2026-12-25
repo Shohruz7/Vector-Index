@@ -301,10 +301,14 @@ def _extras_problems(c: _Checker, doc: dict) -> None:
         cfg, env = run.get("config"), run.get("env")
         if _obj(cfg):
             c.need(cfg, "build_threads", lambda x: _int(x) and x >= 1, f"{where}.config")
-        if _obj(env) and _obj(doc.get("env")):
-            for key in ("git_commit", "git_dirty"):
-                if env.get(key) != doc["env"].get(key):
-                    c.errs.append(f"{where}.env.{key}: differs from $.env.{key}")
+        _same_commit(c, doc, env, where)
+
+
+def _same_commit(c: _Checker, doc: dict, env: object, where: str) -> None:
+    if _obj(env) and _obj(doc.get("env")):
+        for key in ("git_commit", "git_dirty"):
+            if env.get(key) != doc["env"].get(key):
+                c.errs.append(f"{where}.env.{key}: differs from $.env.{key}")
 
 
 def _startup_problems(c: _Checker, doc: dict) -> None:
@@ -316,6 +320,7 @@ def _startup_problems(c: _Checker, doc: dict) -> None:
     if isinstance(build, dict):
         c.errs += [f"$.build: {e}" for e in problems(build)]
         c.need(build, "saved", _obj, "$.build")
+        _same_commit(c, doc, build.get("env"), "$.build")
     runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
     for i, run in enumerate(runs if isinstance(runs, list) else []):
         where = f"$.runs[{i}]"
@@ -324,6 +329,7 @@ def _startup_problems(c: _Checker, doc: dict) -> None:
             continue
         c.errs += [f"{where}: {e}" for e in problems(run)]
         c.need(run["open"], "cache", lambda x: x in ("cold", "warm"), f"{where}.open")
+        _same_commit(c, doc, run.get("env"), where)
 
 
 def _session_problems(c: _Checker, doc: dict) -> None:

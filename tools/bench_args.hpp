@@ -49,9 +49,9 @@ struct BenchArgs {
 /// Parses arguments (without argv[0]). Throws vindex::InvalidArgument with a message naming the
 /// offending flag on unknown flags, missing values, malformed numbers, threads/k/runs == 0, a
 /// missing --dataset, an unknown --algorithm, or (for hnsw) threads > 1, m < 2, an empty or
-/// zero ef list, an ef below k, --rerank-k without --quant int8, or a re-rank depth that is
-/// repeated or between 1 and k - 1. With --open-index the file fixes how the index was built, so
-/// the flags that say so are rejected too.
+/// zero ef list, an ef below k, --rerank-k without --quant int8 or --open-index, or a re-rank depth
+/// that is repeated or between 1 and k - 1. With --open-index the file fixes how the index was
+/// built, so the flags that say so are rejected too.
 [[nodiscard]] BenchArgs parse_args(std::span<const std::string_view> args);
 
 [[nodiscard]] std::string usage();

@@ -470,6 +470,8 @@ TEST_F(BenchHnswRunTest, OpenIndexRejectsWhatDoesNotFit) {
   a.open_index = dir() / "f32.vidx";
   a.rerank_k = {50};
   EXPECT_THROW((void)vindex::bench::run_hnsw(a, env), vindex::InvalidArgument);  // not int8
+  a.rerank_k = {0};
+  EXPECT_THROW((void)vindex::bench::run_hnsw(a, env), vindex::InvalidArgument);  // 0 vectors
   a.open_index = dir() / "missing.vidx";
   EXPECT_THROW((void)vindex::bench::run_hnsw(a, env), vindex::IoError);
 }
