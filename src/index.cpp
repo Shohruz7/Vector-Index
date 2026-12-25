@@ -4,12 +4,17 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "index_core.hpp"
 #include "index_internal.hpp"
+#include "persist/index_file.hpp"
+#include "vindex/error.hpp"
 
 namespace vindex {
 
@@ -17,6 +22,7 @@ struct Index::Impl : detail::IndexCore<DefaultGraph> {
   using IndexCore::IndexCore;
 };
 
+Index::Index(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 Index::Index(const IndexParams& params) : impl_(std::make_unique<Impl>(params)) {}
 
 Index::~Index() = default;
@@ -44,6 +50,17 @@ SearchResult Index::search(const Matrix<float>& queries, std::size_t k, std::siz
 }
 
 void Index::quantize(const std::filesystem::path& path) { impl_->quantize(path); }
+
+void Index::save(const std::filesystem::path& path) const { impl_->save(path); }
+
+Index Index::load(const std::filesystem::path& path) {
+  try {
+    return Index(std::make_unique<Impl>(persist::IndexFile(path)));
+  } catch (const std::length_error&) {  // from std::vector: a size no allocator can give
+    throw FormatError(std::format("{}: header: the capacity is too large", path.string()));
+  }
+}
+
 bool Index::quantized() const noexcept { return impl_->quantized(); }
 IndexMemory Index::memory() const { return impl_->memory(); }
 

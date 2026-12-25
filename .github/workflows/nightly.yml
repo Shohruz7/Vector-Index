@@ -1,4 +1,4 @@
-# Slow checks that don't fit in a PR run (SPEC §8.3). M8 adds loader fuzzing, M11 crash recovery.
+# Slow checks that don't fit in a PR run (SPEC §8.3). M11 adds crash recovery.
 name: nightly
 on:
   schedule:
@@ -19,3 +19,25 @@ jobs:
         run: |
           build/tsan/vindex_tests --gtest_filter='ConcurrencyStress.*' | tee stress.log
           grep -E '\[stress\] [1-9][0-9]* rounds' stress.log   # an empty filter passes too
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { CC: clang, CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load
+      - name: Fuzz Index::load for 10 minutes under ASan + UBSan
+        run: |
+          mkdir corpus && cp tests/data/*.vidx corpus/
+          build/fuzz/vindex-fuzz-load -max_total_time=600 -max_len=16384 -print_final_stats=1 corpus
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-findings
+          path: |
+            crash-*
+            leak-*
+            oom-*
+            timeout-*

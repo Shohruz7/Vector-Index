@@ -26,8 +26,10 @@
 
 #include "distance/distance.hpp"
 #include "graph_invariants.hpp"
+#include "index_files.hpp"
 #include "index_internal.hpp"
 #include "quant/scalar_quantizer.hpp"
+#include "temp_dir.hpp"
 #include "test_data.hpp"
 #include "vindex/data.hpp"
 #include "vindex/index.hpp"
@@ -137,6 +139,16 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   // One thread must keep building exactly the graph it built before M6 (recorded at 35c4a6f).
   EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(index)), 6757497226474417450U);
 
+  // M8: a saved and reloaded index is the same graph and gives the same results.
+  const vindex::test::TempDir saved;
+  index.save(saved.file("siftsmall.vidx"));
+  {
+    const vindex::Index loaded = vindex::Index::load(saved.file("siftsmall.vidx"));
+    EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(loaded)), 6757497226474417450U);
+    EXPECT_EQ(vindex::test::index_diff(index, loaded, queries), "");
+    EXPECT_NEAR(recall_at(loaded, queries, gt, asserted_ef), 0.969, 1e-9);
+  }
+
   // M7a: the same graph searched over int8 codes (ADR 0004).
   const auto& graph = vindex::IndexInternals::graph(index);
   const auto& vectors = vindex::IndexInternals::vectors(index);
@@ -178,6 +190,10 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
         std::format(" rerank_k={}:{:.3f}", rerank_k, recall_at(index, queries, gt, 64, rerank_k));
   }
   std::cout << std::format("[int8] recall@10 at ef=64 (f32 {:.3f}){}\n", f32_at_64, rerank_curve);
+  index.save(saved.file("siftsmall-int8.vidx"));
+  EXPECT_EQ(vindex::test::index_diff(index, vindex::Index::load(saved.file("siftsmall-int8.vidx")),
+                                     queries),
+            "");
   EXPECT_GE(recall_at(index, queries, gt, 64, 50), f32_at_64 - 0.005);
   EXPECT_GE(recall_at(index, queries, gt, 128, 50), f32_at_128 - 0.005);
 }

@@ -78,7 +78,7 @@ struct SearchStats {
 /// the graph's tree and level arrays, and search scratch.
 struct IndexMemory {
   std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 after quantize()
-  std::size_t f32_file_bytes = 0;  // the mapped scratch file; 0 before quantize()
+  std::size_t f32_file_bytes = 0;  // mapped from a file; 0 before quantize()
   std::size_t code_bytes = 0;      // size x padded int8 row; 0 before quantize()
   std::size_t link_bytes = 0;      // neighbour lists
 };
@@ -167,6 +167,31 @@ class Index {
   [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
                                                   std::size_t ef, std::size_t rerank_k) const;
 
+  /// Writes the index to one file (ADR 0007), replacing what is at `path` all at once: a crash or
+  /// a power cut leaves the old file or the new one, never a mix. Writes `<path>.tmp` first, so the
+  /// disk needs room for both; a .tmp left behind by a crash is overwritten by the next save().
+  /// Searches continue meanwhile, and writers wait. A quantized index saves its codes and its f32
+  /// vectors.
+  ///
+  /// Don't run two saves to the same path at once. A symlink at `path` is replaced, not followed.
+  ///
+  /// Throws IoError or std::bad_alloc. The old file is then unchanged, unless the message says that
+  /// the directory sync failed: the new file is then in place, but a power cut may undo that.
+  void save(const std::filesystem::path& path) const;
+
+  /// Reads an index that save() wrote and checks all of it: checksums, and everything searches and
+  /// inserts rely on. An f32 index accepts inserts again; built on one thread, it grows into the
+  /// same graph as if it had never been saved. A quantized index stays read-only and keeps its f32
+  /// vectors mapped from the file, like after quantize().
+  ///
+  /// Other programs must not change the file while this runs or while a quantized index from it
+  /// exists (replacing it, as save() does, is fine): a shortened file or a disk read error ends the
+  /// process with SIGBUS.
+  ///
+  /// Throws IoError, FormatError (not an index, damaged, or from a newer version; names the path
+  /// and the section) or std::bad_alloc.
+  [[nodiscard]] static Index load(const std::filesystem::path& path);
+
   /// Waits for add() and add_batch() calls in progress.
   [[nodiscard]] IndexMemory memory() const;
 
@@ -182,6 +207,7 @@ class Index {
 
  private:
   struct Impl;
+  explicit Index(std::unique_ptr<Impl> impl) noexcept;
   friend struct IndexInternals;  // read-only graph access for tests (src/index_internal.hpp)
   std::unique_ptr<Impl> impl_;
 };

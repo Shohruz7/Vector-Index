@@ -22,6 +22,9 @@ class LevelGenerator {
     return static_cast<std::size_t>(std::floor(-std::log(u) * ml_));
   }
 
+  /// Leaves the generator as if next() had been called n times.
+  void skip(std::uint64_t n) { rng_.discard(n); }
+
  private:
   std::mt19937_64 rng_;
   double ml_;

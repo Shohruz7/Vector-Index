@@ -223,6 +223,47 @@ class HnswGraph {
     raise_entry({id, level});
   }
 
+  /// Rebuilds a saved graph in this one, which must be new. Not thread-safe. `saved` was checked
+  /// before (persist::IndexFile); link() then continues as if the build had never stopped, unless
+  /// an insert had failed and given its id back.
+  template <class Saved>
+  void restore(const Saved& saved) {
+    assert(ids_end() == 0 && saved.count() <= params_.capacity);
+    const std::uint32_t n = saved.count();
+    if (n == 0) {
+      return;
+    }
+    std::size_t linked_nodes = 0;
+    std::vector<std::uint32_t> list;
+    for (std::uint32_t id = 0; id < n; ++id) {
+      const std::size_t level = saved.level(id);
+      links_.add_node(id, level);
+      levels_[id] = static_cast<std::uint8_t>(level);
+      parent_[id] = saved.parent(id);
+      if (!saved.linked(id)) {
+        children_[id].store(closed, std::memory_order_relaxed);
+        continue;
+      }
+      ++linked_nodes;
+      for (std::size_t lc = 0; lc <= level; ++lc) {
+        saved.neighbors(id, lc, list);
+        links_.reserve_neighbors(id, lc, list.size());
+        links_.replace_neighbors(id, lc, list);
+      }
+    }
+    for (std::uint32_t id = 0; id < n; ++id) {
+      if (parent_[id] != no_parent) {
+        children_[parent_[id]].fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+    level_gen_.skip(n);  // admit() draws one level per id
+    shared_->parent_fallbacks.store(saved.parent_fallbacks(), std::memory_order_relaxed);
+    shared_->size.store(linked_nodes, std::memory_order_relaxed);
+    shared_->ids.store(n, std::memory_order_release);
+    shared_->entry.store(pack({saved.entry_point(), saved.level(saved.entry_point())}),
+                         std::memory_order_release);
+  }
+
   /// What the plain search() counts with: nothing (tests assert this stays NoStats).
   using PlainStats = NoStats;
 

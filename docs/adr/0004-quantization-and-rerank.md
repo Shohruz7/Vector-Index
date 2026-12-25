@@ -51,6 +51,7 @@ With re-rank 50 or 100, every row reaches 1.0000.
 - The graph is built on f32 as today. `quantize(path)` then trains, encodes, writes the f32 rows to a file at `path`, maps it read-only and frees the heap copy.
 - The index is read-only afterwards: `add` and `add_batch` throw. Accepting new vectors would need them clamped to an old range, or everything re-encoded.
 - If any step fails, the index stays as it was.
+- A saved int8 index (M8, ADR 0007) holds the codes, scale, offset and f32 rows. After `Index::load()` the f32 rows stay mapped from the index file, which replaces the scratch file.
 - `quantize()` needs the index to be otherwise unused, like a move. Searches afterwards run concurrently, since nothing changes.
 
 **Re-rank**
