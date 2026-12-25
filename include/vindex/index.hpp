@@ -77,8 +77,8 @@ struct SearchStats {
 /// Bytes held by an Index's main components (Index::memory). Not included: labels, the label map,
 /// the graph's tree and level arrays, and search scratch.
 struct IndexMemory {
-  std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 after quantize()
-  std::size_t f32_file_bytes = 0;  // mapped from a file; 0 before quantize()
+  std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 if the vectors are in a file
+  std::size_t f32_file_bytes = 0;  // mapped from a file: quantized, or from open_mmap()
   std::size_t code_bytes = 0;      // size x padded int8 row; 0 before quantize()
   std::size_t link_bytes = 0;      // neighbour lists
 };
@@ -175,8 +175,10 @@ class Index {
   ///
   /// Don't run two saves to the same path at once. A symlink at `path` is replaced, not followed.
   ///
-  /// Throws IoError or std::bad_alloc. The old file is then unchanged, unless the message says that
-  /// the directory sync failed: the new file is then in place, but a power cut may undo that.
+  /// Throws IoError, std::bad_alloc, or FormatError if this index keeps its f32 vectors in a file
+  /// (open_mmap(), or load() of a quantized index) and they no longer match that file's checksum.
+  /// The old file is then unchanged, unless the message says that the directory sync failed: the
+  /// new file is then in place, but a power cut may undo that.
   void save(const std::filesystem::path& path) const;
 
   /// Reads an index that save() wrote and checks all of it: checksums, and everything searches and
@@ -191,6 +193,21 @@ class Index {
   /// Throws IoError, FormatError (not an index, damaged, or from a newer version; names the path
   /// and the section) or std::bad_alloc.
   [[nodiscard]] static Index load(const std::filesystem::path& path);
+
+  /// load(), but the f32 vectors, most of the file, stay in the file and are neither read nor
+  /// checked: the operating system reads each one when a search first needs it. So this returns
+  /// sooner and uses less memory, and the first searches are slower. Everything else is read and
+  /// checked as in load(), and undamaged files give the same results.
+  ///
+  /// If the f32 vectors in the file are damaged, searches may return wrong neighbours and
+  /// distances (never NaN), and save() throws. load() checks a file completely.
+  ///
+  /// The index is read-only: add(), add_batch() and quantize() throw InvalidArgument. As with a
+  /// quantized index from load(), other programs must not change the file while the index exists;
+  /// replacing it is fine.
+  ///
+  /// Throws what load() throws.
+  [[nodiscard]] static Index open_mmap(const std::filesystem::path& path);
 
   /// Waits for add() and add_batch() calls in progress.
   [[nodiscard]] IndexMemory memory() const;

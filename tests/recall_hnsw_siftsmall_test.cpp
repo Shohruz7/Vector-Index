@@ -147,6 +147,8 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
     EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(loaded)), 6757497226474417450U);
     EXPECT_EQ(vindex::test::index_diff(index, loaded, queries), "");
     EXPECT_NEAR(recall_at(loaded, queries, gt, asserted_ef), 0.969, 1e-9);
+    const vindex::Index mapped = vindex::Index::open_mmap(saved.file("siftsmall.vidx"));
+    EXPECT_EQ(vindex::test::index_diff(index, mapped, queries), "");
   }
 
   // M7a: the same graph searched over int8 codes (ADR 0004).
@@ -193,6 +195,9 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
   index.save(saved.file("siftsmall-int8.vidx"));
   EXPECT_EQ(vindex::test::index_diff(index, vindex::Index::load(saved.file("siftsmall-int8.vidx")),
                                      queries),
+            "");
+  EXPECT_EQ(vindex::test::index_diff(
+                index, vindex::Index::open_mmap(saved.file("siftsmall-int8.vidx")), queries),
             "");
   EXPECT_GE(recall_at(index, queries, gt, 64, 50), f32_at_64 - 0.005);
   EXPECT_GE(recall_at(index, queries, gt, 128, 50), f32_at_128 - 0.005);

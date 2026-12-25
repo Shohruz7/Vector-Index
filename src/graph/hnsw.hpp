@@ -395,7 +395,12 @@ class HnswGraph {
 
   template <RowSource Rows>
   [[nodiscard]] float dist_to(RowOf<Rows> q, std::uint32_t id, const Rows& vectors) const {
-    return distance::distance(params_.metric, q, vectors.row(id));
+    const float d = distance::distance(params_.metric, q, vectors.row(id));
+    if constexpr (requires { Rows::unchecked; }) {
+      // A NaN would break the ordering that the heaps and sorts rely on.
+      return std::isnan(d) ? std::numeric_limits<float>::infinity() : d;
+    }
+    return d;
   }
 
   [[nodiscard]] auto node_dist(const Matrix<float>& vectors) const {

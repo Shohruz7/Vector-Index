@@ -80,12 +80,12 @@ std::string part_at(const vindex::persist::Header& header, std::size_t at) {
   return "past the end";
 }
 
-/// "" if loading `bytes` throws a FormatError that names the file and `part`.
+/// "" if opening `bytes` throws a FormatError that names the file and `part`.
 std::string load_error(const fs::path& path, std::span<const std::byte> bytes,
-                       const std::string& part) {
+                       const std::string& part, Index (*open)(const fs::path&) = &Index::load) {
   write_bytes(path, bytes);
   try {
-    (void)Index::load(path);
+    (void)open(path);
   } catch (const FormatError& e) {
     const std::string_view what = e.what();
     return what.starts_with(path.string() + ": " + part) ? "" : "message: " + std::string(what);
@@ -107,12 +107,31 @@ TEST_P(SavedFile, EveryFlippedByteIsDetected) {
   }
 }
 
+TEST_P(SavedFile, AMappedOpenDetectsEveryFlippedByteOutsideTheRows) {
+  const TempDir dir;
+  small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
+  auto bytes = read_bytes(dir.file("a.vidx"));
+  const auto header = vindex::persist::decode_header(bytes, "a.vidx");
+  const auto rows = header.section(vindex::persist::SectionId::vectors);
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    const bool in_rows = i >= rows.offset && i < rows.offset + rows.length;
+    const std::byte flip{static_cast<unsigned char>(1U << (i % 8))};
+    bytes[i] ^= flip;
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), bytes, part_at(header, i), &Index::open_mmap),
+              in_rows ? "it loaded" : "")
+        << "byte " << i;
+    bytes[i] ^= flip;
+  }
+}
+
 TEST_P(SavedFile, EveryTruncationIsDetected) {
   const TempDir dir;
   small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
   const auto bytes = read_bytes(dir.file("a.vidx"));
   for (std::size_t size = 0; size < bytes.size(); ++size) {
-    ASSERT_EQ(load_error(dir.file("bad.vidx"), std::span(bytes).first(size), "header: "), "")
+    const auto cut = std::span(bytes).first(size);
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), cut, "header: "), "") << "cut to " << size;
+    ASSERT_EQ(load_error(dir.file("bad.vidx"), cut, "header: ", &Index::open_mmap), "")
         << "cut to " << size;
   }
 }
@@ -208,6 +227,27 @@ TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
 }
 
 // ---- concurrency (also under TSan) ----
+
+TEST(SaveConcurrency, ManyThreadsSearchOneMappedIndex) {
+  const TempDir dir;
+  for (const bool int8 : {false, true}) {
+    const Index index = small_index(int8, dir.file("scratch"));
+    index.save(dir.file("a.vidx"));
+    const Index mapped = Index::open_mmap(dir.file("a.vidx"));
+    const Matrix<float> queries = small_integers(20, dims, 7);
+    std::array<std::string, 4> diffs;
+    {
+      std::vector<std::jthread> threads;
+      threads.reserve(diffs.size());
+      for (std::string& diff : diffs) {
+        threads.emplace_back([&] { diff = index_diff(index, mapped, queries); });
+      }
+    }
+    for (const std::string& diff : diffs) {
+      EXPECT_EQ(diff, "");
+    }
+  }
+}
 
 /// Searches for data.row(0) and compares every distance with the exact one.
 template <class AnyIndex>

@@ -4,6 +4,7 @@
 // them on the heap: either the scratch file quantize() writes, or the rows of a saved index (ADR
 // 0007).
 
+#include <cassert>
 #include <cstddef>
 #include <filesystem>
 #include <span>
@@ -12,6 +13,22 @@
 #include "vindex/matrix.hpp"
 
 namespace vindex::persist {
+
+/// The rows of a MappedRows for the graph's search (a graph::RowSource). Nothing has checked their
+/// values, so the search has to expect a NaN distance. Valid while the MappedRows is.
+struct RowView {
+  static constexpr bool unchecked = true;
+
+  std::span<const float> data;  // padding included
+  std::size_t stride = 0;
+  std::size_t dims = 0;
+
+  /// Precondition (asserted): row i exists.
+  [[nodiscard]] std::span<const float> row(std::size_t i) const noexcept {
+    assert((i + 1) * stride <= data.size());
+    return data.subspan(i * stride, dims);
+  }
+};
 
 class MappedRows {
  public:
@@ -33,6 +50,9 @@ class MappedRows {
 
   /// Row i (dims elements). Precondition (asserted): i < rows().
   [[nodiscard]] std::span<const float> row(std::size_t i) const noexcept;
+  [[nodiscard]] RowView view() const noexcept {
+    return {.data = data(), .stride = stride_, .dims = dims_};
+  }
   /// Every row, padding included.
   [[nodiscard]] std::span<const float> data() const noexcept;
   [[nodiscard]] std::size_t rows() const noexcept { return file_ ? rows_ : 0; }
