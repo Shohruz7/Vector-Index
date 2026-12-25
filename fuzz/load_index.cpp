@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -86,14 +87,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     text.push_back(static_cast<char>(b));
   }
   std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
-  // First, because a file with damaged f32 rows passes only this one.
+  // FormatError is the expected answer to a bad file.
+  bool opened = false;
   try {
-    search(Index::open_mmap(path));
-  } catch (const vindex::FormatError&) {  // the expected answer to a bad file, and load()'s too
-    return 0;
+    const Index mapped = Index::open_mmap(path);
+    opened = true;
+    search(mapped);
+  } catch (const vindex::FormatError&) {
+    opened = false;
   }
   try {
     Index index = Index::load(path);
+    if (!opened) {
+      std::abort();  // load() checks everything open_mmap() does, and more
+    }
     use(index);
   } catch (const vindex::FormatError&) {
     return 0;
