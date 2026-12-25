@@ -1,6 +1,6 @@
 # M7: what was built (int8 quantization, exact re-rank)
 
-Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new), 0002 and 0003 (one line each) · status: **done, not merged** (PR #15, CI green on 899e0b1)
+Branch `task/M7-quantization` · task file `docs/tasks/M7.md` · ADRs 0004 (new), 0002 and 0003 (one line each) · status: **done** (PR #15 merged 2026-12-24, CI green on 899e0b1)
 
 ## The pieces
 | Piece | Where | What it does |
