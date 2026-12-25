@@ -1,6 +1,6 @@
 # M8a: what was built (file format, save, load)
 
-Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks/M8a-plan.md` · ADR 0007 · status: **merged** (PR #21). M8b (mapped open, Python, measurements) is next.
+Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks/M8a-plan.md` · ADR 0007 · status: **merged** (PR #21).
 
 ## The pieces
 | Piece | Where | What it does |
@@ -31,7 +31,7 @@ Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks
 
 # M8b: mapped open, Python, start-up measurements
 
-Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: **done**, PR #22, CI green on dfead6e.
+Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: **merged** (PR #22).
 
 ## The pieces
 | Piece | Where | What it does |
