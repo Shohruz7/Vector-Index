@@ -46,6 +46,10 @@ vectors = np.random.default_rng(0).random((10_000, 128), dtype=np.float32)
 index = vindex.Index(128, "cosine", capacity=10_000)
 index.add(vectors, threads=4)
 ids, distances = index.search(vectors[:5], k=10, ef=64)
+
+index.save("docs.vidx")                            # one file, replaced all at once
+index = vindex.Index.load("docs.vidx")             # reads and checks everything
+index = vindex.Index.load("docs.vidx", mmap=True)  # leaves the vectors on disk; read-only
 ```
 Arrays must be C-contiguous `float32`; nothing is converted or copied behind your back. `help(vindex.Index.add)` explains ids and what happens when a row is rejected.
 

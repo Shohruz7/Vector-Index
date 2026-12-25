@@ -7,6 +7,7 @@ import sys
 import textwrap
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -290,6 +291,14 @@ def test_add_and_search_release_the_gil():
     assert_gil_released(lambda: index.search(x, k=10, ef=100))
 
 
+def test_save_and_load_release_the_gil(tmp_path):
+    x = random_vectors(6000, dims=8192)  # about 200 MB, so that the calls take long enough
+    index = vindex.Index(8192, capacity=len(x), M=2, ef_construction=1)
+    index.add(x, threads=4)
+    assert_gil_released(lambda: index.save(tmp_path / "a.vidx"))
+    assert_gil_released(lambda: vindex.Index.load(tmp_path / "a.vidx"))
+
+
 def test_add_does_not_copy_the_input():
     # A process of its own, because peak memory never goes down. NaN in row 0 stops add at once,
     # so only a copy of the input could grow the process by anything like its size.
@@ -322,3 +331,84 @@ def test_add_does_not_copy_the_input():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     grown, size = map(int, out.stdout.split())
     assert grown < size / 4
+
+
+@pytest.mark.parametrize("mmap", [False, True])
+@pytest.mark.parametrize("metric", ["l2", "ip", "cosine"])
+def test_a_saved_index_gives_the_same_results(tmp_path, metric, mmap):
+    index = vindex.Index(DIMS, metric, capacity=600, M=8)
+    index.add(random_vectors(500), ids=np.arange(1000, 1500))
+    index.save(tmp_path / "a.vidx")
+    loaded = vindex.Index.load(tmp_path / "a.vidx", mmap=mmap)
+    assert (len(loaded), loaded.dims, loaded.metric, loaded.capacity) == (500, DIMS, metric, 600)
+    queries = random_vectors(50, seed=2)
+    for a, b in zip(index.search(queries, 10, 50), loaded.search(queries, 10, 50), strict=True):
+        np.testing.assert_array_equal(a, b)
+    if mmap:
+        with pytest.raises(vindex.InvalidArgument, match="read-only"):
+            loaded.add(random_vectors(1, seed=3))
+    else:
+        loaded.add(random_vectors(1, seed=3))
+        assert len(loaded) == 501
+
+
+def test_paths_can_be_strings_and_are_replaced(tmp_path):
+    path = str(tmp_path / "a.vidx")
+    for n in (3, 5):
+        index = vindex.Index(DIMS, capacity=10)
+        index.add(random_vectors(n))
+        index.save(path)
+        assert len(vindex.Index.load(path)) == n
+    assert [p.name for p in tmp_path.iterdir()] == ["a.vidx"]
+
+
+def test_an_int8_file_can_be_searched():
+    fixture = Path(__file__).parents[2] / "tests" / "data" / "index-v1-int8.vidx"
+    for mmap in (False, True):
+        index = vindex.Index.load(fixture, mmap=mmap)
+        ids, distances = index.search(np.zeros((2, index.dims), np.float32), k=3, ef=20)
+        assert (ids >= 1000).all() and np.isfinite(distances).all()
+        with pytest.raises(vindex.InvalidArgument, match="read-only"):
+            index.add(np.zeros((1, index.dims), np.float32), ids=np.array([1]))
+
+
+@pytest.mark.parametrize("mmap", [False, True])
+def test_load_errors_name_the_path(tmp_path, mmap):
+    missing = tmp_path / "missing.vidx"
+    with pytest.raises(OSError, match="missing.vidx") as error:
+        vindex.Index.load(missing, mmap=mmap)
+    assert error.type is vindex.IoError
+
+    index = vindex.Index(DIMS, capacity=10)
+    index.add(random_vectors(10))
+    damaged = tmp_path / "damaged.vidx"
+    index.save(damaged)
+    data = bytearray(damaged.read_bytes())
+    data[-1] ^= 1
+    damaged.write_bytes(data)
+    with pytest.raises(ValueError, match="damaged.vidx: section 'labels'") as error:
+        vindex.Index.load(damaged, mmap=mmap)
+    assert error.type is vindex.FormatError
+
+
+def test_save_errors_are_os_errors(tmp_path):
+    index = vindex.Index(DIMS, capacity=1)
+    with pytest.raises(OSError, match="nowhere"):
+        index.save(tmp_path / "nowhere" / "a.vidx")
+
+
+def test_mmap_does_not_notice_damaged_vectors_but_load_does(tmp_path):
+    index = vindex.Index(DIMS, capacity=10)
+    index.add(random_vectors(10))
+    path = tmp_path / "a.vidx"
+    index.save(path)
+    data = bytearray(path.read_bytes())
+    data[4096:4100] = np.float32(np.nan).tobytes()  # the vectors follow the 4 KiB header
+    path.write_bytes(data)
+    with pytest.raises(vindex.FormatError):
+        vindex.Index.load(path)
+    mapped = vindex.Index.load(path, mmap=True)
+    assert not np.isnan(mapped.search(random_vectors(1), 10, 10)[1]).any()
+    with pytest.raises(vindex.FormatError, match="can't be saved"):
+        mapped.save(tmp_path / "b.vidx")
+    assert not (tmp_path / "b.vidx").exists()
