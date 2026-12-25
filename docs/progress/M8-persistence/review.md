@@ -36,5 +36,5 @@
 - After `purge`, the benchmark program's own code is also read from disk during a cold sample.
 
 ## Later
-- Mapping the links too, if the measured start-up is too slow for M11.
+- M11 maps the links too (decided 2026-12-25). It needs a safe way to use links that were not checked at open, and an amendment to ADR 0007.
 - Reading the f32 rows ahead in the background after `open_mmap()`: the first 1,000 queries after a cold start take about a second.
