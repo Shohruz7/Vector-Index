@@ -19,6 +19,7 @@
 #include "bench_env.hpp"
 #include "distance/distance.hpp"
 #include "index_core.hpp"
+#include "persist/index_file.hpp"
 #include "vindex/brute_force.hpp"
 #include "vindex/data.hpp"
 #include "vindex/error.hpp"
@@ -130,6 +131,27 @@ nlohmann::json peak_rss_bytes() {
 #else
   return max_rss * 1024;
 #endif
+}
+
+struct PageIns {
+  std::int64_t major_faults = 0;  // pages the process had to wait for, from a file or swap
+  std::int64_t blocks_read = 0;   // block input operations charged to the process
+};
+
+// So far, for this process; {} if getrusage fails.
+PageIns page_ins() {
+  rusage ru{};
+  if (getrusage(RUSAGE_SELF, &ru) != 0) {
+    return {};
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): as in peak_rss_bytes
+  return {.major_faults = ru.ru_majflt, .blocks_read = ru.ru_inblock};
+}
+
+nlohmann::json since(const PageIns& before) {
+  const PageIns now = page_ins();
+  return {{"major_faults", now.major_faults - before.major_faults},
+          {"blocks_read", now.blocks_read - before.blocks_read}};
 }
 
 // Mean per-query work at one ef, from search_with_stats over every query (an untimed pass).
@@ -455,6 +477,173 @@ void sweep_points(const Core& index, const BenchArgs& args, const Matrix<float>&
   }
 }
 
+struct Queries {
+  Matrix<float> vectors;
+  Matrix<std::uint32_t> groundtruth;
+};
+
+// Fails before the (possibly long) build if they don't fit together.
+Queries load_queries(const DatasetFiles& files, std::optional<std::size_t> dims,
+                     const BenchArgs& args) {
+  Queries q{.vectors = load_fvecs(files.query, dims), .groundtruth = load_ivecs(files.groundtruth)};
+  if (q.groundtruth.rows() != q.vectors.rows()) {
+    throw FormatError(std::format("{}: {} rows but the query file has {}",
+                                  files.groundtruth.string(), q.groundtruth.rows(),
+                                  q.vectors.rows()));
+  }
+  if (args.k > q.groundtruth.dims()) {
+    throw InvalidArgument(std::format("--k {} exceeds the ground-truth width {} of {}", args.k,
+                                      q.groundtruth.dims(), files.groundtruth.string()));
+  }
+  if (args.max_queries && *args.max_queries < q.vectors.rows()) {
+    q.vectors = head(q.vectors, *args.max_queries);
+    q.groundtruth = head(q.groundtruth, *args.max_queries);
+  }
+  return q;
+}
+
+// Saves the index to `path` and says how long that took and how large the file is.
+template <class Core>
+nlohmann::json save_index(const Core& index, const fs::path& path) {
+  const auto start = Clock::now();
+  index.save(path);
+  const double seconds = seconds_since(start);
+  return {{"seconds", seconds}, {"file_bytes", fs::file_size(path)}};
+}
+
+// The run document of a finished sweep. What a build adds is null here.
+template <class Core>
+nlohmann::json run_document(const BenchArgs& args, const nlohmann::json& env,
+                            const DatasetFiles& files, const Core& index, std::size_t n_queries,
+                            const std::string& name_suffix, nlohmann::json points) {
+  const IndexStats stats = index.stats();
+  const IndexParams& params = index.params();
+  return {
+      {"schema_version", schema_version_v2},
+      {"kind", "run"},
+      {"name", std::format("vindex-{}-M{}-efc{}{}", files.name, params.m, params.ef_construction,
+                           name_suffix)},
+      {"library",
+       {{"name", "vindex"},
+        {"version", env.value("library_version", "unknown")},
+        {"build", nullptr},
+        {"build_flags", build_flags()}}},
+      {"algorithm", "hnsw"},
+      {"variant",
+       {{"links", args.variant.links},
+        {"visited", args.variant.visited},
+        {"prefetch", args.variant.prefetch}}},
+      {"distance_kernel", distance::active_kernel()},
+      {"dataset",
+       {{"name", files.name},
+        {"n_base", stats.size},
+        {"n_queries", n_queries},
+        {"dims", params.dims},
+        {"metric", to_string(files.metric)}}},
+      {"env", env},
+      {"config",
+       {{"k", args.k},
+        {"threads", 1},
+        {"runs", args.runs},
+        {"warmup", args.warmup},
+        {"min_sample_seconds", args.min_sample_seconds},
+        {"spread_threshold", args.spread_threshold},
+        {"max_reruns", args.max_reruns},
+        {"M", params.m},
+        {"ef_construction", params.ef_construction},
+        {"seed", params.seed},
+        {"build_threads", nullptr},
+        {"max_queries", args.max_queries ? nlohmann::json(*args.max_queries) : nullptr},
+        {"timing", "batch QPS; per-query latency"}}},
+      {"build_seconds", nullptr},
+      {"build_stats",
+       {{"size", stats.size},
+        {"top_level", stats.top_level},
+        {"parent_fallbacks", stats.parent_fallbacks},
+        {"level_counts", stats.level_counts}}},
+      {"links_bytes", index.links_bytes()},
+      {"peak_rss_bytes", peak_rss_bytes()},
+      {"points", std::move(points)},
+  };
+}
+
+// --open-index: a saved index instead of a build. One sample per process: a second open would find
+// the file in memory.
+nlohmann::json run_opened(const BenchArgs& args, const fs::path& path, const nlohmann::json& env) {
+  using Core = detail::IndexCore<DefaultGraph>;
+  const DatasetFiles files = resolve_dataset(args.dataset, args.data_dir);
+  if (files.hdf5) {
+    (void)load_hdf5_f32(files.base, "train");  // throws a clear error until the reader exists
+  }
+  const Queries queries = load_queries(files, std::nullopt, args);  // before the clock starts
+  const bool mmap = args.open_mode == "mmap";
+  const std::size_t n_first = std::min<std::size_t>(1000, queries.vectors.rows());
+  const std::size_t ef = args.ef_search.front();
+
+  const PageIns before_open = page_ins();
+  const auto start = Clock::now();
+  const Core index(
+      persist::IndexFile(path, mmap ? persist::RowCheck::skip : persist::RowCheck::full));
+  const double open_seconds = seconds_since(start);
+  const nlohmann::json open_pages = since(before_open);
+
+  if (index.params().dims != queries.vectors.dims() || index.params().metric != files.metric) {
+    throw InvalidArgument(
+        std::format("--open-index: {} was not built from {}", path.string(), files.name));
+  }
+  if (!index.quantized() && args.rerank_k != std::vector<std::size_t>{0}) {
+    throw InvalidArgument("--rerank-k: the index in --open-index is not int8");
+  }
+  // An fvecs row is its length and its values.
+  const std::size_t n_base =
+      fs::file_size(files.base) / (sizeof(std::int32_t) + (index.params().dims * sizeof(float)));
+  if (index.stats().size != n_base) {
+    throw InvalidArgument(std::format("--open-index: {} has {} vectors, but {} has {}",
+                                      path.string(), index.stats().size, files.name, n_base));
+  }
+  const std::size_t rerank_k = args.rerank_k.front();
+  const PageIns before_queries = page_ins();
+  const auto queries_start = Clock::now();
+  (void)index.search(queries.vectors.row(0), args.k, ef, rerank_k);
+  const double first_result = seconds_since(queries_start);
+  for (std::size_t q = 1; q < n_first; ++q) {
+    (void)index.search(queries.vectors.row(q), args.k, ef, rerank_k);
+  }
+  const double first_queries = seconds_since(queries_start);
+  nlohmann::json open = {
+      {"mode", args.open_mode},
+      {"file_bytes", fs::file_size(path)},
+      {"seconds", open_seconds},
+      {"pages", open_pages},
+      {"first_result_seconds", open_seconds + first_result},  // from the start of the open
+      {"first_queries",
+       {{"n", n_first},
+        {"ef_search", ef},
+        {"rerank_k", rerank_k},
+        {"seconds", first_queries},
+        {"pages", since(before_queries)}}},
+      {"memory", memory_json(index)},  // after them, so that it doesn't warm anything up
+  };
+
+  nlohmann::json points = nlohmann::json::array();
+  if (index.quantized()) {
+    for (const std::size_t depth : args.rerank_k) {
+      sweep_points(index, args, queries.vectors, queries.groundtruth, depth, points);
+    }
+  } else {
+    sweep_points(index, args, queries.vectors, queries.groundtruth, std::nullopt, points);
+  }
+  nlohmann::json doc =
+      run_document(args, env, files, index, queries.vectors.rows(),
+                   (index.quantized() ? "-int8-" : "-") + args.open_mode, std::move(points));
+  if (index.quantized()) {
+    doc["config"]["quant"] = "int8";
+    doc["config"]["rerank_k"] = args.rerank_k;
+  }
+  doc["open"] = std::move(open);
+  return doc;
+}
+
 // One variant's run. Core is detail::IndexCore<Graph>: the public Index's own code path, with the
 // variant's graph (run_hnsw picks it).
 template <class Core>
@@ -464,20 +653,9 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
     (void)load_hdf5_f32(files.base, "train");  // throws a clear error until the reader exists
   }
   Matrix<float> base = load_fvecs(files.base);
-  Matrix<float> queries = load_fvecs(files.query, base.dims());
-  Matrix<std::uint32_t> gt = load_ivecs(files.groundtruth);
-  if (gt.rows() != queries.rows()) {
-    throw FormatError(std::format("{}: {} rows but the query file has {}",
-                                  files.groundtruth.string(), gt.rows(), queries.rows()));
-  }
-  if (args.k > gt.dims()) {  // fail before the (possibly long) build
-    throw InvalidArgument(std::format("--k {} exceeds the ground-truth width {} of {}", args.k,
-                                      gt.dims(), files.groundtruth.string()));
-  }
-  if (args.max_queries && *args.max_queries < queries.rows()) {
-    queries = head(queries, *args.max_queries);
-    gt = head(gt, *args.max_queries);
-  }
+  const Queries loaded = load_queries(files, base.dims(), args);
+  const Matrix<float>& queries = loaded.vectors;
+  const Matrix<std::uint32_t>& gt = loaded.groundtruth;
 
   Core index(IndexParams{.dims = base.dims(),
                          .metric = files.metric,
@@ -488,15 +666,20 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
   const auto build_start = Clock::now();
   index.add_batch(base, args.build_threads);
   const double build_seconds = seconds_since(build_start);
-  const IndexStats stats = index.stats();
-  const std::size_t n_base = base.rows();
-  const std::size_t dims = base.dims();
   if (args.quant == "int8") {
     base = Matrix<float>();  // the loader's copy would hide what quantize() frees
   }
 
   nlohmann::json points = nlohmann::json::array();
   sweep_points(index, args, queries, gt, std::nullopt, points);
+
+  nlohmann::json saved;  // --save-index only
+  if constexpr (std::same_as<Core, detail::IndexCore<DefaultGraph>>) {
+    if (args.save_index) {
+      fs::create_directories(*args.save_index);
+      saved["f32"] = save_index(index, *args.save_index / "f32.vidx");
+    }
+  }
 
   nlohmann::json memory;  // --quant int8 only
   double quantize_seconds = 0.0;
@@ -513,55 +696,20 @@ nlohmann::json run_hnsw_with(const BenchArgs& args, const nlohmann::json& env) {
       sweep_points(index, args, queries, gt, rerank_k, points);
     }
     memory["int8_after_search"] = memory_json(index);
+    if constexpr (std::same_as<Core, detail::IndexCore<DefaultGraph>>) {
+      if (args.save_index) {
+        saved["int8"] = save_index(index, *args.save_index / "int8.vidx");
+      }
+    }
   }
 
-  nlohmann::json doc = {
-      {"schema_version", schema_version_v2},
-      {"kind", "run"},
-      {"name", std::format("vindex-{}-M{}-efc{}{}", files.name, args.m, args.ef_construction,
-                           args.variant.suffix() + quant_suffix(args))},
-      {"library",
-       {{"name", "vindex"},
-        {"version", env.value("library_version", "unknown")},
-        {"build", nullptr},
-        {"build_flags", build_flags()}}},
-      {"algorithm", "hnsw"},
-      {"variant",
-       {{"links", args.variant.links},
-        {"visited", args.variant.visited},
-        {"prefetch", args.variant.prefetch}}},
-      {"distance_kernel", distance::active_kernel()},
-      {"dataset",
-       {{"name", files.name},
-        {"n_base", n_base},
-        {"n_queries", queries.rows()},
-        {"dims", dims},
-        {"metric", to_string(files.metric)}}},
-      {"env", env},
-      {"config",
-       {{"k", args.k},
-        {"threads", 1},
-        {"runs", args.runs},
-        {"warmup", args.warmup},
-        {"min_sample_seconds", args.min_sample_seconds},
-        {"spread_threshold", args.spread_threshold},
-        {"max_reruns", args.max_reruns},
-        {"M", args.m},
-        {"ef_construction", args.ef_construction},
-        {"seed", args.seed},
-        {"build_threads", args.build_threads},
-        {"max_queries", args.max_queries ? nlohmann::json(*args.max_queries) : nullptr},
-        {"timing", "batch QPS; per-query latency"}}},
-      {"build_seconds", build_seconds},
-      {"build_stats",
-       {{"size", stats.size},
-        {"top_level", stats.top_level},
-        {"parent_fallbacks", stats.parent_fallbacks},
-        {"level_counts", stats.level_counts}}},
-      {"links_bytes", index.links_bytes()},
-      {"peak_rss_bytes", peak_rss_bytes()},
-      {"points", points},
-  };
+  nlohmann::json doc = run_document(args, env, files, index, queries.rows(),
+                                    args.variant.suffix() + quant_suffix(args), std::move(points));
+  doc["build_seconds"] = build_seconds;
+  doc["config"]["build_threads"] = args.build_threads;
+  if (args.save_index) {
+    doc["saved"] = std::move(saved);
+  }
   if (args.quant == "int8") {
     doc["config"]["quant"] = args.quant;
     doc["config"]["rerank_k"] = args.rerank_k;
@@ -591,6 +739,9 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
   if (std::ranges::find(supported_variants(), v) == supported_variants().end()) {
     throw InvalidArgument(std::format("run_hnsw: variant {} is not built", v.str()));
   }
+  if (args.open_index) {
+    return run_opened(args, *args.open_index, env);
+  }
   if (v.links == "nested") {
     return run_hnsw_with<IndexCore<detail::NestedGraph>>(args, env);
   }
@@ -615,6 +766,10 @@ fs::path default_output_path(const BenchArgs& args, const nlohmann::json& env) {
   std::string date = env.value("timestamp_utc", "unknown");  // 2026-12-08T21:00:00Z
   std::erase(date, '-');
   date = date.substr(0, 8);
+  if (args.open_index) {
+    return args.out_dir / std::format("vindex-hnsw-{}-open-{}-{}-{}-{}.json", args.dataset,
+                                      args.open_index->stem().string(), args.open_mode, date, sha);
+  }
   if (args.algorithm == "hnsw") {
     return args.out_dir /
            std::format("vindex-hnsw-{}-M{}-efc{}{}{}-{}-{}.json", args.dataset, args.m,

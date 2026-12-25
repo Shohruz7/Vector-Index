@@ -1,31 +1,42 @@
 #pragma once
 
-// A read-only mapped copy of a matrix's rows (ADR 0004): where the f32 vectors live after
-// quantize(), so re-ranking can read them without keeping them on the heap. Scratch storage for one
-// process, not the on-disk index format (M8).
+// Read-only f32 rows in a mapped file (ADR 0004), so that re-ranking can read them without keeping
+// them on the heap: either the scratch file quantize() writes, or the rows of a saved index (ADR
+// 0007).
 
-#include <sys/types.h>
-
+#include <cassert>
 #include <cstddef>
 #include <filesystem>
-#include <memory>
 #include <span>
 
+#include "persist/posix_file.hpp"
 #include "vindex/matrix.hpp"
 
 namespace vindex::persist {
 
-/// unique_ptr's deleter for a mapping of `bytes` bytes. (Not nested in MappedRows: a nested type
-/// with a default member initializer is not default-constructible until its outer class is
-/// complete.)
-struct Unmap {
-  std::size_t bytes = 0;
-  void operator()(const float* data) const noexcept;
+/// The rows of a MappedRows for the graph's search (a graph::RowSource). Nothing has checked their
+/// values, so the search has to expect a NaN distance. Valid while the MappedRows is.
+struct RowView {
+  static constexpr bool unchecked = true;
+
+  std::span<const float> data;  // padding included
+  std::size_t stride = 0;
+  std::size_t dims = 0;
+
+  /// Precondition (asserted): row i exists.
+  [[nodiscard]] std::span<const float> row(std::size_t i) const noexcept {
+    assert((i + 1) * stride <= data.size());
+    return data.subspan(i * stride, dims);
+  }
 };
 
 class MappedRows {
  public:
   MappedRows() = default;
+
+  /// `rows` rows of `dims` floats, padded as in Matrix, starting `offset` bytes into `file`.
+  /// Preconditions (asserted): offset is a multiple of 64 and the rows lie inside the mapping.
+  MappedRows(Mapping file, std::size_t offset, std::size_t rows, std::size_t dims);
 
   /// Writes rows [0, count) of `rows` to a new file at `path`, syncs it, maps it read-only and
   /// unlinks it, so it uses disk only until the returned object is destroyed. Rows keep the
@@ -39,29 +50,21 @@ class MappedRows {
 
   /// Row i (dims elements). Precondition (asserted): i < rows().
   [[nodiscard]] std::span<const float> row(std::size_t i) const noexcept;
-  [[nodiscard]] std::size_t rows() const noexcept { return data_ ? rows_ : 0; }
-  /// Bytes mapped, padding included.
-  [[nodiscard]] std::size_t size_bytes() const noexcept {
-    return data_ ? data_.get_deleter().bytes : 0;
+  [[nodiscard]] RowView view() const noexcept {
+    return {.data = data(), .stride = stride_, .dims = dims_};
   }
+  /// Every row, padding included.
+  [[nodiscard]] std::span<const float> data() const noexcept;
+  [[nodiscard]] std::size_t rows() const noexcept { return file_ ? rows_ : 0; }
+  /// Bytes of the rows, padding included.
+  [[nodiscard]] std::size_t size_bytes() const noexcept { return data().size_bytes(); }
 
  private:
-  std::unique_ptr<const float, Unmap> data_;
+  Mapping file_;
+  std::size_t offset_ = 0;
   std::size_t rows_ = 0;
   std::size_t dims_ = 0;
   std::size_t stride_ = 0;
 };
-
-namespace detail {
-
-using WriteFn = ssize_t (*)(int fd, const void* data, std::size_t size);
-
-/// Writes all of `bytes` with `write`: resumes partial writes, retries EINTR, treats a return of 0
-/// as a failure, and passes at most 1 GiB per call (macOS rejects more than INT_MAX). Throws
-/// IoError naming `path`. `write` is a parameter so tests can inject failures.
-void write_all(int fd, std::span<const std::byte> bytes, const std::filesystem::path& path,
-               WriteFn write);
-
-}  // namespace detail
 
 }  // namespace vindex::persist

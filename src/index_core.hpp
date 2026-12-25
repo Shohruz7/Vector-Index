@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <span>
 #include <thread>
@@ -27,7 +29,9 @@
 
 #include "distance/distance.hpp"
 #include "graph/hnsw.hpp"
+#include "persist/index_file.hpp"
 #include "persist/mapped_rows.hpp"
+#include "persist/posix_file.hpp"
 #include "quant/scalar_quantizer.hpp"
 #include "scratch_pool.hpp"
 #include "vindex/error.hpp"
@@ -36,7 +40,7 @@
 
 namespace vindex {
 
-using DefaultGraph = graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited>;
+using DefaultGraph = persist::SavedGraph;
 
 namespace detail {
 
@@ -58,6 +62,46 @@ class IndexCore {
         labels_(p.capacity, no_label),
         graph_(graph_params(p)),
         query_pool_(p.dims) {}
+
+  /// See Index::load and, for a file opened with RowCheck::skip, Index::open_mmap.
+  explicit IndexCore(persist::IndexFile file)
+    requires std::same_as<Graph, persist::SavedGraph>
+      : params_(params_of(file.header())),
+        vectors_(file.header().int8 || file.row_check() == persist::RowCheck::skip
+                     ? Matrix<float>()
+                     : Matrix<float>(params_.capacity, params_.dims)),
+        labels_(params_.capacity, no_label),
+        next_id_(file.count()),
+        graph_(graph_params(params_)),
+        query_pool_(params_.dims) {
+    label_to_id_.reserve(next_id_);
+    for (std::uint32_t id = 0; id < file.count(); ++id) {
+      labels_[id] = file.label(id);
+      if (file.linked(id) && !label_to_id_.emplace(labels_[id], id).second) {
+        throw FormatError(
+            std::format("{}: section 'labels': label {} is used twice", file.name(), labels_[id]));
+      }
+    }
+    graph_.restore(file);
+    if (!file.header().int8 && file.row_check() == persist::RowCheck::full) {
+      std::ranges::copy(file.rows(), vectors_.data().begin());
+      return;
+    }
+    rows_origin_ = file.origin();
+    if (!file.header().int8) {
+      mapped_ = std::move(file).take_rows();
+      return;
+    }
+    auto q = std::make_unique<Quantized>(
+        Quantized{.quantizer = quant::ScalarQuantizer::from_parts(
+                      params_.metric, file.header().scale, file.header().offset),
+                  .codes = Matrix<std::int8_t>(next_id_, params_.dims),
+                  .raw = {},
+                  .query_pool = ScratchPool<std::vector<std::int8_t>>(params_.dims)});
+    std::ranges::copy(file.codes(), q->codes.data().begin());
+    q->raw = std::move(file).take_rows();
+    quantized_ = std::move(q);
+  }
 
   // Lock order (ADR 0003): writer_gate_, then at most one of admission_ and the graph's link locks.
 
@@ -189,6 +233,7 @@ class IndexCore {
     if (quantized_) {
       throw InvalidArgument("Index::quantize: the index is already quantized");
     }
+    check_writable("Index::quantize");
     if (next_id_ == 0) {
       throw InvalidArgument("Index::quantize: the index is empty");
     }
@@ -210,6 +255,32 @@ class IndexCore {
 
   [[nodiscard]] bool quantized() const noexcept { return quantized_ != nullptr; }
 
+  /// See Index::save. Holding the gate exclusively means that no insert is half done.
+  void save(const std::filesystem::path& path,
+            const persist::FileOps& ops = persist::posix_ops) const
+    requires std::same_as<Graph, persist::SavedGraph>
+  {
+    const std::scoped_lock gate(writer_gate_);
+    persist::IndexImage image{.params = params_,
+                              .graph = &graph_,
+                              .count = next_id_,
+                              .rows = {},
+                              .codes = {},
+                              .labels = labels_,
+                              .origin = rows_origin_};
+    if (quantized_) {
+      image.rows = quantized_->raw.data();
+      image.codes = quantized_->codes.data();
+      image.scale = quantized_->quantizer.scale();
+      image.offset = quantized_->quantizer.offset();
+    } else if (mapped_) {
+      image.rows = mapped_->data();
+    } else {
+      image.rows = vectors_.data().first(next_id_ * vectors_.stride());
+    }
+    persist::write_index(path, image, ops);
+  }
+
   [[nodiscard]] IndexMemory memory() const {
     const std::scoped_lock gate(writer_gate_);  // the lists must not grow while they are counted
     IndexMemory m;
@@ -218,6 +289,8 @@ class IndexCore {
     if (quantized_) {
       m.f32_file_bytes = quantized_->raw.size_bytes();
       m.code_bytes = quantized_->codes.data().size_bytes();
+    } else if (mapped_) {
+      m.f32_file_bytes = mapped_->size_bytes();
     }
     return m;
   }
@@ -243,7 +316,7 @@ class IndexCore {
   [[nodiscard]] std::size_t links_bytes() const noexcept { return graph_.links_bytes(); }
 
   [[nodiscard]] const Graph& graph() const noexcept { return graph_; }
-  /// The f32 rows on the heap: empty after quantize().
+  /// The f32 rows on the heap: empty after quantize() or in a mapped index.
   [[nodiscard]] const Matrix<float>& vectors() const noexcept { return vectors_; }
   [[nodiscard]] std::uint64_t label(std::uint32_t id) const { return labels_.at(id); }
 
@@ -257,9 +330,22 @@ class IndexCore {
     ScratchPool<std::vector<std::int8_t>> query_pool;  // encoded queries
   };
 
+  [[nodiscard]] static IndexParams params_of(const persist::Header& h) {
+    return {.dims = h.dims,
+            .metric = h.metric,
+            .m = h.m,
+            .ef_construction = h.ef_construction,
+            .capacity = h.capacity,
+            .seed = h.seed};
+  }
+
   void check_writable(const char* what) const {
     if (quantized_) {
       throw InvalidArgument(std::format("{}: a quantized index is read-only", what));
+    }
+    if (mapped_) {
+      throw InvalidArgument(std::format(
+          "{}: an index from open_mmap() is read-only; load() gives a writable one", what));
     }
   }
 
@@ -303,6 +389,9 @@ class IndexCore {
     }
     for (auto& [d, id] : found) {
       d = distance::distance(params_.metric, query, q.raw.row(id));
+      if (std::isnan(d)) {  // a damaged row after open_mmap(); a NaN would break the sort
+        d = std::numeric_limits<float>::infinity();
+      }
     }
     if constexpr (!std::same_as<Stats, graph::NoStats>) {
       stats.rerank_distances = found.size();
@@ -328,6 +417,11 @@ class IndexCore {
     const std::vector<graph::Candidate> found = [&] {
       if (quantized_) {
         return search_codes(query, k, ef, rerank_k, stats);
+      }
+      if constexpr (std::same_as<Graph, persist::SavedGraph>) {
+        if (mapped_) {
+          return graph_.search(query, k, ef, mapped_->view(), stats);
+        }
       }
       if constexpr (std::same_as<Stats, graph::NoStats>) {
         return graph_.search(query, k, ef, vectors_);  // the plain path
@@ -401,14 +495,17 @@ class IndexCore {
   IndexParams params_;                 // first: validated before anything is allocated
   Matrix<float> vectors_;              // capacity rows; row id = node id
   std::vector<std::uint64_t> labels_;  // node id -> label
-  // Shared by add(); exclusive for add_batch(), quantize() and memory().
+  // Shared by add(); exclusive for add_batch(), quantize(), save() and memory().
   mutable std::shared_mutex writer_gate_;
   std::mutex admission_;  // guards the next two, and graph_.admit()
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
   std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
   ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
-  std::unique_ptr<Quantized> quantized_;        // set once, by quantize()
+  std::unique_ptr<Quantized> quantized_;        // set once, by quantize() or from an int8 file
+  std::optional<persist::MappedRows> mapped_;   // open_mmap() of an f32 file: instead of vectors_
+  std::optional<persist::RowsOrigin>
+      rows_origin_;  // if mapped_ or quantized_->raw is an index file
 };
 
 // Compiled once, in index_core.cpp: the default and the M4 ablation variants vindex-bench runs.

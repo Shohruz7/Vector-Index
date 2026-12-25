@@ -20,6 +20,12 @@ class ScalarQuantizer {
   [[nodiscard]] static ScalarQuantizer train(Metric metric, const Matrix<float>& rows,
                                              std::size_t count);
 
+  /// A quantizer train() returned earlier, from its scale() (finite, > 0) and offset() (finite).
+  [[nodiscard]] static ScalarQuantizer from_parts(Metric metric, float scale,
+                                                  double offset) noexcept {
+    return {metric, scale, offset};
+  }
+
   /// Writes v's codes, clamped to [-127, 127]. Precondition (asserted): v.size() == out.size(),
   /// v finite.
   void encode(std::span<const float> v, std::span<std::int8_t> out) const noexcept;

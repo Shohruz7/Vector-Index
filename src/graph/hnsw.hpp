@@ -34,7 +34,6 @@
 #include <queue>
 #include <span>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -223,6 +222,47 @@ class HnswGraph {
     raise_entry({id, level});
   }
 
+  /// Rebuilds a saved graph in this one, which must be new. Not thread-safe. `saved` was checked
+  /// before (persist::IndexFile); link() then continues as if the build had never stopped, unless
+  /// an insert had failed and given its id back.
+  template <class Saved>
+  void restore(const Saved& saved) {
+    assert(ids_end() == 0 && saved.count() <= params_.capacity);
+    const std::uint32_t n = saved.count();
+    if (n == 0) {
+      return;
+    }
+    std::size_t linked_nodes = 0;
+    std::vector<std::uint32_t> list;
+    for (std::uint32_t id = 0; id < n; ++id) {
+      const std::size_t level = saved.level(id);
+      links_.add_node(id, level);
+      levels_[id] = static_cast<std::uint8_t>(level);
+      parent_[id] = saved.parent(id);
+      if (!saved.linked(id)) {
+        children_[id].store(closed, std::memory_order_relaxed);
+        continue;
+      }
+      ++linked_nodes;
+      for (std::size_t lc = 0; lc <= level; ++lc) {
+        saved.neighbors(id, lc, list);
+        links_.reserve_neighbors(id, lc, list.size());
+        links_.replace_neighbors(id, lc, list);
+      }
+    }
+    for (std::uint32_t id = 0; id < n; ++id) {
+      if (parent_[id] != no_parent) {
+        children_[parent_[id]].fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+    level_gen_.skip(n);  // admit() draws one level per id
+    shared_->parent_fallbacks.store(saved.parent_fallbacks(), std::memory_order_relaxed);
+    shared_->size.store(linked_nodes, std::memory_order_relaxed);
+    shared_->ids.store(n, std::memory_order_release);
+    shared_->entry.store(pack({saved.entry_point(), saved.level(saved.entry_point())}),
+                         std::memory_order_release);
+  }
+
   /// What the plain search() counts with: nothing (tests assert this stays NoStats).
   using PlainStats = NoStats;
 
@@ -243,10 +283,9 @@ class HnswGraph {
 
   /// The same search, reporting its work to `stats` (begin(top_level() + 1) is called first, even
   /// on an empty graph). Results are identical to the three-argument search() for every Stats.
-  template <class T, SearchStatsPolicy Stats>
-  [[nodiscard]] std::vector<Candidate> search(std::type_identity_t<std::span<const T>> q,
-                                              std::size_t k, std::size_t ef,
-                                              const Matrix<T>& vectors, Stats& stats) const {
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search(RowOf<Rows> q, std::size_t k, std::size_t ef,
+                                              const Rows& vectors, Stats& stats) const {
     const EntryPoint entry = entry_now();
     stats.begin(entry.level + 1);
     if (entry.id == no_entry) {
@@ -354,10 +393,14 @@ class HnswGraph {
     }
   }
 
-  template <class T>
-  [[nodiscard]] float dist_to(std::span<const T> q, std::uint32_t id,
-                              const Matrix<T>& vectors) const {
-    return distance::distance(params_.metric, q, vectors.row(id));
+  template <RowSource Rows>
+  [[nodiscard]] float dist_to(RowOf<Rows> q, std::uint32_t id, const Rows& vectors) const {
+    const float d = distance::distance(params_.metric, q, vectors.row(id));
+    if constexpr (requires { Rows::unchecked; }) {
+      // A NaN would break the ordering that the heaps and sorts rely on.
+      return std::isnan(d) ? std::numeric_limits<float>::infinity() : d;
+    }
+    return d;
   }
 
   [[nodiscard]] auto node_dist(const Matrix<float>& vectors) const {
@@ -367,9 +410,9 @@ class HnswGraph {
   }
 
   // Greedy descent on one upper layer (ef = 1). Strictly decreasing (distance, id): terminates.
-  template <class T, SearchStatsPolicy Stats>
-  [[nodiscard]] Candidate greedy(std::span<const T> q, Candidate ep, std::size_t lc,
-                                 const Matrix<T>& vectors, Stats& stats) const {
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] Candidate greedy(RowOf<Rows> q, Candidate ep, std::size_t lc, const Rows& vectors,
+                                 Stats& stats) const {
     bool changed = true;
     while (changed) {
       changed = false;
@@ -389,11 +432,10 @@ class HnswGraph {
   // SEARCH-LAYER: candidate min-heap + result max-heap bounded by ef. Stops when the closest
   // candidate is farther than the farthest result and the result is full (hnswlib's rule), so
   // with ef >= size() it explores every node reachable on this layer. Returns ascending order.
-  template <class T, SearchStatsPolicy Stats>
-  [[nodiscard]] std::vector<Candidate> search_layer(std::span<const T> q,
-                                                    std::span<const Candidate> eps, std::size_t ef,
-                                                    std::size_t lc, const Matrix<T>& vectors,
-                                                    Stats& stats) const {
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search_layer(RowOf<Rows> q, std::span<const Candidate> eps,
+                                                    std::size_t ef, std::size_t lc,
+                                                    const Rows& vectors, Stats& stats) const {
     const auto lease = visited_pool_.borrow();
     Visited& visited = *lease;
     visited.reset();

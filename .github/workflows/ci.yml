@@ -94,6 +94,29 @@ jobs:
         run: ./scripts/fetch_data.sh siftsmall
       - run: cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan --timeout 600
 
+  # A short run on every PR; nightly.yml has the long one.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { CC: clang, CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load
+      - name: Fuzz Index::load for 1 minute under ASan + UBSan
+        run: |
+          mkdir corpus && cp tests/data/*.vidx corpus/
+          build/fuzz/vindex-fuzz-load -max_total_time=60 -max_len=16384 corpus
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-findings
+          path: |
+            crash-*
+            leak-*
+            oom-*
+            timeout-*
+
   python:
     strategy:
       fail-fast: false
@@ -202,6 +225,13 @@ jobs:
             --quant int8 --rerank-k 0,20,50,100 --runs 1 --out "$RUNNER_TEMP/int8/run.json"
           uv run python -c 'import json,sys,schema; schema.validate(json.load(open(sys.argv[1])))' \
             "$RUNNER_TEMP/int8/run.json"
+
+      # M8: save, then load and mmap in new processes. startup.py checks the schema and the recall.
+      - name: Start-up smoke run
+        timeout-minutes: 10
+        run: |
+          uv run python startup.py --dataset siftsmall --warm-only --samples 1 \
+            --out-dir "$RUNNER_TEMP/startup" --work-root "$RUNNER_TEMP/work-startup"
 
   # infra/scripts/run-bench.sh for real, on both architectures the benchmark machines use: the
   # same Ubuntu, toolchain install, clone, builds and sweep. Only AWS (a directory), shutdown,

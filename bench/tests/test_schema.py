@@ -334,3 +334,49 @@ def test_v2_session_violations_are_reported(mutate, message: str) -> None:
     mutate(doc)
     with pytest.raises(schema.SchemaError, match=message):
         schema.validate(doc)
+
+
+OPEN = {
+    "mode": "mmap",
+    "file_bytes": 100,
+    "seconds": 0.1,
+    "pages": {"major_faults": 0, "blocks_read": 0},
+    "first_result_seconds": 0.2,
+    "first_queries": {
+        "n": 2,
+        "ef_search": 64,
+        "rerank_k": 0,
+        "seconds": 0.1,
+        "pages": {"major_faults": 3, "blocks_read": 0},
+    },
+    "memory": {},
+}
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda o: None, None),
+        (lambda o: o.__setitem__("mode", "copy"), r"open\.mode: invalid"),
+        (lambda o: o.__setitem__("seconds", 0), r"open\.seconds: invalid"),
+        (lambda o: o.pop("pages"), r"open\.pages: missing"),
+        (lambda o: o["first_queries"].pop("pages"), r"first_queries\.pages: missing"),
+        (lambda o: o["pages"].pop("major_faults"), r"pages\.major_faults: missing"),
+    ],
+)
+def test_open_fields_are_checked(mutate, message: str | None) -> None:
+    doc = copy.deepcopy(VALID_RUN) | {"open": copy.deepcopy(OPEN)}
+    mutate(doc["open"])
+    if message is None:
+        schema.validate(doc)
+        return
+    with pytest.raises(schema.SchemaError, match=message):
+        schema.validate(doc)
+
+
+def test_saved_sizes_are_checked() -> None:
+    doc = copy.deepcopy(VALID_RUN) | {"saved": {"f32": {"seconds": 1.0, "file_bytes": 5}}}
+    schema.validate(doc)
+    doc["saved"]["f32"]["file_bytes"] = 0
+    with pytest.raises(schema.SchemaError, match="file_bytes: invalid"):
+        schema.validate(doc)

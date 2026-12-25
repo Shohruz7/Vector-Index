@@ -1,6 +1,7 @@
 // Python bindings for vindex::Index (ADR 0013).
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/filesystem.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
@@ -10,6 +11,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <memory>
@@ -254,6 +256,16 @@ std::pair<ResultArray<std::uint64_t>, ResultArray<float>> search(const Index& in
   return {to_numpy(std::move(ids), in.rows, k), to_numpy(std::move(distances), in.rows, k)};
 }
 
+void save(const Index& index, const std::filesystem::path& path) {
+  const nb::gil_scoped_release release;
+  index.save(path);
+}
+
+Index load(const std::filesystem::path& path, bool mmap) {
+  const nb::gil_scoped_release release;
+  return mmap ? Index::open_mmap(path) : Index::load(path);
+}
+
 constexpr const char* index_doc =
     R"(HNSW index over float32 vectors.
 
@@ -290,6 +302,28 @@ threads splits the queries over that many threads and doesn't change the results
 being added at the same time. The queries are read in place with the GIL released: don't write to
 them during the call. Ctrl-C takes effect only when the call returns.)";
 
+constexpr const char* save_doc =
+    R"(Write the index to one file, replacing what is at `path` all at once.
+
+A crash leaves the old file or the new one, never a mix. `<path>.tmp` is written first, so the disk
+needs room for both. Searches in other threads continue; adds wait. Raises IoError (an OSError), or
+FormatError if the index keeps its vectors in a file that has been damaged since.)";
+
+constexpr const char* load_doc =
+    R"(Read an index that save() wrote.
+
+mmap=False reads and checks the whole file. More vectors can then be added.
+
+mmap=True leaves the float32 vectors, most of the file, on disk: it returns sooner and uses less
+memory, but the first searches are slower, and damage to those vectors goes unnoticed (searches may
+then return wrong neighbours). The index is read-only.
+
+A quantized (int8) index is read-only either way, and is searched without re-ranking. Don't change
+or shorten the file while an index that reads from it exists; replacing it, as save() does, is fine.
+
+Raises IoError (an OSError) if the file can't be read, and FormatError (a ValueError) if it is
+damaged or not an index.)";
+
 }  // namespace
 
 // NB_MODULE's signature takes the module by value.
@@ -302,6 +336,9 @@ NB_MODULE(_vindex, m) {
   // The object registers the translator; the module keeps the type alive.
   [[maybe_unused]] const nb::exception<InvalidArgument> invalid_argument(m, "InvalidArgument",
                                                                          PyExc_ValueError);
+  [[maybe_unused]] const nb::exception<vindex::FormatError> format_error(m, "FormatError",
+                                                                         PyExc_ValueError);
+  [[maybe_unused]] const nb::exception<vindex::IoError> io_error(m, "IoError", PyExc_OSError);
 
   nb::class_<Index>(m, "Index", index_doc)
       .def(nb::new_([](std::size_t dims, const std::string& metric, std::size_t capacity,
@@ -322,6 +359,8 @@ NB_MODULE(_vindex, m) {
       .def("search", &search, "queries"_a.none(), "k"_a, "ef"_a, "threads"_a = 1, search_doc,
            nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1) "
                    "-> tuple[numpy.ndarray, numpy.ndarray]"))
+      .def("save", &save, "path"_a, save_doc)
+      .def_static("load", &load, "path"_a, "mmap"_a = false, load_doc)
       .def("__len__", &Index::size)
       .def_prop_ro("dims", &Index::dims)
       .def_prop_ro("metric", [](const Index& index) { return vindex::to_string(index.metric()); })

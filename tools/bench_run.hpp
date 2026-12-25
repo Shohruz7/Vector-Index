@@ -71,7 +71,8 @@ void write_npy_u64(const Matrix<std::uint64_t>& m, const std::filesystem::path& 
 /// separate per-query pass per sample for p50/p99. Returns a schema v2 "run" document
 /// (recall_at_k_tie_aware is null: bench/sweep.py fills it in). Writes ids_ef<ef>.npy into
 /// args.ids_dir if set. Throws InvalidArgument (k wider than the ground truth, before the build)
-/// and vindex::Error subclasses on bad data.
+/// and vindex::Error subclasses on bad data. With args.open_index it opens that file instead of
+/// building, and the document has an "open" object with the times (bench/SCHEMA.md).
 [[nodiscard]] nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env);
 
 /// Throws InvalidArgument if VINDEX_KERNEL names a kernel other than the one in use. The library
