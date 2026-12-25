@@ -292,7 +292,7 @@ def test_add_and_search_release_the_gil():
 
 
 def test_save_and_load_release_the_gil(tmp_path):
-    x = random_vectors(6000, dims=8192)  # about 200 MB, so that the calls take long enough
+    x = random_vectors(4000, dims=8192)  # about 130 MB, so that the calls take long enough
     index = vindex.Index(8192, capacity=len(x), M=2, ef_construction=1)
     index.add(x, threads=4)
     assert_gil_released(lambda: index.save(tmp_path / "a.vidx"))

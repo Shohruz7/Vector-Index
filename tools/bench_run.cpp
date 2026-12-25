@@ -569,7 +569,7 @@ nlohmann::json run_document(const BenchArgs& args, const nlohmann::json& env,
 
 // --open-index: a saved index instead of a build. One sample per process: a second open would find
 // the file in memory.
-nlohmann::json run_opened(const BenchArgs& args, const nlohmann::json& env) {
+nlohmann::json run_opened(const BenchArgs& args, const fs::path& path, const nlohmann::json& env) {
   using Core = detail::IndexCore<DefaultGraph>;
   const DatasetFiles files = resolve_dataset(args.dataset, args.data_dir);
   const Queries queries = load_queries(files, std::nullopt, args);  // before the clock starts
@@ -579,14 +579,14 @@ nlohmann::json run_opened(const BenchArgs& args, const nlohmann::json& env) {
 
   const PageIns before_open = page_ins();
   const auto start = Clock::now();
-  const Core index(persist::IndexFile(*args.open_index,
-                                      mmap ? persist::RowCheck::skip : persist::RowCheck::full));
+  const Core index(
+      persist::IndexFile(path, mmap ? persist::RowCheck::skip : persist::RowCheck::full));
   const double open_seconds = seconds_since(start);
   const nlohmann::json open_pages = since(before_open);
 
   if (index.params().dims != queries.vectors.dims() || index.params().metric != files.metric) {
-    throw InvalidArgument(std::format("--open-index: {} was not built from {}",
-                                      args.open_index->string(), files.name));
+    throw InvalidArgument(
+        std::format("--open-index: {} was not built from {}", path.string(), files.name));
   }
   if (!index.quantized() && args.rerank_k != std::vector<std::size_t>{0}) {
     throw InvalidArgument("--rerank-k: the index in --open-index is not int8");
@@ -602,7 +602,7 @@ nlohmann::json run_opened(const BenchArgs& args, const nlohmann::json& env) {
   const double first_queries = seconds_since(queries_start);
   nlohmann::json open = {
       {"mode", args.open_mode},
-      {"file_bytes", fs::file_size(*args.open_index)},
+      {"file_bytes", fs::file_size(path)},
       {"seconds", open_seconds},
       {"pages", open_pages},
       {"first_result_seconds", open_seconds + first_result},  // from the start of the open
@@ -730,7 +730,7 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
     throw InvalidArgument(std::format("run_hnsw: variant {} is not built", v.str()));
   }
   if (args.open_index) {
-    return run_opened(args, env);
+    return run_opened(args, *args.open_index, env);
   }
   if (v.links == "nested") {
     return run_hnsw_with<IndexCore<detail::NestedGraph>>(args, env);
