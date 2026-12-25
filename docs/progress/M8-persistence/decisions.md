@@ -13,3 +13,4 @@ The human approved the five decisions in `docs/tasks/M8.md`, ADR 0007 and the M8
 | **(agent)** `F_FULLFSYNC` falls back to `fsync()` only for "not supported" errors | Any other error is a real write failure, and falling back could hide it (found in review) | Falling back on every error |
 | **(agent)** A header whose capacity × dims overflows is a `FormatError` | It escaped as `InvalidArgument` (found in review) | Translating the exception in `Index::load` |
 | **(agent)** Byte-flip and truncation tests use 15 vectors, not 40 | Flipping every byte of the larger file took up to 12 s under the sanitizers | Sampling the bytes |
+| **(agent)** The crash test adapts its kill delay until about half the saves finish | With a fixed delay, four CI jobs on PR #21 never saw both the old and the new index left behind; all files were intact | A longer fixed delay |

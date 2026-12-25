@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -155,20 +156,14 @@ TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
   a.save(path);
   const auto bytes_a = read_bytes(path);
 
-  using Clock = std::chrono::steady_clock;
-  constexpr int timed = 5;
-  const auto start = Clock::now();
-  for (int i = 0; i < timed; ++i) {
-    b.save(path);
-    a.save(path);
-  }
-  const auto both =
-      std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start) / timed;
-
   constexpr int kills = 100;
   int left_a = 0;
   int left_b = 0;
   int mid_save = 0;
+  bool a_is_there = true;
+  // The longest delay before a kill, for replacing a and for replacing b. It grows when the save
+  // didn't finish and shrinks when it did, so on any machine about half of the kills come early.
+  std::array<double, 2> longest_us{1000, 1000};
   std::mt19937 rng(1);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed on purpose
   for (int i = 0; i < kills; ++i) {
     fs::remove(dir.file("a.vidx.tmp"));  // so that mid_save counts only this child's
@@ -176,15 +171,17 @@ TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
     ASSERT_GE(child, 0);
     if (child == 0) {
       try {
+        (a_is_there ? b : a).save(path);
         while (true) {
-          b.save(path);
-          a.save(path);
+          ::pause();
         }
       } catch (...) {
         ::_exit(1);
       }
     }
-    std::this_thread::sleep_for(both * (rng() % 1000) / 1000);
+    double& longest = longest_us.at(a_is_there ? 0 : 1);
+    std::this_thread::sleep_for(std::chrono::duration<double, std::micro>(
+        std::uniform_real_distribution<double>(0, longest)(rng)));
     ASSERT_EQ(::kill(child, SIGKILL), 0);
     int status = 0;
     ASSERT_EQ(::waitpid(child, &status, 0), child);
@@ -193,9 +190,14 @@ TEST(SaveCrash, AKillLeavesTheOldOrTheNewFile) {
     mid_save += fs::exists(dir.file("a.vidx.tmp")) ? 1 : 0;
     const auto bytes = read_bytes(path);
     ASSERT_TRUE(bytes == bytes_a || bytes == bytes_b) << "kill " << i;
-    (bytes == bytes_a ? left_a : left_b) += 1;
-    ASSERT_EQ(Index::load(path).size(), bytes == bytes_a ? a.size() : b.size());
+    const bool finished = (bytes == bytes_a) != a_is_there;
+    longest *= finished ? 0.7 : 1.4;
+    a_is_there = bytes == bytes_a;
+    (a_is_there ? left_a : left_b) += 1;
+    ASSERT_EQ(Index::load(path).size(), a_is_there ? a.size() : b.size());
   }
+  RecordProperty("mid_save", mid_save);
+  RecordProperty("left_b", left_b);
   // The test proves nothing unless the kills hit running saves.
   EXPECT_GT(mid_save, kills / 10);
   EXPECT_GT(left_a, 0);
