@@ -1,6 +1,6 @@
 # M8a: what was built (file format, save, load)
 
-Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks/M8a-plan.md` · ADR 0007 · status: **done locally, not pushed**. M8b (mapped open, Python, measurements) is next.
+Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks/M8a-plan.md` · ADR 0007 · status: **done, not merged** (PR #21, CI green on 56a89c3). M8b (mapped open, Python, measurements) is next.
 
 ## The pieces
 | Piece | Where | What it does |
@@ -19,7 +19,7 @@ Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks
 | Same results, size, params and stats | `SaveLoad.AReloadedIndexIsTheSame`, `SaveLoadProperty`, `RecallHnswSiftsmall` |
 | Half build + load + rest = whole build | `SaveLoadF32.BuildingOnGivesTheSameGraphAsNeverStopping` |
 | Id gap, empty, single vector | the gap test and `SaveLoadF32` in `tests/save_load_test.cpp` |
-| Version 1 fixture on x86 and ARM **in CI** | `SavedFile.Version1Fixture*` passes on Mac, Linux ARM and emulated x86; **waits for CI** |
+| Version 1 fixture on x86 and ARM **in CI** | `SavedFile.Version1Fixture*` passes in all four `test` jobs on PR #21 |
 | Any flipped byte or cut | `SavedFile.EveryFlippedByteIsDetected`, `EveryTruncationIsDetected` |
 | Bad structure with correct CRCs | `BadStructure.IsRejected` |
 | Newer version, unknown section | `IndexFormatErrors` |
@@ -27,4 +27,4 @@ Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks
 | 100 kills | `SaveCrash.AKillLeavesTheOldOrTheNewFile` |
 | Searches during a save, TSan | `SaveConcurrency.*`, TSan suite |
 | Fuzz target gets past the CRCs, 10 clean minutes | [results.md](results.md) |
-| `make lint` and `make test` in CI | pass locally, run as separate parts; **waits for CI** |
+| `make lint` and `make test` in CI | pass on PR #21 |

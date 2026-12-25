@@ -15,14 +15,16 @@ No new dependencies. The search code didn't change.
 ## How it was tested
 See `results.md` in this folder.
 
-**Not tested:** survival of a power cut; the callgrind gate and native x86, which run in CI.
+CI passes on x86 and ARM, including the callgrind gate.
+
+**Not tested:** survival of a power cut.
 
 ## Acceptance criteria
-`docs/tasks/M8.md`, M8a part: ticked except the two that need CI.
+`docs/tasks/M8.md`, M8a part: all ticked.
 
 ## Review closely
 See `review.md`: the loader's checks, `AtomicFile::commit()`, and `save()` with the loading constructor.
 
 ## After merging
 - Update `docs/PROGRESS.md`: M8a done, M8b next.
-- Tick the two CI criteria. Version 1 is then frozen.
+- File format version 1 is frozen.

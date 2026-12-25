@@ -13,6 +13,8 @@ Checks run locally on 2026-12-24. There are no benchmark numbers yet: file sizes
 | Persistence and quantization tests, ASan + UBSan | Linux ARM container, gcc | 125 of 125, with the ASan option CI uses for this compiler |
 | Damage, crash, fixture and concurrency tests, Release library | Linux x86 container, gcc, emulated | 9 of 9 |
 
+CI on PR #21, commit 56a89c3: all jobs pass, among them `test` on x86 and ARM with gcc and clang, TSan, the fuzz job and lint. The callgrind gate (limit +5%) reports insert -0.00% and search -2.17%. The search code didn't change, so read the search figure as noise in code layout, not as a speed-up.
+
 After save and load, siftsmall gives the same graph digest, the same results and recall@10 0.969 (`RecallHnswSiftsmall`).
 
 ## Fuzzing `Index::load`
