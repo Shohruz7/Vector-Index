@@ -34,7 +34,6 @@
 #include <queue>
 #include <span>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -284,10 +283,9 @@ class HnswGraph {
 
   /// The same search, reporting its work to `stats` (begin(top_level() + 1) is called first, even
   /// on an empty graph). Results are identical to the three-argument search() for every Stats.
-  template <class T, SearchStatsPolicy Stats>
-  [[nodiscard]] std::vector<Candidate> search(std::type_identity_t<std::span<const T>> q,
-                                              std::size_t k, std::size_t ef,
-                                              const Matrix<T>& vectors, Stats& stats) const {
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search(RowOf<Rows> q, std::size_t k, std::size_t ef,
+                                              const Rows& vectors, Stats& stats) const {
     const EntryPoint entry = entry_now();
     stats.begin(entry.level + 1);
     if (entry.id == no_entry) {
@@ -395,9 +393,8 @@ class HnswGraph {
     }
   }
 
-  template <class T>
-  [[nodiscard]] float dist_to(std::span<const T> q, std::uint32_t id,
-                              const Matrix<T>& vectors) const {
+  template <RowSource Rows>
+  [[nodiscard]] float dist_to(RowOf<Rows> q, std::uint32_t id, const Rows& vectors) const {
     return distance::distance(params_.metric, q, vectors.row(id));
   }
 
@@ -408,9 +405,9 @@ class HnswGraph {
   }
 
   // Greedy descent on one upper layer (ef = 1). Strictly decreasing (distance, id): terminates.
-  template <class T, SearchStatsPolicy Stats>
-  [[nodiscard]] Candidate greedy(std::span<const T> q, Candidate ep, std::size_t lc,
-                                 const Matrix<T>& vectors, Stats& stats) const {
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] Candidate greedy(RowOf<Rows> q, Candidate ep, std::size_t lc, const Rows& vectors,
+                                 Stats& stats) const {
     bool changed = true;
     while (changed) {
       changed = false;
@@ -430,11 +427,10 @@ class HnswGraph {
   // SEARCH-LAYER: candidate min-heap + result max-heap bounded by ef. Stops when the closest
   // candidate is farther than the farthest result and the result is full (hnswlib's rule), so
   // with ef >= size() it explores every node reachable on this layer. Returns ascending order.
-  template <class T, SearchStatsPolicy Stats>
-  [[nodiscard]] std::vector<Candidate> search_layer(std::span<const T> q,
-                                                    std::span<const Candidate> eps, std::size_t ef,
-                                                    std::size_t lc, const Matrix<T>& vectors,
-                                                    Stats& stats) const {
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> search_layer(RowOf<Rows> q, std::span<const Candidate> eps,
+                                                    std::size_t ef, std::size_t lc,
+                                                    const Rows& vectors, Stats& stats) const {
     const auto lease = visited_pool_.borrow();
     Visited& visited = *lease;
     visited.reset();
