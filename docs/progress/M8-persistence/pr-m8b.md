@@ -23,7 +23,7 @@ See `results.md` in this folder.
 **Not tested:** survival of a power cut; a disk read error on a mapped file.
 
 ## Acceptance criteria
-`docs/tasks/M8.md`, M8b part: all ticked except "`make lint` and `make test` pass in CI", which needs this PR.
+`docs/tasks/M8.md`, M8b part: all ticked.
 
 ## Review closely
 See "M8b: review notes" in `review.md`.

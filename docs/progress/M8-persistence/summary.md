@@ -31,7 +31,7 @@ Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks
 
 # M8b: mapped open, Python, start-up measurements
 
-Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: done locally; CI is still open.
+Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: **done**, PR #22, CI green on dfead6e.
 
 ## The pieces
 | Piece | Where | What it does |
@@ -51,4 +51,4 @@ Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: done l
 | Callgrind within 5%, same siftsmall ids | [results.md](results.md), `RecallHnswSiftsmall` |
 | Python round trip and errors | `python/tests/test_index.py` |
 | SIFT1M run | [results.md](results.md) |
-| `make lint` and `make test` in CI | open |
+| `make lint` and `make test` in CI | pass on PR #22 |

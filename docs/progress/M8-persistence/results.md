@@ -78,3 +78,5 @@ An int8 file is larger than an f32 one. "4×" is about memory.
 | Persistence and quantization tests, ASan + UBSan | Linux ARM container, gcc | 167 of 167, with the ASan option CI uses for this compiler |
 | 10-minute fuzz run, `open_mmap()` and `load()` | Linux ARM container, clang 18 | 683,422 inputs, no findings |
 | Callgrind gate against `main` (limit +5%), commit a6fe667, before the review fixes | Linux ARM container | insert -0.01%, search +0.07% |
+
+CI on PR #22, commit dfead6e: all jobs pass, among them `test` on x86 and ARM with gcc and clang, TSan, the fuzz job, lint and the siftsmall start-up smoke run. The callgrind gate on x86 (limit +5%) reports insert -0.00% and search +2.03%. In the ARM container, search was +0.07%.
