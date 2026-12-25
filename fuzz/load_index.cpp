@@ -40,6 +40,14 @@ bool asks_for_too_much_memory(std::span<const std::byte> file) {
          limit;
 }
 
+void search(const Index& index) {
+  const std::vector<float> v(index.dims(), 1.0F);
+  constexpr std::size_t k = 3;
+  for (const std::size_t ef : {std::size_t{1}, std::size_t{1000}}) {
+    (void)index.search(v, k, ef, index.quantized() ? 2 * k : 0);
+  }
+}
+
 void use(Index& index) {
   std::vector<float> v(index.dims(), 1.0F);
   constexpr std::size_t k = 3;
@@ -78,10 +86,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     text.push_back(static_cast<char>(b));
   }
   std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+  // First, because a file with damaged f32 rows passes only this one.
+  try {
+    search(Index::open_mmap(path));
+  } catch (const vindex::FormatError&) {  // the expected answer to a bad file, and load()'s too
+    return 0;
+  }
   try {
     Index index = Index::load(path);
     use(index);
-  } catch (const vindex::FormatError&) {  // the expected answer to a bad file
+  } catch (const vindex::FormatError&) {
     return 0;
   }
   return 0;
