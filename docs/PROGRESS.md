@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8-persistence` | M8a done, PR #21 open; then M8b: mapped open, Python, measurements ([task](tasks/M8.md)) |
+| **M8** (Tier 2) | `../Vector-Index-M10` | `task/M8b-mapped-open` | M8b: mapped open, Python `save`/`load`, start-up times ([task](tasks/M8.md), [plan](tasks/M8b-plan.md)) |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -21,10 +21,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. **Nothing has been deployed.** The first deploy and final runs are M12b, after M7. See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
 - **M10** (2026-12-24, PR #17 merged): Python bindings (NumPy in and out, no copy of the input, GIL released), wheels for Linux x86_64 and aarch64 and macOS arm64, a harness adapter, and a demo that finds passages in this repo's docs. The package is `vindex-hnsw`, imported as `vindex`. Nothing is published yet: that takes a `v*` tag. See [`progress/M10-python-bindings/`](progress/M10-python-bindings/summary.md).
 - **M7** (2026-12-24, PR #15 merged): int8 codes with one global scale, exact re-ranking from a mapped file, memory report. On SIFT1M, vector storage is 4× smaller and vectors plus links 2.40× smaller; Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
-- **M8a** (2026-12-24, PR #21 open): `Index::save` and `Index::load` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, and loader fuzzing in CI. See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
+- **M8a** (2026-12-24, PR #21 merged): `Index::save` and `Index::load` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, and loader fuzzing in CI. See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 
 ## Next
-1. **M8a**: merge PR #21. Then M8b (mapped open, Python `save`/`load`, SIFT1M start-up times), M9 and M11.
+1. **M8b**: done on its branch, PR #22 open ([results](progress/M8-persistence/results.md)). Then M9 and M11. M11 also maps the links.
 2. **M12b**, the first deploy (siftsmall smoke runs) and then the SIFT1M sessions, the citable ablation and the ADR 0001 default decision. Each paid run needs approval; the list is in [`progress/M12-cloud-infra/results.md`](progress/M12-cloud-infra/results.md).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -55,6 +55,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | Cloud runs: a kept stack (bucket, budget) and an ephemeral one; machines terminate themselves (after upload, or at a 14 h cap); Ubuntu 24.04 with clang. About $10 per full session instead of SPEC's $3. The runner leaves the stack up if a result couldn't be uploaded or contact is lost | [0014](adr/0014-cloud-benchmark-infrastructure.md) (accepted, Amendment 1) |
 | 2026-12-23 | Python: the bindings add rows one by one from several threads (no copy, not all-or-nothing); strict float32 input; one stable-ABI wheel per platform for Python 3.12+; distributed as `vindex-hnsw` because PyPI's `vindex` is unrelated | [0013](adr/0013-python-bindings.md) (accepted) |
 | 2026-12-24 | M8: `load()` checks everything; `open_mmap()` skips only the f32 rows' checksum, maps only those rows and is read-only. Format version 1 has no tombstones or metadata; M9 adds them as version 2, and readers reject newer versions | [0007](adr/0007-on-disk-format.md) (accepted) |
+| 2026-12-25 | M11 also maps the links, because a cold SIFT1M start with only the f32 rows mapped takes 0.578 s to the first result (Mac, indicative, `bench/results/startup-sift1m-20261225-1ebbf82.json`). The file format allows it. To settle in M11's plan: today every link is read and checked at open, and an unchecked link can cause an out-of-bounds read, so ADR 0007 needs an amendment first | [0007](adr/0007-on-disk-format.md) |
 
 ## Open questions for the human
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.

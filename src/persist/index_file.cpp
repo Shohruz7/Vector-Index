@@ -148,6 +148,12 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
   };
 
   out.section(SectionId::vectors, [&] { out.add_all(std::as_bytes(index.rows)); });
+  if (index.origin && header.section(SectionId::vectors).crc != index.origin->crc) {
+    throw FormatError(
+        std::format("{}: section '{}': checksum mismatch: the file this index was opened "
+                    "from is damaged, so the index can't be saved",
+                    index.origin->name, to_string(SectionId::vectors)));
+  }
   if (header.int8) {
     out.section(SectionId::codes, [&] { out.add_all(std::as_bytes(index.codes)); });
   }
@@ -173,8 +179,11 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
   file.commit();
 }
 
-IndexFile::IndexFile(const std::filesystem::path& path)
-    : name_(path.string()), file_(map_file(path)), header_(decode_header(bytes(), name_)) {
+IndexFile::IndexFile(const std::filesystem::path& path, RowCheck row_check)
+    : name_(path.string()),
+      row_check_(row_check),
+      file_(map_file(path)),
+      header_(decode_header(bytes(), name_)) {
   layer0_ = section(SectionId::layer0);
   upper_ = section(SectionId::upper);
   levels_ = section(SectionId::levels);
@@ -255,7 +264,9 @@ void IndexFile::check_sums() const {
     if (!all_zero(gap)) {
       fail(s.id, "the padding before it is not zero");
     }
-    if (crc32c(section(s.id)) != s.crc) {
+    // The rows are most of the file: reading them here is what RowCheck::skip avoids.
+    const bool skip = s.id == SectionId::vectors && row_check_ == RowCheck::skip;
+    if (!skip && crc32c(section(s.id)) != s.crc) {
       fail(s.id, "checksum mismatch: the file is damaged");
     }
     end = s.offset + s.length;
@@ -369,7 +380,7 @@ void IndexFile::check_links() const {
 void IndexFile::check_rows() const {
   const auto all = rows();
   const std::size_t stride = count() == 0 ? 0 : all.size() / count();
-  for (std::size_t i = 0; i < count(); ++i) {
+  for (std::size_t i = 0; i < count() && row_check_ == RowCheck::full; ++i) {
     try {
       vindex::detail::check_vector(all.subspan(i * stride, header_.dims), header_.dims, "row");
     } catch (const InvalidArgument& e) {

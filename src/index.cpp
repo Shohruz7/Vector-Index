@@ -53,12 +53,25 @@ void Index::quantize(const std::filesystem::path& path) { impl_->quantize(path);
 
 void Index::save(const std::filesystem::path& path) const { impl_->save(path); }
 
-Index Index::load(const std::filesystem::path& path) {
+namespace {
+
+template <class Impl>
+std::unique_ptr<Impl> open(const std::filesystem::path& path, persist::RowCheck row_check) {
   try {
-    return Index(std::make_unique<Impl>(persist::IndexFile(path)));
+    return std::make_unique<Impl>(persist::IndexFile(path, row_check));
   } catch (const std::length_error&) {  // from std::vector: a size no allocator can give
     throw FormatError(std::format("{}: header: the capacity is too large", path.string()));
   }
+}
+
+}  // namespace
+
+Index Index::load(const std::filesystem::path& path) {
+  return Index(open<Impl>(path, persist::RowCheck::full));
+}
+
+Index Index::open_mmap(const std::filesystem::path& path) {
+  return Index(open<Impl>(path, persist::RowCheck::skip));
 }
 
 bool Index::quantized() const noexcept { return impl_->quantized(); }

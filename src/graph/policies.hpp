@@ -57,6 +57,17 @@ concept VisitedSet = std::constructible_from<V, std::size_t> &&  // (capacity)
                        { v.insert(id) } -> std::same_as<bool>;  // true if newly visited
                      };
 
+// ---- vectors -----------------------------------------------------------------------------------
+
+/// What row(i) of a RowSource returns: std::span<const T>.
+template <class Rows>
+using RowOf = decltype(std::declval<const Rows&>().row(std::size_t{0}));
+
+/// Where a search reads vectors, row id = node id: a Matrix, or the rows of a mapped file.
+template <class Rows>
+concept RowSource = std::same_as<RowOf<Rows>, std::span<const float>> ||
+                    std::same_as<RowOf<Rows>, std::span<const std::int8_t>>;
+
 // ---- prefetch (M4) ---------------------------------------------------------------------------
 
 /// search_layer calls before_scan(list) once before scanning a node's neighbour list, and
@@ -72,12 +83,10 @@ concept PrefetchPolicy = requires(std::span<const std::uint32_t> list, std::size
 
 /// Today's behaviour: no software prefetch.
 struct NoPrefetch {
-  template <class T>
   static void before_scan(const NeighborRange auto& /*list*/,
-                          const Matrix<T>& /*vectors*/) noexcept {}
-  template <class T>
+                          const RowSource auto& /*vectors*/) noexcept {}
   static void before_visit(const NeighborRange auto& /*list*/, std::size_t /*i*/,
-                           const Matrix<T>& /*vectors*/) noexcept {}
+                           const RowSource auto& /*vectors*/) noexcept {}
 };
 
 /// SPEC §6.1: while scanning a list, prefetch the next neighbour's vector (as hnswlib does).

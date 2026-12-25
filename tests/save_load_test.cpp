@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -130,6 +132,165 @@ TEST_P(SaveLoad, OnlyAnF32IndexAcceptsInsertsAfterwards) {
   EXPECT_EQ(check_invariants(IndexInternals::graph(loaded)), "");
 }
 
+// ---- open_mmap ----
+
+TEST_P(SaveLoad, AMappedIndexIsTheSame) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  const Index index = build(metric, int8, dir.file("scratch"));
+  index.save(dir.file("a.vidx"));
+  const Index mapped = Index::open_mmap(dir.file("a.vidx"));
+  const Matrix<float> queries = small_integers(30, dims, 2);
+  EXPECT_EQ(index_diff(index, mapped, queries), "");
+  EXPECT_EQ(check_invariants(IndexInternals::graph(mapped)), "");
+  const auto a = index.search_with_stats(queries.row(0), 10, 30);
+  const auto b = mapped.search_with_stats(queries.row(0), 10, 30);
+  EXPECT_TRUE(vindex::test::same(a.neighbors, b.neighbors));
+  EXPECT_EQ(a.stats.distance_computations, b.stats.distance_computations);
+  EXPECT_EQ(a.stats.hops_per_layer, b.stats.hops_per_layer);
+
+  const vindex::IndexMemory memory = mapped.memory();
+  EXPECT_EQ(memory.f32_heap_bytes, 0U);
+  EXPECT_EQ(memory.f32_file_bytes, n * 16 * sizeof(float));  // rows of 12 are padded to 16
+  EXPECT_EQ(memory.code_bytes, index.memory().code_bytes);
+}
+
+TEST_P(SaveLoad, AMappedIndexIsReadOnly) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  const Index index = build(metric, int8, dir.file("scratch"));
+  index.save(dir.file("a.vidx"));
+  Index mapped = Index::open_mmap(dir.file("a.vidx"));
+  const Matrix<float> more = small_integers(2, dims, 3);
+  EXPECT_THROW(mapped.add(more.row(0), 1), InvalidArgument);
+  EXPECT_THROW(mapped.add_batch(more), InvalidArgument);
+  EXPECT_THROW(mapped.quantize(dir.file("q")), InvalidArgument);
+  EXPECT_FALSE(fs::exists(dir.file("q")));
+  EXPECT_EQ(index_diff(index, mapped, small_integers(5, dims, 2)), "");
+}
+
+TEST_P(SaveLoad, AMappedIndexSurvivesItsFileBeingReplaced) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  const fs::path a = dir.file("a.vidx");
+  const Matrix<float> queries = small_integers(10, dims, 2);
+  const Index index = build(metric, int8, dir.file("scratch"));
+  index.save(a);
+  const auto first = read_bytes(a);
+  const Index mapped = Index::open_mmap(a);
+  mapped.save(a);  // over its own file
+  EXPECT_EQ(read_bytes(a), first);
+  EXPECT_EQ(index_diff(index, mapped, queries), "");
+  build(metric, false, {}, 20).save(a);  // by another index
+  EXPECT_NE(read_bytes(a), first);
+  EXPECT_EQ(index_diff(index, mapped, queries), "");
+  mapped.save(dir.file("b.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("b.vidx")), first);
+}
+
+// A crash can leave a complete `<path>.tmp`. Someone may open that and save it to `path`, which
+// writes a `<path>.tmp` of its own.
+TEST_P(SaveLoad, AnIndexOpenedFromALeftoverTmpCanBeSaved) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  build(metric, int8, dir.file("scratch")).save(dir.file("a.vidx.tmp"));
+  const auto bytes = read_bytes(dir.file("a.vidx.tmp"));
+  Index::open_mmap(dir.file("a.vidx.tmp")).save(dir.file("a.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("a.vidx")), bytes);
+  EXPECT_FALSE(fs::exists(dir.file("a.vidx.tmp")));
+}
+
+// open_mmap() doesn't check the f32 rows, so searches must cope with anything in them.
+TEST_P(SaveLoad, DamagedRowsInAMappedIndexAreHarmless) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  const fs::path path = dir.file("a.vidx");
+  build(metric, int8, dir.file("scratch")).save(path);
+  auto bytes = read_bytes(path);
+  const auto rows = vindex::persist::decode_header(bytes, "a").section(SectionId::vectors);
+  using Limits = std::numeric_limits<float>;
+  const std::array<float, 5> bad{Limits::quiet_NaN(), Limits::infinity(), -Limits::infinity(),
+                                 Limits::max(), Limits::lowest()};
+  for (std::size_t i = 0; i < rows.length / sizeof(float); i += 3) {
+    put(std::span(bytes), rows.offset + (i * sizeof(float)), bad.at((i / 3) % bad.size()));
+  }
+  write_bytes(path, bytes);
+  EXPECT_THROW((void)Index::load(path), FormatError);
+  const Index mapped = Index::open_mmap(path);
+  const Matrix<float> queries = small_integers(20, dims, 2);
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    for (const std::size_t ef : {std::size_t{1}, std::size_t{30}, std::size_t{1000}}) {
+      const auto found = mapped.search(queries.row(q), 10, ef, int8 ? 50 : 0);
+      ASSERT_EQ(found.size(), 10U);
+      for (std::size_t i = 0; i < found.size(); ++i) {
+        ASSERT_FALSE(std::isnan(found[i].distance));
+        ASSERT_TRUE(i == 0 || found[i - 1].distance <= found[i].distance);
+      }
+    }
+  }
+
+  // Saving it would give the damaged rows a correct checksum.
+  build(metric, false, {}, 5).save(dir.file("b.vidx"));
+  const auto before = read_bytes(dir.file("b.vidx"));
+  try {
+    mapped.save(dir.file("b.vidx"));
+    ADD_FAILURE() << "saved damaged rows";
+  } catch (const FormatError& e) {
+    EXPECT_TRUE(std::string_view(e.what()).starts_with(path.string() + ": section 'vectors': "))
+        << e.what();
+  }
+  EXPECT_EQ(read_bytes(dir.file("b.vidx")), before);
+  EXPECT_FALSE(fs::exists(dir.file("b.vidx.tmp")));
+}
+
+// A few damaged rows don't disturb the others: a NaN that reached the sort could.
+TEST_P(SaveLoad, UndamagedRowsOfAMappedIndexKeepTheirDistances) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  const fs::path path = dir.file("a.vidx");
+  const Index index = build(metric, int8, dir.file("scratch"));
+  index.save(path);
+  auto bytes = read_bytes(path);
+  const auto rows = vindex::persist::decode_header(bytes, "a").section(SectionId::vectors);
+  const std::size_t row_bytes = rows.length / n;
+  for (std::size_t id = 0; id < n; id += 10) {
+    for (std::size_t d = 0; d < dims; ++d) {
+      put(std::span(bytes), rows.offset + (id * row_bytes) + (d * sizeof(float)),
+          std::numeric_limits<float>::quiet_NaN());
+    }
+  }
+  write_bytes(path, bytes);
+  const Index mapped = Index::open_mmap(path);
+  const auto is_good = [](const vindex::Neighbor& r) { return (r.label - 3) / 7 % 10 != 0; };
+  const Matrix<float> queries = small_integers(20, dims, 2);
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    auto expected = index.search(queries.row(q), n, n, int8 ? n : 0);
+    ASSERT_EQ(expected.size(), n);
+    std::erase_if(expected, [&](const auto& r) { return !is_good(r); });
+    const auto found = mapped.search(queries.row(q), n, n, int8 ? n : 0);
+    ASSERT_EQ(found.size(), n);
+    for (std::size_t i = 0; i < found.size(); ++i) {  // the damaged ones come last
+      ASSERT_EQ(is_good(found[i]), i < expected.size());
+      if (i < expected.size()) {
+        ASSERT_EQ(found[i].distance, expected[i].distance);
+      } else {
+        ASSERT_EQ(found[i].distance, std::numeric_limits<float>::infinity());
+      }
+    }
+  }
+}
+
+TEST(SaveLoadF32, AnEmptyMappedIndex) {
+  const TempDir dir;
+  Index({.dims = 3, .capacity = 5}).save(dir.file("a.vidx"));
+  Index mapped = Index::open_mmap(dir.file("a.vidx"));
+  const Matrix<float> data = small_integers(1, 3, 1);
+  EXPECT_TRUE(mapped.search(data.row(0), 1, 10).empty());
+  EXPECT_THROW(mapped.add(data.row(0), 1), InvalidArgument);
+  mapped.save(dir.file("b.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(dir.file("b.vidx")));
+}
+
 TEST(SaveLoadF32, BuildingOnGivesTheSameGraphAsNeverStopping) {
   const TempDir dir;
   const Matrix<float> data = small_integers(n, dims, 1);
@@ -194,6 +355,7 @@ RC_GTEST_PROP(SaveLoadProperty, RandomIndexesSurviveTheRoundTrip, ()) {
   std::ranges::copy(c.data.row(0), queries.row(0).begin());
   RC_ASSERT(index_diff(index, loaded, queries).empty());
   RC_ASSERT(check_invariants(IndexInternals::graph(loaded)).empty());
+  RC_ASSERT(index_diff(index, Index::open_mmap(dir.file("a.vidx")), queries).empty());
 }
 
 // An insert that fails beside others leaves an id that is admitted but never linked.
@@ -219,6 +381,7 @@ TEST(SaveLoadF32, AnUnusedIdStaysUnusedAndItsLabelIsFree) {
   Index loaded = Index::load(dir.file("a.vidx"));
   EXPECT_EQ(loaded.size(), 9U);
   EXPECT_EQ(loaded.stats().size, 9U);
+  EXPECT_EQ(index_diff(loaded, Index::open_mmap(dir.file("a.vidx")), data), "");
   for (const auto& found : loaded.search(data.row(gap), 10, 100)) {
     EXPECT_NE(found.label, 100 + gap);
   }

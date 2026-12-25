@@ -116,6 +116,8 @@ Checks run in this order, and a failure throws `FormatError` naming the path and
 
 Since `open_mmap()` doesn't check the f32 rows, a search on it treats a NaN distance as +infinity. Damaged rows can then give wrong neighbours but no undefined behaviour.
 
+Saving an index whose f32 rows are mapped from an index file compares their CRC with the one in that file, and throws `FormatError` if they differ. Otherwise the new file would carry a correct CRC over damaged rows. (Added with M8b.)
+
 ### Versions
 - One version number for the whole file. Version 1 is frozen when M8a merges; any later change to the bytes or their meaning gets a new number.
 - A writer always writes the newest version. A reader reads every version up to its own. Dropping an old one needs a new ADR.

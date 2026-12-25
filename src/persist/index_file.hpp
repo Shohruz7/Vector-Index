@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -20,32 +21,49 @@ namespace vindex::persist {
 /// The only graph that can be saved: the default one, not the ablation variants.
 using SavedGraph = graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited>;
 
+/// The index file that mapped rows came from.
+struct RowsOrigin {
+  std::string name;
+  std::uint32_t crc = 0;  // of its f32 rows, from its section table
+};
+
 /// What write_index() saves: `count` ids, of which those not linked in `graph` are gaps.
 struct IndexImage {
   IndexParams params;
   const SavedGraph* graph = nullptr;
   std::size_t count = 0;
-  std::span<const float> rows;            // count padded rows
-  std::span<const std::int8_t> codes;     // count padded rows; empty for an f32 index
-  float scale = 0.0F;                     // 0 for an f32 index
-  double offset = 0.0;                    // 0 for an f32 index
-  std::span<const std::uint64_t> labels;  // at least count; a gap's label is ignored
+  std::span<const float> rows;                      // count padded rows
+  std::span<const std::int8_t> codes;               // count padded rows; empty for an f32 index
+  float scale = 0.0F;                               // 0 for an f32 index
+  double offset = 0.0;                              // 0 for an f32 index
+  std::span<const std::uint64_t> labels;            // at least count; a gap's label is ignored
+  std::optional<RowsOrigin> origin = std::nullopt;  // if `rows` are mapped from an index file
 };
 
-/// Replaces the file at `path` atomically (AtomicFile). The index must not change meanwhile.
+/// Replaces the file at `path` atomically (AtomicFile). The index must not change meanwhile. Throws
+/// FormatError, with `path` unchanged, if the rows no longer match the checksum of their origin:
+/// a new checksum would hide the damage.
 void write_index(const std::filesystem::path& path, const IndexImage& index,
                  const FileOps& ops = posix_ops);
 
-/// A mapped index file that passed every check of ADR 0007 except that labels are unique, so its
-/// accessors can be used without checking anything again. Other programs must not change the file
+/// What IndexFile does with the f32 rows: check their CRC and values, or leave them unread.
+enum class RowCheck : bool { skip, full };
+
+/// A mapped index file that passed every check of ADR 0007 except that labels are unique (and,
+/// with RowCheck::skip, those on the f32 rows), so its accessors can be used without checking
+/// anything again. Other programs must not change the file
 /// while this exists.
 class IndexFile {
  public:
   /// Throws IoError, or FormatError naming the path and the section.
-  explicit IndexFile(const std::filesystem::path& path);
+  explicit IndexFile(const std::filesystem::path& path, RowCheck row_check = RowCheck::full);
 
   [[nodiscard]] const std::string& name() const noexcept { return name_; }
   [[nodiscard]] const Header& header() const noexcept { return header_; }
+  [[nodiscard]] RowCheck row_check() const noexcept { return row_check_; }
+  [[nodiscard]] RowsOrigin origin() const {
+    return {.name = name_, .crc = header_.section(SectionId::vectors).crc};
+  }
 
   /// Every f32 row / code, padding included.
   [[nodiscard]] std::span<const float> rows() const;
@@ -83,6 +101,7 @@ class IndexFile {
   void check_rows() const;
 
   std::string name_;
+  RowCheck row_check_;
   Mapping file_;
   Header header_;
   // Views of file_, looked up once because the accessors are called for every link.

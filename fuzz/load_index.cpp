@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -38,6 +39,14 @@ bool asks_for_too_much_memory(std::span<const std::byte> file) {
   const double capacity = field(40);
   return capacity * (((dims + 16) * sizeof(float)) + ((2 * m + 1) * sizeof(std::uint32_t)) + 100) >
          limit;
+}
+
+void search(const Index& index) {
+  const std::vector<float> v(index.dims(), 1.0F);
+  constexpr std::size_t k = 3;
+  for (const std::size_t ef : {std::size_t{1}, std::size_t{1000}}) {
+    (void)index.search(v, k, ef, index.quantized() ? 2 * k : 0);
+  }
 }
 
 void use(Index& index) {
@@ -78,10 +87,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     text.push_back(static_cast<char>(b));
   }
   std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+  // FormatError is the expected answer to a bad file.
+  bool opened = false;
+  try {
+    const Index mapped = Index::open_mmap(path);
+    opened = true;
+    search(mapped);
+  } catch (const vindex::FormatError&) {
+    opened = false;
+  }
   try {
     Index index = Index::load(path);
+    if (!opened) {
+      std::abort();  // load() checks everything open_mmap() does, and more
+    }
     use(index);
-  } catch (const vindex::FormatError&) {  // the expected answer to a bad file
+  } catch (const vindex::FormatError&) {
     return 0;
   }
   return 0;

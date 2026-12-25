@@ -137,20 +137,34 @@ std::string usage() {
          "                      prefetch=off)\n"
          "  --quant Q           none (default) or int8: after the f32 sweep, quantize() and\n"
          "                      sweep every ef again for each --rerank-k\n"
-         "  --rerank-k LIST     int8 only; comma-separated, each 0 or >= --k (default: 0)\n";
+         "  --rerank-k LIST     int8 only; comma-separated, each 0 or >= --k (default: 0)\n"
+         "  --save-index DIR    save the built index to DIR/f32.vidx, and after --quant int8 also\n"
+         "                      to DIR/int8.vidx\n"
+         "  --open-index FILE   open a saved index instead of building one, and time that and the\n"
+         "                      first 1,000 queries (first --ef-search and --rerank-k value).\n"
+         "                      The sweep follows. Not with flags that describe a build\n"
+         "  --open-mode M       load (default) or mmap\n";
 }
 
 BenchArgs parse_args(std::span<const std::string_view> args) {
   BenchArgs a;
   std::string_view hnsw_only_flag;  // the first one seen, to reject it with --algorithm bruteforce
   bool rerank_given = false;
+  bool mode_given = false;
+  std::string_view build_flag;  // the first one seen, to reject it with --open-index
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view flag = args[i];
     if (flag == "--m" || flag == "--ef-construction" || flag == "--ef-search" || flag == "--seed" ||
         flag == "--min-sample-seconds" || flag == "--spread-threshold" || flag == "--max-reruns" ||
         flag == "--ids-dir" || flag == "--variant" || flag == "--build-threads" ||
-        flag == "--quant" || flag == "--rerank-k") {
+        flag == "--quant" || flag == "--rerank-k" || flag == "--save-index" ||
+        flag == "--open-index" || flag == "--open-mode") {
       hnsw_only_flag = hnsw_only_flag.empty() ? flag : hnsw_only_flag;
+    }
+    if (flag == "--m" || flag == "--ef-construction" || flag == "--seed" ||
+        flag == "--build-threads" || flag == "--variant" || flag == "--quant" ||
+        flag == "--save-index") {
+      build_flag = build_flag.empty() ? flag : build_flag;
     }
     if (flag == "-h" || flag == "--help") {
       a.help = true;
@@ -214,6 +228,16 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
     } else if (flag == "--rerank-k") {
       a.rerank_k = parse_list(flag, value, 0);
       rerank_given = true;
+    } else if (flag == "--save-index") {
+      a.save_index = std::filesystem::path(value);
+    } else if (flag == "--open-index") {
+      a.open_index = std::filesystem::path(value);
+    } else if (flag == "--open-mode") {
+      if (value != "load" && value != "mmap") {
+        throw InvalidArgument(std::format("--open-mode: expected load or mmap, got '{}'", value));
+      }
+      a.open_mode = value;
+      mode_given = true;
     } else {
       throw InvalidArgument(std::format("unknown flag '{}'", flag));
     }
@@ -221,8 +245,18 @@ BenchArgs parse_args(std::span<const std::string_view> args) {
   if (a.dataset.empty()) {
     throw InvalidArgument("--dataset is required");
   }
-  if (rerank_given && a.quant != "int8") {
-    throw InvalidArgument("--rerank-k needs --quant int8");
+  if (rerank_given && a.quant != "int8" && !a.open_index) {
+    throw InvalidArgument("--rerank-k needs --quant int8 or --open-index");
+  }
+  if (mode_given && !a.open_index) {
+    throw InvalidArgument("--open-mode needs --open-index");
+  }
+  if (a.open_index && !build_flag.empty()) {
+    throw InvalidArgument(
+        std::format("{}: not with --open-index, which builds nothing", build_flag));
+  }
+  if (a.save_index && a.variant != Variant{}) {
+    throw InvalidArgument("--save-index: only the default --variant can be saved");
   }
   if (a.algorithm == "hnsw") {
     check_hnsw(a);

@@ -226,6 +226,13 @@ jobs:
           uv run python -c 'import json,sys,schema; schema.validate(json.load(open(sys.argv[1])))' \
             "$RUNNER_TEMP/int8/run.json"
 
+      # M8: save, then load and mmap in new processes. startup.py checks the schema and the recall.
+      - name: Start-up smoke run
+        timeout-minutes: 10
+        run: |
+          uv run python startup.py --dataset siftsmall --warm-only --samples 1 \
+            --out-dir "$RUNNER_TEMP/startup" --work-root "$RUNNER_TEMP/work-startup"
+
   # infra/scripts/run-bench.sh for real, on both architectures the benchmark machines use: the
   # same Ubuntu, toolchain install, clone, builds and sweep. Only AWS (a directory), shutdown,
   # systemctl and snap are faked (ADR 0014).
