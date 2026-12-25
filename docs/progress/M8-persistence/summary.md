@@ -28,3 +28,27 @@ Branch `task/M8-persistence` · task file `docs/tasks/M8.md` · plan `docs/tasks
 | Searches during a save, TSan | `SaveConcurrency.*`, TSan suite |
 | Fuzz target gets past the CRCs, 10 clean minutes | [results.md](results.md) |
 | `make lint` and `make test` in CI | pass on PR #21 |
+
+# M8b: mapped open, Python, start-up measurements
+
+Branch `task/M8b-mapped-open` · plan `docs/tasks/M8b-plan.md` · status: code done; the SIFT1M run and CI are still open.
+
+## The pieces
+| Piece | Where | What it does |
+|---|---|---|
+| `Index::open_mmap(path)` | `src/index.cpp`, `src/index_core.hpp` | Leaves the f32 rows in the file, unchecked; checks and copies everything else. Read-only |
+| Row sources | `src/graph/policies.hpp`, `src/persist/mapped_rows.hpp` | The search takes any source of rows; mapped rows are a small view |
+| Python | `python/src/bindings.cpp` | `Index.save(path)`, `Index.load(path, mmap=False)`, `IoError`, `FormatError` |
+| Start-up timing | `vindex-bench --save-index / --open-index`, `bench/startup.py` | One process per sample: open, first result, first 1,000 queries, page faults |
+
+## Acceptance criteria
+| Criterion (`docs/tasks/M8.md`) | How it is met |
+|---|---|
+| Same results as `load()` | `SaveLoad.AMappedIndexIsTheSame`, `RecallHnswSiftsmall` |
+| No f32 bytes on the heap, read-only | `SaveLoad.AMappedIndexIsTheSame`, `AMappedIndexIsReadOnly` |
+| Damage outside the f32 rows throws; NaNs are harmless | `SavedFile.AMappedOpenDetectsEveryFlippedByteOutsideTheRows`, `SaveLoad.DamagedRowsInAMappedIndexAreHarmless`, `UndamagedRowsOfAMappedIndexKeepTheirDistances` |
+| Survives its file being replaced | `SaveLoad.AMappedIndexSurvivesItsFileBeingReplaced`, `AnIndexOpenedFromALeftoverTmpCanBeSaved` |
+| Callgrind within 5%, same siftsmall ids | [results.md](results.md), `RecallHnswSiftsmall` |
+| Python round trip and errors | `python/tests/test_index.py` |
+| SIFT1M run | open |
+| `make lint` and `make test` in CI | open |

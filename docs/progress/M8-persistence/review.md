@@ -20,3 +20,20 @@
 
 ## Later
 - Nothing beyond M8b, which is in `docs/tasks/M8.md`.
+
+# M8b: review notes
+
+## Read closely
+1. `create_new()` in `src/persist/posix_file.cpp`: why `save()` never empties an existing `.tmp`.
+2. `search_impl` and `save()` in `src/index_core.hpp`: where the rows come from, and the checksum comparison that stops damaged rows from being saved as good ones.
+3. `dist_to` in `src/graph/hnsw.hpp`: the only place where a search turns NaN into +infinity (re-ranking has its own).
+
+## Known limits
+- `open_mmap()` doesn't notice damaged f32 rows. Only `load()` or a later `save()` does.
+- Truncating a mapped file kills the process (`SIGBUS`), as does a disk read error.
+- The links are still read and checked at open, so opening isn't instant on a large index.
+- Python can't quantize or re-rank. It searches an int8 file without re-ranking.
+- After `purge`, the benchmark program's own code is also read from disk during a cold sample.
+
+## Later
+- Mapping the links too, if the measured start-up is too slow for M11.
