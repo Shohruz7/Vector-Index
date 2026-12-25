@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <latch>
 #include <new>
@@ -19,6 +20,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "distance/distance.hpp"
@@ -441,6 +443,47 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
   }
   std::cout << "[stress] " << rounds << " rounds, " << searches << " searches during inserts\n";
   EXPECT_GT(searches, 0U);
+}
+
+// Runs `hook` once, inside the next search of an insert.
+class HookedVisited : public vindex::graph::GenerationVisited {
+ public:
+  using GenerationVisited::GenerationVisited;
+  static inline std::function<void()> hook;
+  bool insert(std::uint32_t id) {
+    if (hook) {
+      std::exchange(hook, nullptr)();
+    }
+    return GenerationVisited::insert(id);
+  }
+};
+
+// The label is taken but its node isn't linked, and the insert may still fail: marking it as
+// removed would leave a removed vector that never existed.
+TEST(ConcurrentRemove, AVectorWhoseAddIsRunningIsNotThereYet) {
+  using Graph = vindex::graph::HnswGraph<vindex::graph::FlatLinkStore, HookedVisited>;
+  const Matrix<float> base = random_matrix(4, 4, 13);
+  vindex::detail::IndexCore<Graph> index({.dims = 4, .m = 2, .capacity = 4});
+  index.add(base.row(0), 0);
+  index.add(base.row(1), 1);
+  bool found = true;
+  const auto remove_2 = [&] { std::jthread([&] { found = index.remove(2); }).join(); };
+
+  HookedVisited::hook = [&] {
+    remove_2();
+    throw std::bad_alloc();
+  };
+  EXPECT_THROW(index.add(base.row(2), 2), std::bad_alloc);
+  EXPECT_FALSE(found);
+  EXPECT_EQ(index.size(), 2U);
+  EXPECT_EQ(index.removed(), 0U);
+
+  found = true;
+  HookedVisited::hook = remove_2;
+  index.add(base.row(2), 2);
+  EXPECT_FALSE(found);
+  EXPECT_EQ(index.size(), 3U);
+  EXPECT_TRUE(index.remove(2));
 }
 
 // Threads add and remove the same few labels. Each label is in the index as often as the calls that
