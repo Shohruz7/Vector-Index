@@ -64,7 +64,12 @@ void use(Index& index) {
       continue;
     }
   }
+  // Every node an insert may have linked to, removed or not, must survive the rest.
+  for (std::uint64_t label = 0; label < 20; label += 2) {
+    (void)index.remove(label);
+  }
   (void)index.search(v, k, 1000);
+  (void)index.compacted().search(v, k, 1000);
 }
 
 }  // namespace

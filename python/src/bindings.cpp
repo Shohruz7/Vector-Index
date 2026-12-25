@@ -134,7 +134,7 @@ void check_threads(std::size_t threads) {
   }
 }
 
-std::vector<std::uint64_t> read_ids(const AnyArray& ids, std::size_t rows) {
+std::vector<std::uint64_t> read_ids(const AnyArray& ids) {
   std::vector<std::uint64_t> out;
   if (ids.dtype() == nb::dtype<std::int64_t>()) {
     const ArrayView<std::int64_t> in = view<std::int64_t>(ids, 1, "ids");
@@ -158,9 +158,6 @@ std::vector<std::uint64_t> read_ids(const AnyArray& ids, std::size_t rows) {
                                      integer ? "; convert with np.asarray(ids, np.int64)" : "")
                              .c_str());
   }
-  if (out.size() != rows) {
-    throw InvalidArgument(std::format("ids: {} ids for {} vectors", out.size(), rows));
-  }
   return out;
 }
 
@@ -180,6 +177,7 @@ void for_each_row(std::size_t rows, std::size_t threads, const Work& work) {
 }
 
 constexpr std::string_view vectors_fix = "np.ascontiguousarray(x, np.float32)";
+constexpr std::string_view ids_fix = "np.asarray(ids, np.int64)";
 
 void add(Index& index, const nb::object& vectors_object, const nb::object& ids_object,
          std::size_t threads) {
@@ -188,22 +186,42 @@ void add(Index& index, const nb::object& vectors_object, const nb::object& ids_o
   const AnyArray vectors = as_array(vectors_object, "vectors", vectors_fix);
   std::optional<AnyArray> ids;
   if (!ids_object.is_none()) {
-    ids = as_array(ids_object, "ids", "np.asarray(ids, np.int64)");
+    ids = as_array(ids_object, "ids", ids_fix);
   }
   const ArrayView<float> in = matrix_view(vectors, index, "vectors");
+  // Slots in use, removed vectors included. removed() is read first: if another thread removes
+  // vectors in between, this is too low, and add() itself reports a full index. The other way
+  // round it would be too high, and refuse vectors that fit.
+  const std::size_t removed = index.removed();
+  const std::size_t used = removed + index.size();
   std::vector<std::uint64_t> labels;
   if (ids) {
-    labels = read_ids(*ids, in.rows);
+    labels = read_ids(*ids);
+    if (labels.size() != in.rows) {
+      throw InvalidArgument(std::format("ids: {} ids for {} vectors", labels.size(), in.rows));
+    }
   } else {
     labels.resize(in.rows);
-    std::iota(labels.begin(), labels.end(), std::uint64_t{index.size()});
+    std::iota(labels.begin(), labels.end(), std::uint64_t{used});
   }
-  if (in.rows > index.capacity() - index.size()) {
-    throw InvalidArgument(std::format("add: {} vectors do not fit ({} of {} used)", in.rows,
-                                      index.size(), index.capacity()));
+  if (in.rows > index.capacity() - used) {
+    throw InvalidArgument(
+        std::format("add: {} vectors do not fit ({} of {} used)", in.rows, used, index.capacity()));
   }
   for_each_row(in.rows, threads,
                [&](std::size_t i) { index.add(in.data.subspan(i * in.cols, in.cols), labels[i]); });
+}
+
+std::size_t remove_ids(Index& index, const nb::object& ids_object) {
+  const std::vector<std::uint64_t> ids = read_ids(as_array(ids_object, "ids", ids_fix));
+  const nb::gil_scoped_release release;
+  return static_cast<std::size_t>(
+      std::ranges::count_if(ids, [&](std::uint64_t id) { return index.remove(id); }));
+}
+
+Index compacted(const Index& index, std::size_t threads) {
+  const nb::gil_scoped_release release;
+  return index.compacted(threads);
 }
 
 template <class T>
@@ -275,21 +293,35 @@ number of vectors and is allocated up front. Any number of threads may use one i
 constexpr const char* add_doc =
     R"(Add one vector per row of `vectors`, a C-contiguous float32 array of shape (n, dims).
 
-ids is an int64 or uint64 array of n distinct ids. ids=None gives row i the id len(index) + i, with
-len(index) read once when the call starts. That raises a duplicate-id error if one of those ids is
-taken: by your own ids, by a batch that failed part-way, or by another thread adding with ids=None
-at the same time. So pass explicit, separate ids when several threads add.
+ids is an int64 or uint64 array of n distinct ids. ids=None gives row i the id len(index) +
+index.removed + i, read once when the call starts. That raises a duplicate-id error if one of those ids is
+taken: by your own ids, by a batch that failed part-way, after compacted(), or by another thread
+adding with ids=None, or removing, at the same time. So pass explicit, separate ids when several threads add.
 
 Array-level mistakes (dtype, shape, ids length, negative ids, no room left) are raised before
 anything is added. A bad row (NaN or infinity, a vector that is too large, a duplicate or reserved
 id) raises InvalidArgument part-way: rows already added stay, and with threads > 1 they can be any
 rows. To finish such a batch, fix the bad rows, add the rows again one at a time under the same ids
 and ignore the duplicate-id errors. With ids=None those ids are n0 + row, where n0 is len(index)
-from before the failed call, so note it first. This is only safe if nothing else used those ids.
++ index.removed from before the failed call, so note it first. This is only safe if nothing else used those ids.
 
 The array is read in place with the GIL released: don't write to it, or to ids, during the call.
 threads=1 adds the rows in order, so the same seed gives the same graph. Ctrl-C takes effect only
 when the call returns.)";
+
+constexpr const char* remove_doc =
+    R"(Remove the vectors with these ids, a 1-D int64 or uint64 array. Returns how many there were.
+
+Ids that aren't in the index are ignored, also while the add() that inserts them is still running.
+Searches that start afterwards don't return the vectors, and the ids can be used again. A removed
+vector keeps its slot of capacity and makes searches slower until compacted() leaves it out. An
+index that is quantized or from load(mmap=True) is read-only and raises InvalidArgument.)";
+
+constexpr const char* compacted_doc =
+    R"(A new index with the same parameters and only the vectors that were not removed.
+
+This builds the whole index again and needs the memory of a second one. Searches on this index
+continue meanwhile; adds and removes wait, and then still change this index, not the new one.)";
 
 constexpr const char* search_doc =
     R"(The k nearest vectors to each row of `queries`, a C-contiguous float32 array of shape (n, dims).
@@ -359,9 +391,14 @@ NB_MODULE(_vindex, m) {
       .def("search", &search, "queries"_a.none(), "k"_a, "ef"_a, "threads"_a = 1, search_doc,
            nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1) "
                    "-> tuple[numpy.ndarray, numpy.ndarray]"))
+      .def("remove", &remove_ids, "ids"_a.none(), remove_doc,
+           nb::sig("def remove(self, ids: numpy.ndarray) -> int"))
+      .def("compacted", &compacted, "threads"_a = 1, compacted_doc)
       .def("save", &save, "path"_a, save_doc)
       .def_static("load", &load, "path"_a, "mmap"_a = false, load_doc)
       .def("__len__", &Index::size)
+      .def_prop_ro("removed", &Index::removed,
+                   "Removed vectors, which still use capacity until compacted().")
       .def_prop_ro("dims", &Index::dims)
       .def_prop_ro("metric", [](const Index& index) { return vindex::to_string(index.metric()); })
       .def_prop_ro("capacity", &Index::capacity);

@@ -48,11 +48,17 @@ using vindex::test::write_bytes;
 constexpr std::size_t dims = 6;
 
 /// Small, but with upper layers. Its files are a few KB.
-Index small_index(bool int8, const fs::path& scratch, std::size_t rows = 40) {
+Index small_index(bool int8, const fs::path& scratch, std::size_t rows = 40,
+                  bool removals = false) {
   Index index({.dims = dims, .m = 3, .ef_construction = 20, .capacity = 50});
   const Matrix<float> data = small_integers(rows, dims, 1);
   for (std::size_t i = 0; i < data.rows(); ++i) {
     index.add(data.row(i), 1000 + i);
+  }
+  if (removals) {
+    index.remove(1037);
+    index.remove(1033);
+    index.add(std::vector<float>(dims, 100.0F), 1033);
   }
   if (int8) {
     index.quantize(scratch);
@@ -136,20 +142,20 @@ TEST_P(SavedFile, EveryTruncationIsDetected) {
   }
 }
 
-// ---- version 1 files must stay readable, and today's writer must still produce them ----
+// ---- files of every version must stay readable, and save() must still write version 2 ----
 
-// To create the files for a new format version: VINDEX_WRITE_FIXTURES=1 vindex_tests
-// --gtest_filter='*Version1Fixture*'. Never overwrite those of a released version.
-TEST_P(SavedFile, Version1FixtureLoadsAndIsStillWhatSaveWrites) {
-  const fs::path fixture = fs::path(VINDEX_SOURCE_DIR) / "tests" / "data" /
-                           (GetParam() ? "index-v1-int8.vidx" : "index-v1-f32.vidx");
+fs::path fixture(int version, bool int8) {
+  return fs::path(VINDEX_SOURCE_DIR) / "tests" / "data" /
+         ("index-v" + std::to_string(version) + (int8 ? "-int8.vidx" : "-f32.vidx"));
+}
+
+TEST_P(SavedFile, Version1FixtureLoads) {
   const TempDir dir;
   const Index index = small_index(GetParam(), dir.file("scratch"));
-  if (std::getenv("VINDEX_WRITE_FIXTURES") != nullptr) {  // NOLINT(concurrency-mt-unsafe)
-    index.save(fixture);
-  }
-  const Index loaded = Index::load(fixture);
+  const Index loaded = Index::load(fixture(1, GetParam()));
   EXPECT_EQ(index_diff(index, loaded, small_integers(20, dims, 2)), "");
+  EXPECT_EQ(index_diff(index, Index::open_mmap(fixture(1, GetParam())), small_integers(5, dims, 2)),
+            "");
   const auto found = loaded.search(small_integers(1, dims, 2).row(0), 3, 50, GetParam() ? 50 : 0);
   ASSERT_EQ(found.size(), 3U);
   EXPECT_EQ(found[0].label, 1037U);
@@ -158,8 +164,33 @@ TEST_P(SavedFile, Version1FixtureLoadsAndIsStillWhatSaveWrites) {
   EXPECT_EQ(found[1].distance, 38.0F);
   EXPECT_EQ(found[2].label, 1034U);
   EXPECT_EQ(found[2].distance, 54.0F);
+  // Saving it again writes version 2.
   index.save(dir.file("a.vidx"));
-  EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(fixture));
+  loaded.save(dir.file("b.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(dir.file("b.vidx")));
+}
+
+// To create the files for a new format version: VINDEX_WRITE_FIXTURES=1 vindex_tests
+// --gtest_filter='*Version2Fixture*'. Never overwrite those of a frozen version. Version 2 is
+// frozen when M9b merges (ADR 0007, Amendment 1).
+TEST_P(SavedFile, Version2FixtureLoadsAndIsStillWhatSaveWrites) {
+  const fs::path path = fixture(2, GetParam());
+  const TempDir dir;
+  // 1037 would be the best result, and 1033 is added back with another vector.
+  const Index index = small_index(GetParam(), dir.file("scratch"), 40, true);
+  if (std::getenv("VINDEX_WRITE_FIXTURES") != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    index.save(path);
+  }
+  const Index loaded = Index::load(path);
+  EXPECT_EQ(loaded.size(), 39U);
+  EXPECT_EQ(loaded.removed(), 2U);
+  EXPECT_EQ(index_diff(index, loaded, small_integers(20, dims, 2)), "");
+  const auto found = loaded.search(small_integers(1, dims, 2).row(0), 1, 50, GetParam() ? 50 : 0);
+  ASSERT_EQ(found.size(), 1U);
+  EXPECT_EQ(found[0].label, 1034U);
+  EXPECT_EQ(found[0].distance, 54.0F);
+  index.save(dir.file("a.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(path));
 }
 
 // ---- a kill during a save ----

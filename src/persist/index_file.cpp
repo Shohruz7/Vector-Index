@@ -102,7 +102,8 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
     level_sum += level(id);
   }
 
-  Header header{.file_size = 0,
+  Header header{.version = format_version,
+                .file_size = 0,
                 .dims = index.params.dims,
                 .m = index.params.m,
                 .ef_construction = index.params.ef_construction,
@@ -174,6 +175,11 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
   out.section(SectionId::labels, [&] {
     for_each_id([&](std::uint32_t id) { out.add(graph.linked(id) ? index.labels[id] : no_label); });
   });
+  out.section(SectionId::tombstones, [&] {
+    for (std::size_t w = 0; w * 64 < count; ++w) {
+      out.add(w < index.tombstones.size() ? index.tombstones[w] : std::uint64_t{0});
+    }
+  });
 
   file.write_start(encode_header(header));
   file.commit();
@@ -189,11 +195,15 @@ IndexFile::IndexFile(const std::filesystem::path& path, RowCheck row_check)
   levels_ = section(SectionId::levels);
   parents_ = section(SectionId::parents);
   labels_ = section(SectionId::labels);
+  if (header_.version >= 2) {
+    tombstones_ = section(SectionId::tombstones);
+  }
   check_sums();
   read_levels();
   check_tree();
   check_links();
   check_rows();
+  check_tombstones();
 }
 
 void IndexFile::fail(SectionId id, const std::string& problem) const {
@@ -235,6 +245,11 @@ std::span<const std::int8_t> IndexFile::codes() const {
 
 std::uint64_t IndexFile::label(std::uint32_t id) const {
   return get<std::uint64_t>(labels_, id * sizeof(std::uint64_t));
+}
+
+bool IndexFile::removed(std::uint32_t id) const {
+  return !tombstones_.empty() &&
+         (get<std::uint64_t>(tombstones_, id / 64 * sizeof(std::uint64_t)) >> (id % 64) & 1U) != 0;
 }
 
 std::size_t IndexFile::level(std::uint32_t id) const { return get<std::uint8_t>(levels_, id); }
@@ -393,6 +408,20 @@ void IndexFile::check_rows() const {
   const auto all_codes = codes();
   if (std::ranges::find(all_codes, std::int8_t{-128}) != all_codes.end()) {
     fail(SectionId::codes, "a code is -128; codes go from -127 to 127");
+  }
+}
+
+void IndexFile::check_tombstones() const {
+  for (std::uint32_t id = 0; id < count(); ++id) {
+    if (removed(id) && !linked(id)) {
+      fail(SectionId::tombstones, std::format("unused id {} is marked as removed", id));
+    }
+  }
+  if (!tombstones_.empty() && count() % 64 != 0 &&
+      get<std::uint64_t>(tombstones_, tombstones_.size() - sizeof(std::uint64_t)) >>
+              (count() % 64) !=
+          0) {
+    fail(SectionId::tombstones, std::format("a bit past the last id {} is set", count() - 1));
   }
 }
 

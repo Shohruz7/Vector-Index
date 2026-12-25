@@ -68,8 +68,8 @@ inline std::string index_diff(const Index& a, const Index& b, const Matrix<float
   }
   const IndexStats s = a.stats();
   const IndexStats t = b.stats();
-  if (a.size() != b.size() || a.quantized() != b.quantized() || s.size != t.size ||
-      s.top_level != t.top_level || s.parent_fallbacks != t.parent_fallbacks ||
+  if (a.size() != b.size() || a.removed() != b.removed() || a.quantized() != b.quantized() ||
+      s.size != t.size || s.top_level != t.top_level || s.parent_fallbacks != t.parent_fallbacks ||
       s.level_counts != t.level_counts) {
     return "size, encoding or stats differ";
   }

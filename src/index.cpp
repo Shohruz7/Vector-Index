@@ -40,6 +40,14 @@ std::vector<Neighbor> Index::search(std::span<const float> query, std::size_t k,
   return impl_->search(query, k, ef);
 }
 
+bool Index::remove(std::uint64_t label) { return impl_->remove(label); }
+
+Index Index::compacted(std::size_t threads) const {
+  auto fresh = std::make_unique<Impl>(impl_->params());
+  impl_->copy_live_to(*fresh, threads);
+  return Index(std::move(fresh));
+}
+
 SearchWithStats Index::search_with_stats(std::span<const float> query, std::size_t k,
                                          std::size_t ef) const {
   return impl_->search_with_stats(query, k, ef);
@@ -93,6 +101,7 @@ SearchWithStats Index::search_with_stats(std::span<const float> query, std::size
 }
 
 std::size_t Index::size() const noexcept { return impl_->size(); }
+std::size_t Index::removed() const noexcept { return impl_->removed(); }
 std::size_t Index::capacity() const noexcept { return impl_->params().capacity; }
 std::size_t Index::dims() const noexcept { return impl_->params().dims; }
 Metric Index::metric() const noexcept { return impl_->params().metric; }

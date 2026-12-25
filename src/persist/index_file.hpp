@@ -37,6 +37,7 @@ struct IndexImage {
   float scale = 0.0F;                               // 0 for an f32 index
   double offset = 0.0;                              // 0 for an f32 index
   std::span<const std::uint64_t> labels;            // at least count; a gap's label is ignored
+  std::vector<std::uint64_t> tombstones;            // bit id % 64 of word id / 64; may be shorter
   std::optional<RowsOrigin> origin = std::nullopt;  // if `rows` are mapped from an index file
 };
 
@@ -49,7 +50,7 @@ void write_index(const std::filesystem::path& path, const IndexImage& index,
 /// What IndexFile does with the f32 rows: check their CRC and values, or leave them unread.
 enum class RowCheck : bool { skip, full };
 
-/// A mapped index file that passed every check of ADR 0007 except that labels are unique (and,
+/// A mapped index file that passed every check of ADR 0007 except that live labels are unique (and,
 /// with RowCheck::skip, those on the f32 rows), so its accessors can be used without checking
 /// anything again. Other programs must not change the file
 /// while this exists.
@@ -78,6 +79,8 @@ class IndexFile {
   [[nodiscard]] std::size_t parent_fallbacks() const noexcept { return header_.parent_fallbacks; }
   /// False for a gap: an id whose insert failed.
   [[nodiscard]] bool linked(std::uint32_t id) const { return label(id) != no_label; }
+  /// Always false in a version 1 file.
+  [[nodiscard]] bool removed(std::uint32_t id) const;
   [[nodiscard]] std::size_t level(std::uint32_t id) const;
   /// no_id for the root and for gaps.
   [[nodiscard]] std::uint32_t parent(std::uint32_t id) const;
@@ -99,6 +102,7 @@ class IndexFile {
   void check_tree() const;
   void check_links() const;
   void check_rows() const;
+  void check_tombstones() const;
 
   std::string name_;
   RowCheck row_check_;
@@ -110,6 +114,7 @@ class IndexFile {
   std::span<const std::byte> levels_;
   std::span<const std::byte> parents_;
   std::span<const std::byte> labels_;
+  std::span<const std::byte> tombstones_;   // empty in a version 1 file
   std::vector<std::uint64_t> upper_start_;  // id -> its first block in the upper section
 };
 

@@ -370,12 +370,24 @@ TEST(SaveLoadF32, AnUnusedIdStaysUnusedAndItsLabelIsFree) {
     id == gap ? graph.admit(id) : graph.insert(id, data);
     labels.push_back(100 + id);
   }
-  vindex::persist::write_index(dir.file("a.vidx"), {.params = params,
-                                                    .graph = &graph,
-                                                    .count = 10,
-                                                    .rows = data.data().first(10 * data.stride()),
-                                                    .codes = {},
-                                                    .labels = labels});
+  vindex::persist::IndexImage image{.params = params,
+                                    .graph = &graph,
+                                    .count = 10,
+                                    .rows = data.data().first(10 * data.stride()),
+                                    .codes = {},
+                                    .labels = labels,
+                                    .tombstones = {std::uint64_t{1} << gap}};
+  vindex::persist::write_index(dir.file("bad.vidx"), image);
+  try {
+    (void)Index::load(dir.file("bad.vidx"));
+    ADD_FAILURE() << "loaded a file with a tombstone on an unused id";
+  } catch (const FormatError& e) {
+    EXPECT_NE(std::string_view(e.what()).find("unused id 3 is marked as removed"),
+              std::string_view::npos)
+        << e.what();
+  }
+  image.tombstones.clear();
+  vindex::persist::write_index(dir.file("a.vidx"), image);
 
   ASSERT_GT(graph.level(gap), 0U);
   Index loaded = Index::load(dir.file("a.vidx"));
@@ -705,6 +717,17 @@ INSTANTIATE_TEST_SUITE_P(
                 "'layer 0': "},
         BadFile{"RepeatedLabel", false,
                 [](Image& i) { i.set(SectionId::labels, 8, std::uint64_t{3}); }, "'labels': "},
+        // Tombstones. 300 ids: the last of 5 words has 44 bits in use.
+        BadFile{"RepeatedLabelOfTwoLiveVectorsBesideARemovedOne", false,
+                [](Image& i) {
+                  i.set(SectionId::tombstones, 0, std::uint64_t{1});  // id 0, label 3
+                  i.set(SectionId::labels, 8, std::uint64_t{3});      // fine: id 0 is removed
+                  i.set(SectionId::labels, 16, std::uint64_t{3});
+                },
+                "label 3 is used twice"},
+        BadFile{"TombstonePastTheEnd", false,
+                [](Image& i) { i.set(SectionId::tombstones, 32, std::uint64_t{1} << 44U); },
+                "past the last id 299"},
         // Vectors.
         BadFile{
             "NanInARow", false,

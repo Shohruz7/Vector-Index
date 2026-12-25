@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -373,8 +374,8 @@ std::string check_result(const std::vector<Neighbor>& found, std::span<const flo
   return std::ranges::adjacent_find(labels) == labels.end() ? "" : "duplicate label";
 }
 
-// Searches, single adds and batches on one index, over and over on small graphs so that threads
-// collide. Runs for VINDEX_STRESS_SECONDS (default 2; nightly.yml: 600).
+// Searches, single adds, removes and batches on one index, over and over on small graphs so that
+// threads collide. Runs for VINDEX_STRESS_SECONDS (default 2; nightly.yml: 600).
 TEST(ConcurrencyStress, SearchesDuringInserts) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): read before any threads start
   const char* env = std::getenv("VINDEX_STRESS_SECONDS");
@@ -382,6 +383,7 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
   const auto end = std::chrono::steady_clock::now() + duration;
   constexpr std::size_t n = 600;
   constexpr std::size_t batch = 300;  // rows 0 .. batch - 1 go in as one add_batch
+  constexpr std::size_t third = batch / 3;
   std::size_t rounds = 0;
   std::atomic<std::size_t> searches = 0;
   while (std::chrono::steady_clock::now() < end && !::testing::Test::HasFailure()) {
@@ -391,11 +393,23 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
     for (std::size_t i = 0; i < batch; ++i) {
       std::ranges::copy(base.row(i), first.row(i).begin());
     }
-    Index index({.dims = 4, .m = 2, .ef_construction = 16, .capacity = n, .seed = seed});
+    Index index({.dims = 4, .m = 2, .ef_construction = 16, .capacity = n + third, .seed = seed});
     index.add_batch(first, 3);
+    // Of the batch, one thread removes every third label for good, and removes the next one but
+    // adds it back.
+    std::atomic<std::uint64_t> gone_below = 0;  // labels 0, 3, 6, ... below this are removed
     std::atomic<std::size_t> writing = 3;
     std::atomic<std::size_t> next = batch;
-    run_together(6, [&](std::size_t t) {
+    run_together(7, [&](std::size_t t) {
+      if (t == 6) {
+        for (std::uint64_t label = 0; label < batch; label += 3) {
+          EXPECT_TRUE(index.remove(label));
+          gone_below = label + 1;
+          EXPECT_TRUE(index.remove(label + 1));
+          index.add(base.row(label + 1), label + 1);
+        }
+        return;
+      }
       if (t < 3) {
         for (std::size_t i = next++; i < n; i = next++) {
           index.add(base.row(i), i);
@@ -404,8 +418,14 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
         return;
       }
       for (std::size_t q = t; writing > 0; q = (q + 7) % n) {
+        const std::uint64_t gone = gone_below;
         const auto found = index.search(base.row(q), 10, 32);
-        const std::string problem = check_result(found, base.row(q), base);
+        std::string problem = check_result(found, base.row(q), base);
+        for (const Neighbor& f : found) {
+          if (f.label < gone && f.label % 3 == 0) {
+            problem = "a removed label";
+          }
+        }
         if (!problem.empty() || found.empty()) {
           ADD_FAILURE() << "round " << rounds << ", " << found.size() << " results: " << problem;
           return;
@@ -413,13 +433,97 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
         ++searches;
       }
     });
-    ASSERT_EQ(index.size(), n);
+    ASSERT_EQ(index.size(), n - third);
+    ASSERT_EQ(index.removed(), 2 * third);
     ASSERT_EQ(parallel_invariants(index), "") << "round " << rounds;
-    ASSERT_EQ(index.search(base.row(0), n, n).size(), n) << "round " << rounds;
+    ASSERT_EQ(index.search(base.row(0), n, n).size(), n - third) << "round " << rounds;
     ++rounds;
   }
   std::cout << "[stress] " << rounds << " rounds, " << searches << " searches during inserts\n";
   EXPECT_GT(searches, 0U);
+}
+
+// Threads add and remove the same few labels. Each label is in the index as often as the calls that
+// succeeded say.
+TEST(ConcurrentRemove, RacingAddsAndRemovesOfOneLabelBalance) {
+  const Matrix<float> base = random_matrix(8, 4, 11);
+  for (std::size_t round = 0; round < 20; ++round) {
+    Index index({.dims = 4, .m = 2, .ef_construction = 8, .capacity = 1000, .seed = round});
+    std::array<std::atomic<int>, 8> balance{};
+    run_together(4, [&](std::size_t t) {
+      for (std::size_t i = 0; i < 200; ++i) {
+        const std::size_t label = (i + t) % base.rows();
+        if ((i / 8 + t) % 2 == 0) {
+          try {
+            index.add(base.row(label), label);
+            ++balance.at(label);
+          } catch (const vindex::InvalidArgument&) {
+            continue;  // in use
+          }
+        } else if (index.remove(label)) {
+          --balance.at(label);
+        }
+      }
+    });
+    std::size_t live = 0;
+    for (std::size_t label = 0; label < base.rows(); ++label) {
+      ASSERT_TRUE(balance.at(label) == 0 || balance.at(label) == 1) << "label " << label;
+      live += static_cast<std::size_t>(balance.at(label).load());
+    }
+    ASSERT_EQ(index.size(), live);
+    const auto found = index.search(base.row(0), 1000, 1000);
+    ASSERT_EQ(found.size(), live);
+    for (const Neighbor& f : found) {
+      ASSERT_EQ(balance.at(f.label), 1);
+    }
+    ASSERT_EQ(parallel_invariants(index), "");
+  }
+}
+
+// save() and compacted() see every remove() either completely or not at all, and searches on the
+// old index continue.
+TEST(ConcurrentRemove, SavesAndCompactionsBesideRemovesAndSearches) {
+  constexpr std::size_t n = 400;
+  const Matrix<float> base = random_matrix(n, 4, 12);
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     std::format("vindex-conc-remove-{}.vidx", ::getpid());
+  Index index({.dims = 4, .m = 4, .ef_construction = 20, .capacity = n});
+  index.add_batch(base);
+  std::atomic<bool> done = false;
+  // Labels are removed in order, so any snapshot holds exactly the labels from some point on.
+  const auto check = [&](const Index& snapshot) {
+    const auto found = snapshot.search(base.row(0), n, n);
+    EXPECT_EQ(found.size(), snapshot.size());
+    for (const Neighbor& f : found) {
+      EXPECT_GE(f.label, n - snapshot.size());
+    }
+  };
+  run_together(4, [&](std::size_t t) {
+    if (t == 0) {
+      for (std::uint64_t label = 0; label < n - 20; ++label) {
+        EXPECT_TRUE(index.remove(label));
+        std::this_thread::yield();
+      }
+      done = true;
+    } else if (t == 1) {
+      do {
+        index.save(path);
+        check(Index::load(path));
+      } while (!done);
+    } else if (t == 2) {
+      do {
+        check(index.compacted(2));
+      } while (!done);
+    } else {
+      for (std::size_t q = 0; !done; q = (q + 7) % n) {
+        const std::string problem =
+            check_result(index.search(base.row(q), 10, 32), base.row(q), base);
+        EXPECT_EQ(problem, "");
+      }
+    }
+  });
+  std::filesystem::remove(path);
+  EXPECT_EQ(index.size(), 20U);
 }
 
 // add_batch with several threads while others search: readers start on an empty index.

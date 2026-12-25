@@ -129,6 +129,7 @@ if(VINDEX_BUILD_TESTS)
     tests/index_format_test.cpp
     tests/posix_file_test.cpp
     tests/save_load_test.cpp
+    tests/remove_test.cpp
     tests/save_robustness_test.cpp
     tests/mapped_rows_test.cpp
     tests/quantized_index_test.cpp

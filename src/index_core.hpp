@@ -60,6 +60,7 @@ class IndexCore {
       : params_(validated(p)),
         vectors_(p.capacity, p.dims),
         labels_(p.capacity, no_label),
+        dead_(dead_words(p.capacity)),
         graph_(graph_params(p)),
         query_pool_(p.dims) {}
 
@@ -71,13 +72,16 @@ class IndexCore {
                      ? Matrix<float>()
                      : Matrix<float>(params_.capacity, params_.dims)),
         labels_(params_.capacity, no_label),
+        dead_(dead_words(params_.capacity)),
         next_id_(file.count()),
         graph_(graph_params(params_)),
         query_pool_(params_.dims) {
     label_to_id_.reserve(next_id_);
     for (std::uint32_t id = 0; id < file.count(); ++id) {
       labels_[id] = file.label(id);
-      if (file.linked(id) && !label_to_id_.emplace(labels_[id], id).second) {
+      if (file.removed(id)) {
+        mark_removed(id);  // its label may be in use again
+      } else if (file.linked(id) && !label_to_id_.emplace(labels_[id], id).second) {
         throw FormatError(
             std::format("{}: section 'labels': label {} is used twice", file.name(), labels_[id]));
       }
@@ -137,51 +141,51 @@ class IndexCore {
       throw InvalidArgument(std::format("Index::add_batch: {} vectors do not fit ({} of {} used)",
                                         n, next_id_, params_.capacity));
     }
-    const std::uint64_t first = size();
+    // Not size(): after removals, the labels from there on can be in use.
+    const std::uint64_t first = graph_.size();
     for (std::size_t i = 0; i < n; ++i) {
       if (label_to_id_.contains(first + i)) {
         throw InvalidArgument(
             std::format("Index::add_batch: label {} (row {}) is already used", first + i, i));
       }
     }
-    if (threads == 1 || n == 1) {
-      for (std::size_t i = 0; i < n; ++i) {
-        insert_checked(vectors.row(i), first + i);
-      }
-      return;
-    }
+    for_each(n, threads, [&](std::size_t i) { insert_checked(vectors.row(i), first + i); });
+  }
 
-    std::atomic<std::size_t> next = 0;
-    std::atomic<bool> failed = false;
-    std::exception_ptr error;  // written by the one worker that sets `failed` first
-    const auto work = [&] {
-      try {
-        for (std::size_t i = next++; i < n && !failed; i = next++) {
-          insert_checked(vectors.row(i), first + i);
-        }
-      } catch (...) {
-        if (!failed.exchange(true)) {
-          error = std::current_exception();
-        }
-      }
-    };
-    {
-      std::vector<std::jthread> pool;
-      pool.reserve(std::min(threads, n) - 1);
-      try {
-        for (std::size_t t = 1; t < std::min(threads, n); ++t) {
-          pool.emplace_back(work);
-        }
-      } catch (...) {  // could not start a thread: stop the others and report that
-        if (!failed.exchange(true)) {
-          error = std::current_exception();
-        }
-      }
-      work();  // this thread is the last worker
-    }  // jthreads join here
-    if (error) {
-      std::rethrow_exception(error);
+  /// See Index::remove. Only marks the vector (ADR 0005): the graph doesn't change.
+  bool remove(std::uint64_t label) {
+    const std::shared_lock gate(writer_gate_);
+    check_writable("Index::remove");
+    const std::scoped_lock lock(admission_);
+    const auto found = label_to_id_.find(label);
+    // A node that isn't linked yet belongs to an add() that is still running and may yet fail.
+    if (found == label_to_id_.end() || !graph_.linked(found->second)) {
+      return false;
     }
+    mark_removed(found->second);
+    label_to_id_.erase(found);
+    return true;
+  }
+
+  /// Adds this index's live vectors, in id order, to `fresh`: an empty index with the same
+  /// parameters that no other thread uses. See Index::compacted.
+  void copy_live_to(IndexCore& fresh, std::size_t threads) const {
+    if (threads == 0) {
+      throw InvalidArgument("Index::compacted: threads must be >= 1");
+    }
+    const std::scoped_lock gate(writer_gate_);
+    check_writable("Index::compacted");
+    std::vector<std::uint32_t> live;
+    live.reserve(size());
+    for (std::uint32_t id = 0; id < next_id_; ++id) {
+      if (graph_.linked(id) && !is_removed(id)) {
+        live.push_back(id);
+      }
+    }
+    // The rows are normalised already (cosine): doing it again would change their last bits.
+    for_each(live.size(), threads, [&](std::size_t i) {
+      fresh.insert_checked(vectors_.row(live[i]), labels_[live[i]], /*normalized=*/true);
+    });
   }
 
   /// Plain search: calls the graph's three-argument search(), which counts nothing.
@@ -267,7 +271,12 @@ class IndexCore {
                               .rows = {},
                               .codes = {},
                               .labels = labels_,
+                              .tombstones = {},
                               .origin = rows_origin_};
+    image.tombstones.reserve(dead_words(next_id_));
+    for (std::size_t w = 0; w < dead_words(next_id_); ++w) {
+      image.tombstones.push_back(dead_[w].load(std::memory_order_relaxed));
+    }
     if (quantized_) {
       image.rows = quantized_->raw.data();
       image.codes = quantized_->codes.data();
@@ -295,7 +304,15 @@ class IndexCore {
     return m;
   }
 
-  [[nodiscard]] std::size_t size() const noexcept { return graph_.size(); }
+  /// Live vectors. The graph counts an insert a moment after remove() can already see it, so the
+  /// difference could be negative.
+  [[nodiscard]] std::size_t size() const noexcept {
+    const std::size_t all = graph_.size();
+    return all - std::min(all, removed());
+  }
+  [[nodiscard]] std::size_t removed() const noexcept {
+    return removed_.load(std::memory_order_relaxed);
+  }
   [[nodiscard]] const IndexParams& params() const noexcept { return params_; }
 
   [[nodiscard]] IndexStats stats() const {
@@ -305,10 +322,10 @@ class IndexCore {
       if (graph_.linked(id)) {
         out.level_counts.resize(std::max(out.level_counts.size(), graph_.level(id) + 1), 0);
         ++out.level_counts[graph_.level(id)];
-        ++out.size;
+        out.size += is_removed(id) ? 0U : 1U;
       }
     }
-    out.top_level = out.size == 0 ? 0 : out.level_counts.size() - 1;
+    out.top_level = out.level_counts.empty() ? 0 : out.level_counts.size() - 1;
     return out;
   }
 
@@ -337,6 +354,67 @@ class IndexCore {
             .ef_construction = h.ef_construction,
             .capacity = h.capacity,
             .seed = h.seed};
+  }
+
+  // Which nodes a search may return once vectors have been removed.
+  struct NotRemoved {
+    const IndexCore* index;
+    bool operator()(std::uint32_t id) const noexcept { return !index->is_removed(id); }
+  };
+
+  static constexpr std::size_t dead_words(std::size_t ids) { return (ids + 63) / 64; }
+
+  // Relaxed: a search that starts after remove() returned sees the bit, because whatever told its
+  // thread so also orders the two. A search that overlaps remove() may see either value.
+  [[nodiscard]] bool is_removed(std::uint32_t id) const noexcept {
+    return (dead_[id / 64].load(std::memory_order_relaxed) >> (id % 64) & 1U) != 0;
+  }
+  void mark_removed(std::uint32_t id) noexcept {
+    dead_[id / 64].fetch_or(std::uint64_t{1} << (id % 64), std::memory_order_relaxed);
+    removed_.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  // Runs work(0) ... work(n - 1): in order on this thread, or on `threads` threads, this one
+  // included. After an exception no new work starts, and the first one is rethrown.
+  template <class Work>
+  static void for_each(std::size_t n, std::size_t threads, const Work& work) {
+    if (threads == 1 || n <= 1) {
+      for (std::size_t i = 0; i < n; ++i) {
+        work(i);
+      }
+      return;
+    }
+    std::atomic<std::size_t> next = 0;
+    std::atomic<bool> failed = false;
+    std::exception_ptr error;  // written by the one worker that sets `failed` first
+    const auto run = [&] {
+      try {
+        for (std::size_t i = next++; i < n && !failed; i = next++) {
+          work(i);
+        }
+      } catch (...) {
+        if (!failed.exchange(true)) {
+          error = std::current_exception();
+        }
+      }
+    };
+    {
+      std::vector<std::jthread> pool;
+      pool.reserve(std::min(threads, n) - 1);
+      try {
+        for (std::size_t t = 1; t < std::min(threads, n); ++t) {
+          pool.emplace_back(run);
+        }
+      } catch (...) {  // could not start a thread: stop the others and report that
+        if (!failed.exchange(true)) {
+          error = std::current_exception();
+        }
+      }
+      run();  // this thread is the last worker
+    }  // jthreads join here
+    if (error) {
+      std::rethrow_exception(error);
+    }
   }
 
   void check_writable(const char* what) const {
@@ -375,6 +453,9 @@ class IndexCore {
     const std::span<const std::int8_t> encoded(*code);
     const std::size_t wanted = std::max(k, rerank_k);
     std::vector<graph::Candidate> found = [&] {
+      if (removed() != 0) {
+        return graph_.search(encoded, wanted, ef, q.codes, stats, NotRemoved{this});
+      }
       if constexpr (std::same_as<Stats, graph::NoStats>) {
         return graph_.search(encoded, wanted, ef, q.codes);
       } else {
@@ -420,8 +501,13 @@ class IndexCore {
       }
       if constexpr (std::same_as<Graph, persist::SavedGraph>) {
         if (mapped_) {
-          return graph_.search(query, k, ef, mapped_->view(), stats);
+          return removed() != 0
+                     ? graph_.search(query, k, ef, mapped_->view(), stats, NotRemoved{this})
+                     : graph_.search(query, k, ef, mapped_->view(), stats);
         }
+      }
+      if (removed() != 0) {
+        return graph_.search(query, k, ef, vectors_, stats, NotRemoved{this});
       }
       if constexpr (std::same_as<Stats, graph::NoStats>) {
         return graph_.search(query, k, ef, vectors_);  // the plain path
@@ -431,22 +517,27 @@ class IndexCore {
     }();
     std::vector<Neighbor> out;
     out.reserve(found.size());
+    // Checked again: a vector removed and added back meanwhile could be here under both ids.
+    const bool recheck = removed() != 0;
     for (const auto& [d, id] : found) {
-      out.push_back({.label = labels_[id], .distance = d});
+      if (!recheck || !is_removed(id)) {
+        out.push_back({.label = labels_[id], .distance = d});
+      }
     }
     return out;
   }
 
   // Strong guarantee: if this throws, the index is unchanged, except that a failed insert which
   // ran alongside others may leave its id (one slot of capacity) unused. Safe to call from
-  // several threads. The caller has checked `v` and holds writer_gate_.
-  void insert_checked(std::span<const float> v, std::uint64_t label) {
+  // several threads. The caller has checked `v` and holds writer_gate_, or is the only user.
+  void insert_checked(std::span<const float> v, std::uint64_t label, bool normalized = false) {
     std::uint32_t id = 0;
     {
       const std::scoped_lock lock(admission_);
       if (next_id_ >= params_.capacity) {
         throw InvalidArgument(
-            std::format("Index::add: index is full (capacity {})", params_.capacity));
+            std::format("Index::add: index is full (capacity {}, {} used by removed vectors)",
+                        params_.capacity, removed()));
       }
       if (label == no_label) {
         throw InvalidArgument(
@@ -463,13 +554,15 @@ class IndexCore {
         throw;
       }
       ++next_id_;
-      if (size() == 0) {  // everyone else needs an entry point, so the first node links in here
-        store(id, v, label);
+      // Everyone else needs an entry point, so the first node links in here. Not size(), which is
+      // also 0 when every vector was removed.
+      if (graph_.size() == 0) {
+        store(id, v, label, normalized);
         graph_.link(id, vectors_);  // the first node: cannot throw
         return;
       }
     }
-    store(id, v, label);
+    store(id, v, label, normalized);
     try {
       graph_.link(id, vectors_);
     } catch (...) {
@@ -483,10 +576,10 @@ class IndexCore {
   }
 
   // Fills node id's row. No search reads it until graph_.link(id) publishes the node.
-  void store(std::uint32_t id, std::span<const float> v, std::uint64_t label) {
+  void store(std::uint32_t id, std::span<const float> v, std::uint64_t label, bool normalized) {
     const std::span<float> dst = vectors_.row(id);
     std::ranges::copy(v, dst.begin());
-    if (params_.metric == Metric::cosine) {
+    if (params_.metric == Metric::cosine && !normalized) {
       distance::normalize(dst);
     }
     labels_[id] = label;
@@ -494,10 +587,13 @@ class IndexCore {
 
   IndexParams params_;                 // first: validated before anything is allocated
   Matrix<float> vectors_;              // capacity rows; row id = node id
-  std::vector<std::uint64_t> labels_;  // node id -> label
-  // Shared by add(); exclusive for add_batch(), quantize(), save() and memory().
+  std::vector<std::uint64_t> labels_;  // node id -> label; a removed vector keeps its old one
+  std::vector<std::atomic<std::uint64_t>> dead_;  // one bit per node id: removed (ADR 0005)
+  std::atomic<std::size_t> removed_ = 0;          // bits set in dead_
+  // Shared by add() and remove(); exclusive for the rest: add_batch(), quantize(), save(),
+  // copy_live_to() and memory().
   mutable std::shared_mutex writer_gate_;
-  std::mutex admission_;  // guards the next two, and graph_.admit()
+  std::mutex admission_;  // guards the next two, graph_.admit() and writes to dead_
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
   std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
