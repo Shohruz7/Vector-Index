@@ -64,3 +64,6 @@ With parallel inserts (ADR 0003) the guarantee holds after every single list upd
 - A node can't be chosen as a parent until its own parent links to it. Until then it counts as full.
 - **Fallback:** other inserts may hold slots of nodes that aren't linked yet, so for a moment every linked node can be at the cap. The scan then retries. It always ends, because an insert that holds a slot can no longer fail and its node soon offers new slots.
 - A parent can now have a larger id than its child, because ids are handed out before nodes become visible.
+
+## Amendment 2 (M9, 2026-12-25): deletes
+A removed vector's node keeps its links, its parent and its children, so the tree and the guarantee are unchanged. Compaction builds a new graph with its own tree instead of giving children new parents (ADR 0005).

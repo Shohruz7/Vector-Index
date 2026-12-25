@@ -89,8 +89,8 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
                └──────────────────────┬───────────────────┘
                                       │
                      Index API (include/vindex/index.hpp)
-                 add · add_batch · search · search_filtered · delete
-                 save · load · open_mmap · stats · compact
+                 add · add_batch · search · search_filtered · remove
+                 save · load · open_mmap · stats · compacted
                                       │
  ┌──────────────┬─────────────────────┼────────────────────┬──────────────────┬─────────────────┐
  │ graph/       │ storage/            │ distance/          │ quant/           │ filter/         │
@@ -141,8 +141,9 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
   - a focused test that hammers the publish/entry-point protocol on a tiny graph under TSan
 
 ### 6.5 Deletes and compaction
-- **Delete** marks a tombstone bit. Search traverses tombstoned nodes (to keep the graph connected) but never returns them, and over-fetches proportionally to the tombstone ratio.
-- **Compaction** (when tombstones exceed a threshold, default 20%) rebuilds affected neighbour lists by re-running neighbour selection for nodes that linked to deleted nodes (repair), or does a full rebuild into a new segment and swaps it atomically. Measure recall before/after heavy deletes.
+ADR 0005 has the rules.
+- **Remove** marks a tombstone bit. Search traverses removed nodes (to keep the graph connected) but counts only live ones towards `ef`, and never returns removed ones. The label can be used again at once.
+- **Compaction** rebuilds the live vectors into a new index, which the caller swaps in. The library reports the number of removed vectors; when to compact (default 20%) is the server's policy (M11). Measure recall before/after heavy deletes.
 
 ### 6.6 Filtered search (`filter/`)
 - Metadata: a small typed key/value per vector (`uint64_t` tags, strings via an interned dictionary); predicates compile to a **Roaring bitmap** of allowed ids.
@@ -167,7 +168,7 @@ ADR 0007 has the exact bytes and rules. Version 1:
 [Section: parents]      u32 per internal id (ADR 0012)
 [Section: labels]       u64 per internal id; UINT64_MAX marks an unused id
 ```
-Version 2 (M9) adds tombstones (bitset) and metadata (serialized tags + dictionary).
+Version 2 (M9) adds a tombstone bitset (M9a) and tags (M9b).
 - **Encoding:** all integers fixed-width little-endian, written field by field. Never `memcpy` a struct with padding to disk.
 - **Atomic save:** write to `<path>.tmp`, sync the file (`F_FULLFSYNC` on macOS), `rename` over the target, then `fsync` the directory.
 - **Load:** `load()` verifies magic, version, all CRCs and the graph's structure; it refuses partial or corrupt files with a precise error. A fuzz target (libFuzzer) feeds random bytes to the loader under ASan and must get past the CRCs.
@@ -342,7 +343,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 | M6 | Concurrency | Parallel build, concurrent search during insert, stress tests clean under TSan |
 | M7 | Quantization + re-rank | int8 kernels and modes; §12.3 results |
 | M8 | Persistence | File format, atomic save, CRCs, mmap load, corruption tests, loader fuzz target |
-| M9 | Deletes + filtered search | Tombstones, compaction, Roaring filters, adaptive planner; §12.5 |
+| M9 | Deletes + filtered search | Tombstones, compaction, Roaring filters, adaptive planner. The §12.5 benchmark is deferred (2026-12-25) |
 | M10 | Python bindings + wheels + RAG demo | nanobind + cibuildwheel matrix; NumPy API; harness can use the bindings; `examples/rag_demo.py` (embed a small document set with a local embedding model, index, answer questions) |
 | M11 | Server + WAL + snapshots | HTTP API, WAL with group commit, snapshots (local + S3), recovery, crash harness |
 | M12 | Cloud bench infra + final runs | CDK BenchStack, `bench/cloud.py`, full matrix on c7i + c7g, results committed |
