@@ -459,7 +459,7 @@ def test_load_errors_name_the_path(tmp_path, mmap):
     data = bytearray(damaged.read_bytes())
     data[-1] ^= 1
     damaged.write_bytes(data)
-    with pytest.raises(ValueError, match="damaged.vidx: section 'labels'") as error:
+    with pytest.raises(ValueError, match="damaged.vidx: section 'tombstones'") as error:
         vindex.Index.load(damaged, mmap=mmap)
     assert error.type is vindex.FormatError
 

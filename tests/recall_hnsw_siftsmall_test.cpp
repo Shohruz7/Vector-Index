@@ -38,7 +38,7 @@
 #include "vindex/recall.hpp"
 
 // gcc defines a macro, clang has a feature test.
-#if defined(__SANITIZE_THREAD__)
+#ifdef __SANITIZE_THREAD__
 #define VINDEX_TSAN
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer)

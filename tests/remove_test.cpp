@@ -6,8 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <functional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -27,7 +25,6 @@
 
 namespace {
 
-namespace fs = std::filesystem;
 using vindex::Index;
 using vindex::IndexInternals;
 using vindex::IndexParams;
@@ -97,6 +94,9 @@ TEST(AcceptPolicy, RejectedNodesAreCrossedButNotReturned) {
 
 // ---- remove ----
 
+/// Which labels RemovedVectorsAreNeverReturned leaves in the index.
+bool keep(std::uint64_t label) { return label % 3 != 0; }
+
 class RemoveModes : public testing::TestWithParam<std::tuple<Metric, std::string>> {};
 INSTANTIATE_TEST_SUITE_P(
     All, RemoveModes,
@@ -112,7 +112,6 @@ TEST_P(RemoveModes, RemovedVectorsAreNeverReturned) {
   const Matrix<float> queries = small_integers(20, dims, 2);
   Index index = build(metric);
   const Index before = build(metric);
-  const auto keep = [](std::uint64_t label) { return label % 3 != 0; };
   std::size_t removed = 0;
   for (std::uint64_t label = 1000; label < 1000 + n; ++label) {
     if (!keep(label)) {
@@ -317,13 +316,13 @@ RC_GTEST_PROP(RemoveProperty, AnySequenceMatchesTheModel, ()) {
   Model model{.metric = metric, .live = {}};
   std::size_t used = 0;
   const TempDir dir;
-  const auto ops = *rc::gen::inRange(1, 120);
-  const Matrix<float> rows =
-      small_integers(static_cast<std::size_t>(ops), d, *rc::gen::arbitrary<unsigned>(), 2);
-  for (std::size_t op = 0; op < static_cast<std::size_t>(ops); ++op) {
+  const auto ops = *rc::gen::inRange<std::size_t>(1, 120);
+  const Matrix<float> rows = small_integers(ops, d, *rc::gen::arbitrary<unsigned>(), 2);
+  for (std::size_t op = 0; op < ops; ++op) {
     const std::span<const float> row = rows.row(op);
     const auto label = *rc::gen::inRange<std::uint64_t>(0, 25);  // few, so they come back often
-    const auto found = std::ranges::find(model.live, label, [](const auto& v) { return v.first; });
+    const auto found =
+        std::ranges::find(model.live, label, &std::pair<std::uint64_t, std::vector<float>>::first);
     const int kind = *rc::gen::inRange(0, 20);
     if (kind < 11) {
       if (found != model.live.end() || used == capacity) {
@@ -334,7 +333,8 @@ RC_GTEST_PROP(RemoveProperty, AnySequenceMatchesTheModel, ()) {
         ++used;
       }
     } else if (kind < 18) {
-      RC_ASSERT(index.remove(label) == (found != model.live.end()));
+      const bool present = found != model.live.end();
+      RC_ASSERT(index.remove(label) == present);
       if (found != model.live.end()) {
         model.live.erase(found);
       }

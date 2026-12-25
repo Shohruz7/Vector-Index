@@ -506,14 +506,16 @@ TEST(ConcurrentRemove, SavesAndCompactionsBesideRemovesAndSearches) {
       }
       done = true;
     } else if (t == 1) {
-      do {
+      for (bool last = false; !last;) {  // at least once
+        last = done;
         index.save(path);
         check(Index::load(path));
-      } while (!done);
+      }
     } else if (t == 2) {
-      do {
+      for (bool last = false; !last;) {
+        last = done;
         check(index.compacted(2));
-      } while (!done);
+      }
     } else {
       for (std::size_t q = 0; !done; q = (q + 7) % n) {
         const std::string problem =
