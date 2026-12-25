@@ -127,11 +127,22 @@ Mapping map_file(const std::filesystem::path& path) {
              : detail::map_descriptor(fd, static_cast<std::size_t>(info.st_size), path);
 }
 
+namespace {
+
+// A new file every time. Emptying a leftover one would pull the rows from under an index that was
+// opened from it.
+int create_new(const char* path) {
+  (void)::unlink(path);  // if this fails, so does the open
+  return open_file(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+}
+
+}  // namespace
+
 AtomicFile::AtomicFile(std::filesystem::path path, const FileOps& ops)
     : path_(std::move(path)),
       tmp_(std::filesystem::path(path_) += ".tmp"),
       ops_(ops),
-      fd_(open_file(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0666)) {
+      fd_(create_new(tmp_.c_str())) {
   if (fd_ < 0) {
     detail::fail("create", tmp_, errno);  // no destructor runs: nothing of ours to remove
   }

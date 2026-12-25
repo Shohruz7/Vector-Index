@@ -188,6 +188,18 @@ TEST_P(SaveLoad, AMappedIndexSurvivesItsFileBeingReplaced) {
   EXPECT_EQ(read_bytes(dir.file("b.vidx")), first);
 }
 
+// A crash can leave a complete `<path>.tmp`. Someone may open that and save it to `path`, which
+// writes a `<path>.tmp` of its own.
+TEST_P(SaveLoad, AnIndexOpenedFromALeftoverTmpCanBeSaved) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  build(metric, int8, dir.file("scratch")).save(dir.file("a.vidx.tmp"));
+  const auto bytes = read_bytes(dir.file("a.vidx.tmp"));
+  Index::open_mmap(dir.file("a.vidx.tmp")).save(dir.file("a.vidx"));
+  EXPECT_EQ(read_bytes(dir.file("a.vidx")), bytes);
+  EXPECT_FALSE(fs::exists(dir.file("a.vidx.tmp")));
+}
+
 // open_mmap() doesn't check the f32 rows, so searches must cope with anything in them.
 TEST_P(SaveLoad, DamagedRowsInAMappedIndexAreHarmless) {
   const auto [metric, int8] = GetParam();
@@ -229,6 +241,43 @@ TEST_P(SaveLoad, DamagedRowsInAMappedIndexAreHarmless) {
   }
   EXPECT_EQ(read_bytes(dir.file("b.vidx")), before);
   EXPECT_FALSE(fs::exists(dir.file("b.vidx.tmp")));
+}
+
+// A few damaged rows don't disturb the others: a NaN that reached the sort could.
+TEST_P(SaveLoad, UndamagedRowsOfAMappedIndexKeepTheirDistances) {
+  const auto [metric, int8] = GetParam();
+  const TempDir dir;
+  const fs::path path = dir.file("a.vidx");
+  const Index index = build(metric, int8, dir.file("scratch"));
+  index.save(path);
+  auto bytes = read_bytes(path);
+  const auto rows = vindex::persist::decode_header(bytes, "a").section(SectionId::vectors);
+  const std::size_t row_bytes = rows.length / n;
+  for (std::size_t id = 0; id < n; id += 10) {
+    for (std::size_t d = 0; d < dims; ++d) {
+      put(std::span(bytes), rows.offset + (id * row_bytes) + (d * sizeof(float)),
+          std::numeric_limits<float>::quiet_NaN());
+    }
+  }
+  write_bytes(path, bytes);
+  const Index mapped = Index::open_mmap(path);
+  const auto is_good = [](const vindex::Neighbor& r) { return (r.label - 3) / 7 % 10 != 0; };
+  const Matrix<float> queries = small_integers(20, dims, 2);
+  for (std::size_t q = 0; q < queries.rows(); ++q) {
+    auto expected = index.search(queries.row(q), n, n, int8 ? n : 0);
+    ASSERT_EQ(expected.size(), n);
+    std::erase_if(expected, [&](const auto& r) { return !is_good(r); });
+    const auto found = mapped.search(queries.row(q), n, n, int8 ? n : 0);
+    ASSERT_EQ(found.size(), n);
+    for (std::size_t i = 0; i < found.size(); ++i) {  // the damaged ones come last
+      ASSERT_EQ(is_good(found[i]), i < expected.size());
+      if (i < expected.size()) {
+        ASSERT_EQ(found[i].distance, expected[i].distance);
+      } else {
+        ASSERT_EQ(found[i].distance, std::numeric_limits<float>::infinity());
+      }
+    }
+  }
 }
 
 TEST(SaveLoadF32, AnEmptyMappedIndex) {

@@ -169,7 +169,7 @@ class Index {
 
   /// Writes the index to one file (ADR 0007), replacing what is at `path` all at once: a crash or
   /// a power cut leaves the old file or the new one, never a mix. Writes `<path>.tmp` first, so the
-  /// disk needs room for both; a .tmp left behind by a crash is overwritten by the next save().
+  /// disk needs room for both; a .tmp left behind by a crash is replaced by the next save().
   /// Searches continue meanwhile, and writers wait. A quantized index saves its codes and its f32
   /// vectors.
   ///

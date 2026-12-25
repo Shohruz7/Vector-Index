@@ -150,8 +150,8 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
   out.section(SectionId::vectors, [&] { out.add_all(std::as_bytes(index.rows)); });
   if (index.origin && header.section(SectionId::vectors).crc != index.origin->crc) {
     throw FormatError(
-        std::format("{}: section '{}': checksum mismatch: the file is damaged, so the "
-                    "index can't be saved",
+        std::format("{}: section '{}': checksum mismatch: the file this index was opened "
+                    "from is damaged, so the index can't be saved",
                     index.origin->name, to_string(SectionId::vectors)));
   }
   if (header.int8) {

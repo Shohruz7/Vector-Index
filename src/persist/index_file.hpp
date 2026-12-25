@@ -32,12 +32,12 @@ struct IndexImage {
   IndexParams params;
   const SavedGraph* graph = nullptr;
   std::size_t count = 0;
-  std::span<const float> rows;            // count padded rows
-  std::span<const std::int8_t> codes;     // count padded rows; empty for an f32 index
-  float scale = 0.0F;                     // 0 for an f32 index
-  double offset = 0.0;                    // 0 for an f32 index
-  std::span<const std::uint64_t> labels;  // at least count; a gap's label is ignored
-  std::optional<RowsOrigin> origin;       // if `rows` are mapped from an index file
+  std::span<const float> rows;                      // count padded rows
+  std::span<const std::int8_t> codes;               // count padded rows; empty for an f32 index
+  float scale = 0.0F;                               // 0 for an f32 index
+  double offset = 0.0;                              // 0 for an f32 index
+  std::span<const std::uint64_t> labels;            // at least count; a gap's label is ignored
+  std::optional<RowsOrigin> origin = std::nullopt;  // if `rows` are mapped from an index file
 };
 
 /// Replaces the file at `path` atomically (AtomicFile). The index must not change meanwhile. Throws
