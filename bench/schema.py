@@ -6,6 +6,7 @@ from numbers import Real
 
 SCHEMA_VERSION = 2  # what new producers write; v1 files stay valid
 SUPPORTED_VERSIONS = (1, 2)
+KINDS = ("run", "session", "kernels", "extras", "startup")
 
 
 class SchemaError(ValueError):
@@ -103,6 +104,39 @@ def _problems_v1(doc: dict) -> list[str]:
     return c.errs
 
 
+def _saved_problems(c: _Checker, run: dict, where: str) -> None:
+    """M8 (optional, checked when present): --save-index and --open-index."""
+    if "saved" in run:
+        saved = c.need(run, "saved", lambda x: _obj(x) and "f32" in x, where)
+        for name, s in saved.items() if isinstance(saved, dict) else ():
+            sw = f"{where}.saved.{name}"
+            if not isinstance(s, dict):
+                c.errs.append(f"{sw}: expected an object")
+                continue
+            c.need(s, "seconds", lambda x: _num(x) and x > 0, sw)
+            c.need(s, "file_bytes", lambda x: _int(x) and x > 0, sw)
+    if "open" not in run:
+        return
+    o = c.need(run, "open", _obj, where)
+    if not isinstance(o, dict):
+        return
+    ow = f"{where}.open"
+    c.need(o, "mode", lambda x: x in ("load", "mmap"), ow)
+    c.need(o, "file_bytes", lambda x: _int(x) and x > 0, ow)
+    for key in ("seconds", "first_result_seconds"):
+        c.need(o, key, lambda x: _num(x) and x > 0, ow)
+    c.need(o, "memory", _obj, ow)
+    first = c.need(o, "first_queries", _obj, ow)
+    if isinstance(first, dict):
+        c.need(first, "n", lambda x: _int(x) and x > 0, f"{ow}.first_queries")
+        c.need(first, "seconds", lambda x: _num(x) and x > 0, f"{ow}.first_queries")
+    for part, pw in ((o, ow), (first, f"{ow}.first_queries")):
+        if isinstance(part, dict):
+            pages = c.need(part, "pages", _obj, pw)
+            for key in ("major_faults", "blocks_read") if isinstance(pages, dict) else ():
+                c.need(pages, key, lambda x: _int(x) and x >= 0, f"{pw}.pages")
+
+
 def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> None:
     """One (library, build configuration) run: a v2 "run" file, or an entry of session.runs."""
     c.need(run, "name", _str, where)
@@ -153,6 +187,7 @@ def _run_problems(c: _Checker, run: dict, where: str, *, in_session: bool) -> No
                     "footprint_bytes",
                 ):
                     c.need(at, key, lambda x: x is None or (_int(x) and x >= 0), sw)
+    _saved_problems(c, run, where)
     cfg = c.need(run, "config", _obj, where)
     if isinstance(cfg, dict):
         if "quant" in cfg:
@@ -272,6 +307,25 @@ def _extras_problems(c: _Checker, doc: dict) -> None:
                     c.errs.append(f"{where}.env.{key}: differs from $.env.{key}")
 
 
+def _startup_problems(c: _Checker, doc: dict) -> None:
+    """Opening a saved index (M8, bench/startup.py): one build, then a process per sample."""
+    c.need(doc, "name", _str, "$")
+    c.env(doc, "$")
+    _host_problems(c, doc)
+    build = c.need(doc, "build", _obj, "$")
+    if isinstance(build, dict):
+        c.errs += [f"$.build: {e}" for e in problems(build)]
+        c.need(build, "saved", _obj, "$.build")
+    runs = c.need(doc, "runs", lambda x: isinstance(x, list) and len(x) > 0, "$")
+    for i, run in enumerate(runs if isinstance(runs, list) else []):
+        where = f"$.runs[{i}]"
+        if not _obj(run) or run.get("kind") != "run" or not _obj(run.get("open")):
+            c.errs.append(f"{where}: expected a run document with open")
+            continue
+        c.errs += [f"{where}: {e}" for e in problems(run)]
+        c.need(run["open"], "cache", lambda x: x in ("cold", "warm"), f"{where}.open")
+
+
 def _session_problems(c: _Checker, doc: dict) -> None:
     c.need(doc, "name", _str, "$")
     c.dataset(doc, "$")
@@ -332,12 +386,14 @@ def problems(doc: object) -> list[str]:
     if version != 2:
         return [f"$.schema_version: invalid value {version!r} (supported: {SUPPORTED_VERSIONS})"]
     c = _Checker()
-    kind = c.need(doc, "kind", lambda x: x in ("run", "session", "kernels", "extras"), "$")
+    kind = c.need(doc, "kind", lambda x: x in KINDS, "$")
     if kind == "kernels":
         _kernels_problems(c, doc)
         return c.errs
     if kind == "extras":
         _extras_problems(c, doc)
+    elif kind == "startup":
+        _startup_problems(c, doc)
     elif kind == "run":
         _run_problems(c, doc, "$", in_session=False)
     elif kind == "session":

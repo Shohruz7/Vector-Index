@@ -31,6 +31,13 @@ int main(int argc, char** argv) {
     if (!doc["build_seconds"].is_null()) {
       std::cout << doc["name"].get<std::string>() << ": build " << doc["build_seconds"] << " s\n";
     }
+    if (doc.contains("open")) {
+      const auto& open = doc["open"];
+      std::cout << doc["name"].get<std::string>() << ": open " << open["seconds"]
+                << " s, first result after " << open["first_result_seconds"] << " s, first "
+                << open["first_queries"]["n"] << " queries " << open["first_queries"]["seconds"]
+                << " s\n";
+    }
     for (const auto& point : doc["points"]) {
       std::cout << doc["name"].get<std::string>() << " " << point["params"].dump() << ": recall@"
                 << a.k << " " << point["recall_at_k"] << ", QPS median " << point["qps"]["median"];

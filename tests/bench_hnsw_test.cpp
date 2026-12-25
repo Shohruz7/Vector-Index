@@ -114,6 +114,12 @@ TEST(BenchHnswArgs, Rejects) {
   bad({"--quant", "int8", "--rerank-k", "9"});  // between 1 and k - 1
   bad({"--quant", "int8", "--rerank-k", "20,20"});
   bad({"--quant", "int8", "--rerank-k", ""});
+  bad({"--open-mode", "mmap"});  // needs --open-index
+  bad({"--open-index", "f", "--open-mode", "copy"});
+  bad({"--open-index", "f", "--m", "16"});  // the file decides
+  bad({"--open-index", "f", "--quant", "int8"});
+  bad({"--open-index", "f", "--save-index", "d"});
+  bad({"--save-index", "d", "--variant", "links=nested"});
 }
 
 TEST(BenchHnswArgs, QuantAndRerankDepths) {
@@ -127,6 +133,16 @@ TEST(BenchHnswArgs, QuantAndRerankDepths) {
   EXPECT_THROW((void)parse({"--dataset", "s", "--algorithm", "hnsw", "--quant", "int8",
                             "--rerank-k", "10", "--k", "11", "--ef-search", "16"}),
                InvalidArgument);
+}
+
+TEST(BenchHnswArgs, SaveAndOpen) {
+  const auto save = parse({"--dataset", "s", "--algorithm", "hnsw", "--save-index", "d"});
+  EXPECT_EQ(save.save_index, fs::path("d"));
+  EXPECT_FALSE(save.open_index);
+  const auto open = parse({"--dataset", "s", "--algorithm", "hnsw", "--open-index", "f",
+                           "--open-mode", "mmap", "--rerank-k", "50"});
+  EXPECT_EQ(open.open_index, fs::path("f"));
+  EXPECT_EQ(open.open_mode, "mmap");
 }
 
 TEST(BenchHnswArgs, EfBelowKMessageNamesBothFlags) {
@@ -401,6 +417,61 @@ TEST_F(BenchHnswRunTest, DefaultDocumentHasNoQuantizationKeys) {
   EXPECT_FALSE(doc.contains("quantize_seconds"));
   EXPECT_FALSE(doc["config"].contains("quant"));
   EXPECT_FALSE(doc["config"].contains("rerank_k"));
+}
+
+TEST_F(BenchHnswRunTest, SavedIndexesOpenWithTheSameRecall) {
+  auto a = args();
+  a.quant = "int8";
+  a.rerank_k = {50};
+  a.save_index = dir() / "saved";
+  const auto env = vindex::bench::collect_env();
+  const auto built = vindex::bench::run_hnsw(a, env);
+  ASSERT_EQ(built["points"].size(), 4U);  // two ef values, f32 then int8
+  for (const std::string file : {"f32", "int8"}) {
+    const bool int8 = file == "int8";
+    const fs::path path = dir() / "saved" / (file + ".vidx");
+    EXPECT_EQ(built["saved"][file]["file_bytes"], fs::file_size(path));
+    for (const std::string mode : {"load", "mmap"}) {
+      auto b = args();
+      b.open_index = path;
+      b.open_mode = mode;
+      if (int8) {
+        b.rerank_k = {50};
+      }
+      const auto doc = vindex::bench::run_hnsw(b, env);
+      EXPECT_EQ(doc["name"], "vindex-siftsmall-M4-efc20" + (int8 ? "-int8-" + mode : "-" + mode));
+      EXPECT_TRUE(doc["build_seconds"].is_null());
+      EXPECT_EQ(doc["config"]["M"], 4);
+      EXPECT_EQ(doc["build_stats"], built["build_stats"]);
+      const auto& open = doc["open"];
+      EXPECT_EQ(open["mode"], mode);
+      EXPECT_GT(open["seconds"].get<double>(), 0.0);
+      EXPECT_GT(open["first_result_seconds"].get<double>(), open["seconds"].get<double>());
+      EXPECT_EQ(open["first_queries"]["n"], 8);
+      const bool in_file = int8 || mode == "mmap";
+      EXPECT_EQ(open["memory"]["f32_heap_bytes"] == 0, in_file);
+      EXPECT_EQ(open["memory"]["f32_file_bytes"] != 0, in_file);
+      ASSERT_EQ(doc["points"].size(), 2U);
+      for (std::size_t i = 0; i < 2; ++i) {
+        EXPECT_EQ(doc["points"][i]["recall_at_k"],
+                  built["points"][i + (int8 ? 2 : 0)]["recall_at_k"]);
+      }
+    }
+  }
+}
+
+TEST_F(BenchHnswRunTest, OpenIndexRejectsWhatDoesNotFit) {
+  auto a = args();
+  const auto env = vindex::bench::collect_env();
+  vindex::Index({.dims = 3, .capacity = 1}).save(dir() / "other.vidx");
+  a.open_index = dir() / "other.vidx";
+  EXPECT_THROW((void)vindex::bench::run_hnsw(a, env), vindex::InvalidArgument);  // dims
+  vindex::Index({.dims = 6, .capacity = 1}).save(dir() / "f32.vidx");
+  a.open_index = dir() / "f32.vidx";
+  a.rerank_k = {50};
+  EXPECT_THROW((void)vindex::bench::run_hnsw(a, env), vindex::InvalidArgument);  // not int8
+  a.open_index = dir() / "missing.vidx";
+  EXPECT_THROW((void)vindex::bench::run_hnsw(a, env), vindex::IoError);
 }
 
 TEST_F(BenchHnswRunTest, WritesIdsPerEfMatchingTheReportedRecall) {
