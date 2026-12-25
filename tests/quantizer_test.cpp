@@ -135,4 +135,14 @@ RC_GTEST_PROP(ScalarQuantizerProperty, RoundTripErrorIsAtMostHalfAStep, ()) {
   }
 }
 
+TEST(ScalarQuantizer, SkippedRowsDontAffectTheScale) {
+  const Matrix<float> rows = matrix({{0.0F, 254.0F}, {1e6F, -1e6F}});
+  const auto q = ScalarQuantizer::train(Metric::l2, rows, 2, [](std::size_t i) { return i == 1; });
+  EXPECT_EQ(q.scale(), 1.0F);
+  EXPECT_EQ(q.offset(), 127.0);
+  const auto none = ScalarQuantizer::train(Metric::l2, rows, 2, [](std::size_t) { return true; });
+  EXPECT_EQ(none.scale(), 1.0F);
+  EXPECT_EQ(none.offset(), 0.0);
+}
+
 }  // namespace

@@ -215,8 +215,11 @@ void add(Index& index, const nb::object& vectors_object, const nb::object& ids_o
 std::size_t remove_ids(Index& index, const nb::object& ids_object) {
   const std::vector<std::uint64_t> ids = read_ids(as_array(ids_object, "ids", ids_fix));
   const nb::gil_scoped_release release;
-  return static_cast<std::size_t>(
-      std::ranges::count_if(ids, [&](std::uint64_t id) { return index.remove(id); }));
+  std::size_t removed = 0;
+  for (const std::uint64_t id : ids) {
+    removed += index.remove(id) ? 1U : 0U;
+  }
+  return removed;
 }
 
 Index compacted(const Index& index, std::size_t threads) {
@@ -312,7 +315,7 @@ when the call returns.)";
 constexpr const char* remove_doc =
     R"(Remove the vectors with these ids, a 1-D int64 or uint64 array. Returns how many there were.
 
-Ids that aren't in the index are ignored, also while the add() that inserts them is still running.
+Ids that aren't in the index, or not yet because another thread is still adding them, are ignored.
 Searches that start afterwards don't return the vectors, and the ids can be used again. A removed
 vector keeps its slot of capacity and makes searches slower until compacted() leaves it out. An
 index that is quantized or from load(mmap=True) is read-only and raises InvalidArgument.)";

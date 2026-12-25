@@ -28,10 +28,10 @@ Constraints:
 **Option 1.**
 
 **Remove**
-- One atomic bit per id, kept beside the graph, not in it. `remove(label)` takes the writer gate shared, then the admission lock: it sets the bit and frees the label. It returns `false` if the label isn't in the index, which includes a vector whose `add()` is still running.
+- One atomic bit per id, kept beside the graph, not in it. `remove(label)` takes the writer gate shared, then the admission lock: it sets the bit and frees the label. It returns `false` if the label isn't in the index, which includes a vector whose `add()` hasn't linked it yet.
 - The node keeps its links and its parent. Searches walk through it.
 - The label can be used again at once. The new vector gets a new id; the old slot stays used until compaction.
-- Quantized and mapped indexes are read-only (ADRs 0004, 0007), so they can't remove. Tombstones made before are kept.
+- Quantized and mapped indexes are read-only (ADRs 0004, 0007), so they can't remove. Tombstones made before are kept, and `quantize()` learns its scale from live vectors only.
 
 **Search**
 - The traversal counts only live vectors towards `ef`, and still expands removed ones. So it runs on until it has `ef` live results, and "`ef >= size()` is exact" still holds. SPEC's over-fetching by the tombstone ratio isn't needed.
@@ -46,7 +46,7 @@ Constraints:
 
 **Counting**
 - `size()` counts live vectors. Capacity in use is `size() + removed()`, plus slots lost to failed inserts.
-- Automatic labels (`add_batch`, Python's `ids=None`) start at `size() + removed()`. Without removals nothing changes. After a compaction they can collide with labels in use; the call then throws and adds nothing.
+- Automatic labels (`add_batch`, Python's `ids=None`) start at `size() + removed()`. Without removals nothing changes. After a compaction they can collide with labels in use; `add_batch` then throws and adds nothing; Python's `add` goes row by row, so rows before the collision stay.
 
 ## Consequences
 - Easier: no change to the insert path, the lock rules or the spanning tree; compaction is tested by comparing it with a fresh build.

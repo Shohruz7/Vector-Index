@@ -242,7 +242,10 @@ class IndexCore {
       throw InvalidArgument("Index::quantize: the index is empty");
     }
     // Rows below next_id_: a failed insert that left a gap left a finite, never-returned vector.
-    const auto quantizer = quant::ScalarQuantizer::train(params_.metric, vectors_, next_id_);
+    // Removed vectors don't count: one that was an outlier would make every other code coarse.
+    const auto quantizer = quant::ScalarQuantizer::train(
+        params_.metric, vectors_, next_id_,
+        [&](std::size_t id) { return is_removed(static_cast<std::uint32_t>(id)); });
     auto q = std::make_unique<Quantized>(
         Quantized{.quantizer = quantizer,
                   .codes = Matrix<std::int8_t>(next_id_, params_.dims),

@@ -228,6 +228,24 @@ TEST(Remove, ReadOnlyIndexesRefuse) {
   }
 }
 
+// Without re-ranking, so the codes alone must tell the vectors apart.
+TEST(Remove, ARemovedOutlierDoesntSpoilTheCodes) {
+  const TempDir dir;
+  Index index(params(Metric::l2, n + 1));
+  const Matrix<float> data = small_integers(n, dims, 1);
+  index.add(std::vector<float>(dims, 1e6F), 0);
+  for (std::size_t i = 0; i < n; ++i) {
+    index.add(data.row(i), 1000 + i);
+  }
+  EXPECT_TRUE(index.remove(0));
+  index.quantize(dir.file("scratch"));
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto found = index.search(data.row(i), 1, n);
+    ASSERT_EQ(found.size(), 1U);
+    EXPECT_TRUE(std::ranges::equal(data.row(found[0].label - 1000), data.row(i))) << "row " << i;
+  }
+}
+
 // ---- compacted ----
 
 class Compacted : public testing::TestWithParam<Metric> {};

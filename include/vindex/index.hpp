@@ -80,7 +80,7 @@ struct SearchStats {
 struct IndexMemory {
   std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 if the vectors are in a file
   std::size_t f32_file_bytes = 0;  // mapped from a file: quantized, or from open_mmap()
-  std::size_t code_bytes = 0;      // size x padded int8 row; 0 before quantize()
+  std::size_t code_bytes = 0;      // (size + removed) x padded int8 row; 0 before quantize()
   std::size_t link_bytes = 0;      // neighbour lists
 };
 
@@ -121,8 +121,8 @@ class Index {
   void add_batch(const Matrix<float>& vectors, std::size_t threads = 1);
 
   /// Removes the vector with this label. Returns false, and changes nothing, if there is none, or
-  /// if the add() that inserts it is still running. No search that starts afterwards returns the
-  /// vector, and its label can be used again at once.
+  /// if the add() that inserts it has not got far enough yet. No search that starts afterwards
+  /// returns the vector, and its label can be used again at once.
   ///
   /// The vector is only marked (ADR 0005). It keeps its slot of capacity, and searches still pass
   /// through it, so many removed vectors make searches slower: see compacted().
@@ -167,8 +167,9 @@ class Index {
   /// disk until the Index is destroyed. Don't choose a directory kept in RAM (/tmp on some
   /// Linux systems), which would save nothing. Needs the index to be otherwise unused, like a move.
   ///
-  /// Afterwards add() and add_batch() throw InvalidArgument, and searches use the codes: see the
-  /// rerank_k overloads. Peak memory rises by the codes while this runs.
+  /// Afterwards add(), add_batch(), remove() and compacted() throw InvalidArgument, and searches
+  /// use the codes: see the rerank_k overloads. Vectors removed before stay removed. Peak memory
+  /// rises by the codes while this runs.
   ///
   /// Throws InvalidArgument (empty index, already quantized, more than 33286 dims), IoError (the
   /// path exists, or the file can't be written or mapped) or std::bad_alloc. Whatever it throws,
@@ -225,14 +226,15 @@ class Index {
   /// If the f32 vectors in the file are damaged, searches may return wrong neighbours and
   /// distances (never NaN), and save() throws. load() checks a file completely.
   ///
-  /// The index is read-only: add(), add_batch() and quantize() throw InvalidArgument. As with a
+  /// The index is read-only: add(), add_batch(), remove(), compacted() and quantize() throw
+  /// InvalidArgument. As with a
   /// quantized index from load(), other programs must not change the file while the index exists;
   /// replacing it is fine.
   ///
   /// Throws what load() throws.
   [[nodiscard]] static Index open_mmap(const std::filesystem::path& path);
 
-  /// Waits for add() and add_batch() calls in progress.
+  /// Waits for add(), add_batch() and remove() calls in progress.
   [[nodiscard]] IndexMemory memory() const;
 
   /// Vectors that searches can return: not the removed ones.

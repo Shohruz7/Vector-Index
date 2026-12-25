@@ -1,0 +1,10 @@
+# M9a: decisions
+
+The main ones are in [ADR 0005](../../adr/0005-delete-strategy.md) and [ADR 0007, Amendment 1](../../adr/0007-on-disk-format.md).
+
+- **M9 has two parts** (human, 2026-12-25). The SIFT1M filter benchmark (§12.5) is deferred.
+- **`removed()` is its own accessor,** not a field of `IndexStats`: Python and M11 read it often, and `stats()` walks every node.
+- **`level_counts` still counts removed vectors,** because they are still in the graph. It sums to `size + removed()`.
+- **`quantize()` ignores removed vectors when it learns its scale** (found in review). A removed outlier would otherwise make every other code coarse.
+- **The removal recall test is skipped under TSan:** it uses one thread and took two minutes there. The release build runs it.
+- **The version 2 fixtures may change until M9b merges.** Version 1's are frozen.
