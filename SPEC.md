@@ -283,7 +283,8 @@ Fixed instances (§8.1), single-thread unless noted, warm cache, 3 runs, report 
 - Build time single-thread and 2/4/8 threads; speedup curve; recall of parallel builds vs. single-thread builds (should match within noise)
 
 ### 12.3 Memory (produces "4×")
-- RSS and file size for f32 vs. int8; vector bytes vs. link bytes broken down
+- RSS and file size for f32 vs. int8; vector bytes vs. link bytes broken down. An int8 file is larger than an f32 one, because it also holds the f32 rows for re-ranking: "4×" is about memory
+- Start-up of a saved index: `load()` vs. `open_mmap()`, cold and warm page cache (`bench/startup.py`)
 - Recall@10 at fixed ef: f32 vs. int8 (no re-rank) vs. int8 + re-rank (k_rerank ∈ {20, 50, 100})
 
 ### 12.4 Optimisation ablations (your best interview material)
