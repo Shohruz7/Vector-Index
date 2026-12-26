@@ -76,13 +76,16 @@ target_link_libraries(vindex PRIVATE vindex_options)
 # ---- server --------------------------------------------------------------
 # Collections with a write-ahead log (ADR 0015).
 add_library(vindex_server_lib STATIC
+  server/api.cpp
   server/collection.cpp
+  server/collections.cpp
+  server/settings.cpp
   server/wal.cpp
   server/wal_format.cpp
 )
 target_include_directories(vindex_server_lib
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/server ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(vindex_server_lib PUBLIC vindex PRIVATE vindex_options)
+target_link_libraries(vindex_server_lib PUBLIC vindex PRIVATE nlohmann_json::nlohmann_json vindex_options)
 
 # ---- tools ---------------------------------------------------------------
 # vindex_bench_lib: argument parsing, environment metadata and the brute-force run, as a library
@@ -132,6 +135,9 @@ if(VINDEX_FUZZ)
   add_executable(vindex-fuzz-wal fuzz/read_wal.cpp)
   target_link_libraries(vindex-fuzz-wal PRIVATE vindex_server_lib vindex_options)
   target_link_options(vindex-fuzz-wal PRIVATE -fsanitize=fuzzer)
+  add_executable(vindex-fuzz-request fuzz/read_request.cpp)
+  target_link_libraries(vindex-fuzz-request PRIVATE vindex_server_lib vindex_options)
+  target_link_options(vindex-fuzz-request PRIVATE -fsanitize=fuzzer)
 endif()
 
 # ---- tests ---------------------------------------------------------------
@@ -173,7 +179,10 @@ if(VINDEX_BUILD_TESTS)
     tests/parallel_for_test.cpp
     tests/collection_crash_test.cpp
     tests/collection_model_test.cpp
+    tests/api_test.cpp
     tests/collection_test.cpp
+    tests/collections_test.cpp
+    tests/settings_test.cpp
     tests/wal_format_test.cpp
     tests/wal_test.cpp
   )
@@ -232,6 +241,10 @@ if(VINDEX_BUILD_TESTS)
   target_link_libraries(vindex-fuzz-wal-replay PRIVATE vindex_server_lib vindex_options)
   add_test(NAME FuzzWalSeedsReplay
     COMMAND vindex-fuzz-wal-replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/wal_seeds)
+  add_executable(vindex-fuzz-request-replay fuzz/replay_main.cpp fuzz/read_request.cpp)
+  target_link_libraries(vindex-fuzz-request-replay PRIVATE vindex_server_lib vindex_options)
+  add_test(NAME FuzzRequestSeedsReplay
+    COMMAND vindex-fuzz-request-replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/request_seeds)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS
