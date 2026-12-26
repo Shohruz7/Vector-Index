@@ -560,6 +560,19 @@ def test_bad_tags_are_rejected_before_anything_is_added(tags, error, message):
     assert len(index) == 0
 
 
+def test_tags_that_change_while_they_are_read():
+    class Shrinks:
+        def __index__(self):
+            tags.clear()
+            return 1
+
+    tags = [{"a": Shrinks()}, {}, {}]
+    index = vindex.Index(DIMS, capacity=10)
+    with pytest.raises(vindex.InvalidArgument, match="tags: changed while they were read"):
+        index.add(random_vectors(3), tags=tags)
+    assert len(index) == 0
+
+
 @pytest.mark.parametrize(
     "wanted, message",
     [

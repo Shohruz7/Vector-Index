@@ -1,6 +1,6 @@
 # M9b implementation plan: tags and filtered search
 
-Status: **approved 2026-12-26,** with tags in `add_batch()` added. Task: [M9](M9.md), M9b part. ADR 0006. Branch: `task/M9b-filters`, on top of M9a (PR #23).
+Status: **approved 2026-12-26,** with tags in `add_batch()` added. Task: [M9](M9.md), M9b part. ADR 0006. Branch: `task/M9b-filters`, on top of M9a (PR #23). **Implemented.**
 
 ## Interfaces
 ```cpp

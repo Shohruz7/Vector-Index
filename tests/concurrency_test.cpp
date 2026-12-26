@@ -396,6 +396,12 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
   constexpr std::size_t third = batch / 3;
   std::size_t rounds = 0;
   std::atomic<std::size_t> searches = 0;
+  std::atomic<std::size_t> walked = 0;  // filtered searches that tried the graph
+  const vindex::Filter odd{{"2", {std::uint64_t{1}}}};
+  vindex::Filter not_ten{{"10", {}}};
+  for (std::uint64_t i = 1; i < 10; ++i) {
+    not_ten.front().any_of.emplace_back(i);
+  }
   while (std::chrono::steady_clock::now() < end && !::testing::Test::HasFailure()) {
     const auto seed = static_cast<std::uint32_t>(rounds);
     const Matrix<float> base = random_matrix(n, 4, seed);
@@ -435,15 +441,20 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
       for (std::size_t q = t; writing > 0; q = (q + 7) % n) {
         const std::uint64_t gone = gone_below;
         // Every other search has a filter: one that scans, or one that walks the graph first.
-        const std::uint64_t mod = q % 4 == 1 ? 10 : 2;
         const bool filtered = q % 2 == 1;
-        const auto found = filtered
-                               ? index.search_filtered(base.row(q), 10, mod == 2 ? 1 : 32,
-                                                       {{std::to_string(mod), {std::uint64_t{1}}}})
-                               : index.search(base.row(q), 10, 32);
+        const bool walks = q % 4 == 1;
+        std::vector<Neighbor> found;
+        if (walks) {
+          auto r = index.search_filtered_with_stats(base.row(q), 10, 10, not_ten);
+          walked += r.stats.visited > 0 ? 1U : 0U;
+          found = std::move(r.neighbors);
+        } else {
+          found = filtered ? index.search_filtered(base.row(q), 10, 32, odd)
+                           : index.search(base.row(q), 10, 32);
+        }
         std::string problem = check_result(found, base.row(q), base);
         for (const Neighbor& f : found) {
-          if (filtered && f.label % mod != 1) {
+          if (filtered && f.label % (walks ? 10 : 2) == 0) {
             problem = "a label that doesn't match the filter";
           }
           if (f.label < gone && f.label % 3 == 0) {
@@ -463,8 +474,10 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
     ASSERT_EQ(index.search(base.row(0), n, n).size(), n - third) << "round " << rounds;
     ++rounds;
   }
-  std::cout << "[stress] " << rounds << " rounds, " << searches << " searches during inserts\n";
+  std::cout << "[stress] " << rounds << " rounds, " << searches << " searches during inserts, "
+            << walked << " walked the graph with a filter\n";
   EXPECT_GT(searches, 0U);
+  EXPECT_GT(walked, 0U);
 }
 
 // Runs `hook` once, inside the next search of an insert.
@@ -569,6 +582,42 @@ TEST(ConcurrentRemove, AFilteredSearchThatLosesItsResultsSearchesAgain) {
   };
   const std::vector<Neighbor> found = search(3);
   EXPECT_TRUE(same(found, {before.begin() + 3, before.end()}));
+}
+
+// A search lists id 6 as a match while its add() is running. That add() fails, and another vector
+// gets the id before the search goes on.
+TEST(ConcurrentAdd, AFilteredSearchDoesntReturnTheNextOwnerOfAnId) {
+  using Graph = vindex::graph::HnswGraph<vindex::graph::FlatLinkStore, HookedVisited>;
+  const Matrix<float> base = random_matrix(8, 4, 16);
+  vindex::detail::IndexCore<Graph> index({.dims = 4, .m = 4, .capacity = 8});
+  for (std::size_t i = 0; i < 6; ++i) {
+    index.add(base.row(i), i);
+  }
+  const auto color = [](const char* value) {
+    return std::vector<Tag>{{.key = "color", .value = value}};
+  };
+  std::latch listed(1);
+  std::latch reused(1);
+  std::vector<Neighbor> found;
+  std::jthread search;
+  HookedVisited::hook = [&] {
+    HookedVisited::hook = [&] {
+      listed.count_down();
+      reused.wait();
+    };
+    search = std::jthread([&] {
+      found = index.search_filtered(base.row(0), 8, 8, {{"color", {"red"}}}, 0,
+                                    vindex::filter::Strategy::traverse);
+    });
+    listed.wait();
+    throw std::bad_alloc();
+  };
+  EXPECT_THROW(index.add(base.row(6), 6, color("red")), std::bad_alloc);
+  index.add(base.row(7), 7, color("blue"));
+  reused.count_down();
+  search.join();
+  EXPECT_TRUE(found.empty()) << "returned label " << found.front().label;
+  EXPECT_EQ(index.search_filtered(base.row(0), 8, 8, {{"color", {"blue"}}}).size(), 1U);
 }
 
 // Threads add and remove the same few labels. Each label is in the index as often as the calls that

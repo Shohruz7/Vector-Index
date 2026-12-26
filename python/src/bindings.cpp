@@ -244,6 +244,9 @@ std::vector<std::vector<vindex::Tag>> read_tags(const nb::object& object, std::s
     }
     out.push_back(std::move(tags));
   }
+  if (out.size() != rows) {  // an int-like value's __index__ can run any code
+    throw InvalidArgument("tags: changed while they were read");
+  }
   return out;
 }
 

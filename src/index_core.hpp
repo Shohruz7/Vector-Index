@@ -568,7 +568,7 @@ class IndexCore {
                                                     std::size_t ef, const Filter& filter,
                                                     std::size_t rerank_k, filter::Strategy strategy,
                                                     Stats& stats, const char* what) const {
-    return repeat_search(query, k, rerank_k, what, [&](std::span<const float> checked) {
+    const auto search_matches = [&](std::span<const float> checked) {
       const std::size_t n = graph_.ids_end();
       const std::vector<std::uint64_t> bits = live_matches(filter);
       std::size_t matches = 0;
@@ -597,6 +597,16 @@ class IndexCore {
         return graph_.scan(q, wanted, rows, stats, bits);
       };
       return search_rows(checked, k, rerank_k, stats, find);
+    };
+    return repeat_search(query, k, rerank_k, what, [&](std::span<const float> checked) {
+      for (;;) {
+        const std::size_t before = reused_ids_.load(std::memory_order_relaxed);
+        std::vector<graph::Candidate> found = search_matches(checked);
+        // Else an id in the bitmap may have passed to a vector with other tags.
+        if (reused_ids_.load(std::memory_order_relaxed) == before) {
+          return found;
+        }
+      }
     });
   }
 
@@ -695,6 +705,8 @@ class IndexCore {
       const std::scoped_lock lock(admission_);
       label_to_id_.erase(label);
       if (next_id_ == id + std::size_t{1}) {
+        // Relaxed: whoever sees the id's next node linked also sees this, through admission_.
+        reused_ids_.fetch_add(tags.empty() ? 0 : 1, std::memory_order_relaxed);
         --next_id_;
       }
       throw;
@@ -737,6 +749,7 @@ class IndexCore {
   std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
   mutable std::shared_mutex tags_lock_;         // guards tags_; plain searches don't take it
+  std::atomic<std::size_t> reused_ids_ = 0;     // ids given back by a failed add() with tags
   filter::TagIndex tags_;                       // removed vectors keep their tags until compacted()
   ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
   std::unique_ptr<Quantized> quantized_;        // set once, by quantize() or from an int8 file

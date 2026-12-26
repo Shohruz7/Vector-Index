@@ -71,7 +71,7 @@ Switching between 1 and 2 later is cheap: files store plain sorted id lists eith
 **The tag index**
 - Per key and value: a list of ids or a bitmap (B2). Strings are stored once in a dictionary.
 - A `std::shared_mutex` guards it. A filtered search holds it shared for step 1 only. `add()` holds it exclusively while it stores the tags, which it does before linking the vector, because that step can fail. If the insert fails later, the tags are taken out again, which needs no memory.
-- In ADR 0003's order it comes after the writer gate, and is never held with another lock. Plain searches don't touch it.
+- In ADR 0003's order it comes last: writer gate, admission lock, tag lock. Only the first vector's `add()` holds the last two together, because that vector is linked under the admission lock. Nothing waits for another lock while it holds the tag lock, so there is still no deadlock. Plain searches don't touch it. (The accepted text said it is never held with another lock; corrected on 2026-12-26, approved with the M9b plan.)
 
 **How good the rule is**
 Distances of the planner divided by those of the better strategy for each query (a traversal counts as at most `m`), for `ef` 10, 32, 64 and 200, and matches from 0.5% to 50% ([`planner.txt`](../progress/M9-deletes-filters/adr-0006/planner.txt)):
@@ -90,7 +90,7 @@ The constant 12 was chosen on the 10K and 100K rows; the 1M row ([`planner-1m.tx
 - Easier: two strategies to test instead of three; no new dependency; a bound on the worst case that doesn't depend on the data.
 - Harder:
   - filters that match many vectors far from the query cost up to twice the scan;
-  - each filtered search builds a bitmap of `capacity / 8` bytes (125 KB at 1M) and touches every id in the lists it uses. **This time isn't in the distance counts and hasn't been measured;**
+  - each filtered search builds a bitmap of `capacity / 8` bytes (125 KB at 1M) and touches every id in the lists it uses. This time isn't in the distance counts. A local, unpublished check at 1M ids on the Mac took 5 to 27 µs per filter ([results](../progress/M9-deletes-filters/results.md));
   - a tag that is different for every vector costs one small list per vector.
 - Changed to match, before any code: SPEC §5 (architecture box), §6.6 and §12.5 (no post-filter curve), and in `docs/tasks/M9.md` decision 6, the "three strategies" lines and risks 4 and 7.
 - Revisit if:

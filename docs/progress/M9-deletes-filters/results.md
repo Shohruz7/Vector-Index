@@ -30,15 +30,54 @@ Printed by the test `RecallHnswSiftsmall.RemovalsAndCompactionKeepRecall` (`test
 | insert | 5,477,434,699 | 5,476,111,682 | −0.02% |
 | search | 25,466,975 | 24,715,039 | −2.95% |
 
-The drop in search was not investigated; the likely cause is different inlining. With the AVX2 kernels, CI measured +0.01% for insert and +0.90% for search (PR #23, before the fix described below).
+The drop in search was not investigated; the likely cause is different inlining. With the AVX2 kernels, CI measured +0.01% for insert and +1.53% for search (PR #23 at f7c9e3b, with the fix described below).
 
 ## Loader fuzzing
 One minute of `vindex-fuzz-load` under ASan + UBSan (clang 18, Ubuntu 24.04 arm64 container), with version 1 and 2 seeds: 187,073 inputs, no findings. The target now also removes and compacts. The 10-minute run is nightly CI's.
 
 ## Stress test
-`ConcurrencyStress.*` under ThreadSanitizer for 10 minutes on the Mac, with searches, adds, removes and re-adds on one index: 21,619 rounds and 7,241,499 searches, no reports. This was before the fix below. The nightly CI run on Linux is still open.
+`ConcurrencyStress.*` under ThreadSanitizer for 10 minutes on the Mac, with searches, adds, removes and re-adds on one index: 21,619 rounds and 7,241,499 searches, no reports. This was before the fix below. With the fix, the 10-minute nightly run on Linux passed (run 51900155872): 17,828 rounds, 5,862,347 searches; its loader fuzzing did 592,737 runs without findings.
 
 ## Searches that came back short (found by CI)
 The first CI run of PR #23 failed on Linux arm64 with GCC: a search in the stress test returned nothing, although hundreds of vectors were live. The search had chosen its results and was then paused while another thread removed them; the last check dropped them all.
 
 Now a search that loses a result this way runs again. `ConcurrentRemove.ASearchThatLosesItsResultsSearchesAgain` reproduces it without timing, and the stress test requires all 10 results every time. After the fix, three copies of the stress test at once (more threads than cores, Release, 45 s each) made 12,230,016 searches, all complete.
+
+# M9b: results
+
+No benchmark was run. The one timing below is a local check, not a published number.
+
+## Work of a filtered search (siftsmall)
+Printed by `RecallHnswSiftsmall.FilteredSearchesReachTheRecallForLittleWork`: 10,000 vectors, 100 queries, M 16, efC 200, seed 100, one build thread. The mean number of distances per query at the first `ef` that reaches recall@10 of 0.95, against an exact scan of the matches. "Graph" is the traversal without a budget.
+
+| Matches | planner | graph | scan | planner / better one |
+|---|---|---|---|---|
+| random, 50% | 301 | 301 | 5000 | 1.00 |
+| random, 10% | 1000 | 882 | 1000 | 1.13 |
+| random, 2% | 200 | 2293 | 200 | 1.00 |
+| random, 0.5% | 50 | 4147 | 50 | 1.00 |
+| region, 50% | 2685 | 1892 | 5000 | 1.42 |
+| region, 10% | 1000 | 2843 | 1000 | 1.00 |
+| region, 2% | 200 | 4091 | 200 | 1.00 |
+| region, 0.5% | 50 | 5178 | 50 | 1.00 |
+
+"Region" tags are on the vectors nearest to vector 0, so for most queries the matches are far away. The limit of 1.25 is for random tags; for region tags only the recall is required.
+
+## Building the bitmap
+A throwaway program on the Mac (Apple M5), other jobs running: 1M ids, 200 repeats, median. One tag on 0.5% to 50% of the ids: 5 to 12 µs. Two conditions: 11 µs. One key with ten values: 27 µs. So no prepared filters for now.
+
+## Instruction counts (callgrind)
+Same setup as for M9a, against `be01e66`, before the review fixes below, which don't touch plain searches. No tags are used in this workload.
+
+| | before | after | change |
+|---|---|---|---|
+| insert | 5,477,434,666 | 5,476,842,268 | −0.01% |
+| search | 25,467,097 | 24,898,757 | −2.23% |
+
+## Loader fuzzing
+Ten minutes of `vindex-fuzz-load` under ASan + UBSan (clang 18, Ubuntu 24.04 arm64 container), with the new tagged seeds and before the review fixes, which don't touch the loader: 359,941 inputs, no findings. Replaying the inputs it kept shows that it reached all seven kinds of error in the tags section.
+
+## Found in review
+- **A filtered search could return a vector that doesn't match.** It needed an `add()` that ran out of memory after a search had listed its id, and another `add()` that got the same id. `ConcurrentAdd.AFilteredSearchDoesntReturnTheNextOwnerOfAnId` returned the wrong vector before the fix. Now the search starts again.
+- **The Python binding could read past a list of tags** that shrank while it was read. It now raises `InvalidArgument`.
+- **The stress test's filters almost always scanned.** Half of them now try the graph first, and the test checks that some did.
