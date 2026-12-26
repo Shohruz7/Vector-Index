@@ -44,13 +44,16 @@ std::string segment_name(std::uint64_t lsn) {
 std::string snapshot_name(std::uint64_t lsn) {
   return std::format("{}{:020}{}", snapshot_prefix, lsn, snapshot_suffix);
 }
+std::optional<std::uint64_t> snapshot_lsn(std::string_view name) {
+  return lsn_in(name, snapshot_prefix, snapshot_suffix);
+}
 
 CollectionFiles list_files(const std::filesystem::path& directory) {
   CollectionFiles files;
   for (const std::string& name : persist::list_directory(directory)) {
     if (const auto segment = lsn_in(name, segment_prefix, segment_suffix)) {
       files.segments.push_back(*segment);
-    } else if (const auto snapshot = lsn_in(name, snapshot_prefix, snapshot_suffix)) {
+    } else if (const auto snapshot = snapshot_lsn(name)) {
       files.snapshots.push_back(*snapshot);
     }
   }

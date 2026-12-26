@@ -426,6 +426,101 @@ TEST_F(CollectionTest, SnapshotsHappenByThemselves) {
   EXPECT_EQ(list_files(path()).snapshots, (Lsns{2, 3}));
 }
 
+TEST_F(CollectionTest, ReportsSyncsAndSnapshots) {
+  std::mutex mutex;
+  int reported_syncs = 0;
+  std::vector<fs::path> snapshots;
+  CollectionOptions o = quiet();
+  o.on_sync = [&](std::chrono::nanoseconds took) {
+    const std::scoped_lock lock(mutex);
+    EXPECT_GE(took.count(), 0);
+    ++reported_syncs;
+  };
+  o.on_snapshot = [&](const fs::path& file, std::chrono::nanoseconds took) {
+    const std::scoped_lock lock(mutex);
+    EXPECT_GT(took.count(), 0);
+    EXPECT_TRUE(fs::exists(file));
+    snapshots.push_back(file);
+  };
+  {
+    Collection c = Collection::create(path(), small, o);
+    c.snapshot();  // nothing new, so nothing to report
+    c.upsert({point(1, 1)});
+    c.snapshot();  // the log is synced already
+    c.remove({1});
+  }
+  EXPECT_EQ(reported_syncs, 2);
+  EXPECT_EQ(snapshots, std::vector{fs::absolute(path()) / snapshot_name(1)});
+}
+
+TEST_F(CollectionTest, SearchWithStatsMatchesSearch) {
+  Collection c = Collection::create(path(), small, quiet());
+  Upsert points{point(1, 1), point(2, 2), point(3, 3)};
+  points[1].tags = {{"lang", "en"}};
+  c.upsert(points);
+  const std::vector query{0.0F, 0.0F};
+  const auto all = c.search_with_stats(query, 3, 10);
+  ASSERT_EQ(all.neighbors.size(), 3U);
+  EXPECT_EQ(all.neighbors.front().label, 1U);
+  EXPECT_GT(all.stats.distance_computations, 0U);
+  const auto tagged = c.search_with_stats(query, 3, 10, {{"lang", {"en"}}});
+  ASSERT_EQ(tagged.neighbors.size(), 1U);
+  EXPECT_EQ(tagged.neighbors.front().label, 2U);
+  EXPECT_EQ(c.params().capacity, small.capacity);
+}
+
+TEST_F(CollectionTest, RestoresFromOnlyASnapshot) {
+  const fs::path copy = path().parent_path() / snapshot_name(2);
+  {
+    Collection c = Collection::create(path(), small, quiet());
+    c.upsert({point(1, 1), point(2, 2)});
+    c.remove({1});
+    c.snapshot();
+    fs::copy_file(path() / snapshot_name(2), copy);
+    c.upsert({point(9, 1)});  // after the copy, so it isn't in there
+  }
+  const fs::path restored = path().parent_path() / "restored";
+  Collection::restore(copy, restored);
+  EXPECT_THROW(Collection::restore(copy, restored), InvalidArgument);  // the name is taken
+  {
+    Collection c = Collection::open(restored, quiet());
+    EXPECT_EQ(contents(c), "2:4 ");
+    c.upsert({point(3, 1)});
+    EXPECT_EQ(c.stats().last_lsn, 3U);
+  }
+  EXPECT_EQ(contents(Collection::open(restored, quiet())), "2:4 3:1 ");
+}
+
+TEST_F(CollectionTest, AnUnfinishedRestoreCanBeRepeated) {
+  const fs::path copy = path().parent_path() / snapshot_name(7);
+  vindex::Index(small).save(copy);
+  fs::create_directory(path());
+  vindex::server::write_segment(path(), 8, {}, posix_ops);  // killed before the snapshot
+  EXPECT_THROW((void)Collection::open(path(), quiet()), FormatError);
+  Collection::restore(copy, path());
+  EXPECT_EQ(Collection::open(path(), quiet()).stats().last_lsn, 7U);
+}
+
+TEST_F(CollectionTest, RestoreRefusesWhatIsNotASnapshot) {
+  const fs::path parent = path().parent_path();
+  vindex::Index(small).save(parent / "other.vidx");
+  EXPECT_THROW(Collection::restore(parent / "other.vidx", path()), InvalidArgument);
+
+  fs::copy_file(parent / "other.vidx", parent / snapshot_name(1));
+  auto bytes = read_bytes(parent / snapshot_name(1));
+  bytes[bytes.size() / 2] ^= std::byte{1};
+  write_bytes(parent / snapshot_name(1), bytes);
+  EXPECT_THROW(Collection::restore(parent / snapshot_name(1), path()), FormatError);
+
+  vindex::Index quantized(small);
+  quantized.add(std::vector{1.0F, 2.0F}, 1);
+  quantized.quantize(parent / "rows");
+  quantized.save(parent / snapshot_name(2));
+  EXPECT_THROW(Collection::restore(parent / snapshot_name(2), path()), InvalidArgument);
+  EXPECT_THROW(Collection::restore(parent / snapshot_name(3), path()), IoError);
+  EXPECT_FALSE(fs::exists(path()));  // nothing was created
+}
+
 TEST_F(CollectionTest, FallsBackToTheOlderSnapshot) {
   {
     Collection c = Collection::create(path(), small, quiet());

@@ -51,6 +51,11 @@ namespace detail {
 /// Throws InvalidArgument (naming the field) if a parameter is out of range; returns a copy of p.
 [[nodiscard]] IndexParams validated(const IndexParams& p);
 
+/// What Index::memory() reports for an f32 index with these valid parameters once it is full,
+/// without allocating it. The upper layers are drawn at random, so their part is the expected one.
+/// SIZE_MAX stands for sizes that don't fit.
+[[nodiscard]] IndexMemory planned_memory(const IndexParams& p);
+
 /// Throws InvalidArgument on a dims mismatch, a non-finite value, or a squared norm above
 /// FLT_MAX / 4 (distances could overflow). `what` prefixes the message.
 void check_vector(std::span<const float> v, std::size_t dims, const char* what);

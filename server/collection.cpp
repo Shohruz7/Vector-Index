@@ -52,14 +52,14 @@ fs::path normal_path(const fs::path& directory) {
   return path.has_filename() ? path : path.parent_path();
 }
 
-/// Throws InvalidArgument if `path` holds more than an unfinished create() leaves behind.
-void check_unused(const fs::path& path) {
+/// Throws InvalidArgument if `path` holds more than an unfinished write_new() leaves behind.
+void check_unused(const fs::path& path, std::uint64_t first_lsn) {
   try {
     for (const auto& entry : fs::directory_iterator(path)) {
       const std::string name = entry.path().filename().string();
-      // create() writes the snapshot last, so without one there is at most an empty log.
+      // write_new() writes the snapshot last, so without one there is at most an empty log.
       if (name != "LOCK" && !name.ends_with(".tmp") &&
-          (name != segment_name(1) || entry.file_size() != segment_header_bytes)) {
+          (name != segment_name(first_lsn) || entry.file_size() != segment_header_bytes)) {
         throw InvalidArgument(std::format("{}: there is already a collection or another file ({})",
                                           path.string(), name));
       }
@@ -68,6 +68,25 @@ void check_unused(const fs::path& path) {
     throw IoError(
         std::format("{}: can't list the directory: {}", path.string(), e.code().message()));
   }
+}
+
+/// Writes the files of a new collection with the contents of `index`, as of `lsn`.
+persist::FileLock write_new(const fs::path& path, const Index& index, std::uint64_t lsn,
+                            const persist::FileOps& ops) {
+  std::error_code error;
+  fs::create_directory(path, error);
+  if (error) {
+    throw IoError(
+        std::format("{}: can't create the directory: {}", path.string(), error.message()));
+  }
+  persist::FileLock lock(path / "LOCK");
+  check_unused(path, lsn + 1);
+  write_segment(path, lsn + 1, {}, ops);
+  if (ops.sync_dir(path.parent_path().c_str()) != 0) {
+    persist::detail::fail("directory sync", path.parent_path(), errno);
+  }
+  index.save(path / snapshot_name(lsn));  // last: with it, the collection exists
+  return lock;
 }
 
 /// Deletes what a kill left behind while a snapshot or segment was written. Their names are rarely
@@ -129,19 +148,7 @@ Collection Collection::create(const fs::path& directory, const IndexParams& para
                               CollectionOptions options, const persist::FileOps& ops) {
   auto index = std::make_shared<Index>(params);  // first: it checks the parameters
   const fs::path path = normal_path(directory);
-  std::error_code error;
-  fs::create_directory(path, error);
-  if (error) {
-    throw IoError(
-        std::format("{}: can't create the directory: {}", path.string(), error.message()));
-  }
-  persist::FileLock lock(path / "LOCK");
-  check_unused(path);
-  write_segment(path, 1, {}, ops);
-  if (ops.sync_dir(path.parent_path().c_str()) != 0) {
-    persist::detail::fail("directory sync", path.parent_path(), errno);
-  }
-  index->save(path / snapshot_name(0));  // last: with it, the collection exists
+  persist::FileLock lock = write_new(path, *index, 0, ops);
   auto wal = std::make_unique<WalWriter>(path, 1, ops);
   return {Opened{.directory = path,
                  .lock = std::move(lock),
@@ -149,6 +156,33 @@ Collection Collection::create(const fs::path& directory, const IndexParams& para
                  .wal = std::move(wal),
                  .stopped = {}},
           std::move(options), ops};
+}
+
+bool Collection::unfinished(const fs::path& directory) {
+  for (const std::string& name : persist::list_directory(directory)) {
+    std::error_code error;
+    const bool empty_segment = name.starts_with("wal-") && name.ends_with(".log") &&
+                               fs::file_size(directory / name, error) == segment_header_bytes;
+    if (name != "LOCK" && !name.ends_with(".tmp") && !empty_segment) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void Collection::restore(const fs::path& snapshot, const fs::path& directory,
+                         const persist::FileOps& ops) {
+  const auto lsn = snapshot_lsn(snapshot.filename().string());
+  if (!lsn || *lsn == std::numeric_limits<std::uint64_t>::max()) {
+    throw InvalidArgument(
+        std::format("{}: the name must be snapshot-<lsn>.vidx, as it was", snapshot.string()));
+  }
+  const Index index = Index::load(snapshot);
+  if (index.quantized()) {
+    throw InvalidArgument(
+        std::format("{}: a quantized index can't take writes", snapshot.string()));
+  }
+  (void)write_new(normal_path(directory), index, *lsn, ops);
 }
 
 Collection Collection::open(const fs::path& directory, CollectionOptions options,
@@ -340,6 +374,15 @@ std::vector<Neighbor> Collection::search(std::span<const float> query, std::size
                         : current->search_filtered(query, k, ef, filter);
 }
 
+SearchWithStats Collection::search_with_stats(std::span<const float> query, std::size_t k,
+                                              std::size_t ef, const Filter& filter) const {
+  const std::shared_ptr<const Index> current = index();
+  return filter.empty() ? current->search_with_stats(query, k, ef)
+                        : current->search_filtered_with_stats(query, k, ef, filter);
+}
+
+IndexParams Collection::params() const { return index()->params(); }
+
 CollectionStats Collection::stats() const {
   const std::shared_ptr<const Index> current = index();
   CollectionStats s{.size = current->size(),
@@ -492,6 +535,8 @@ void Collection::write_together(std::span<const std::unique_ptr<Pending>> reques
 }
 
 void Collection::sync() {
+  const bool needed = !wal_->synced();
+  const Clock::time_point start = Clock::now();
   try {
     wal_->sync();
   } catch (const std::exception& e) {
@@ -501,6 +546,9 @@ void Collection::sync() {
   }
   ++syncs_;
   last_sync_ = Clock::now();
+  if (needed && options_.on_sync) {
+    options_.on_sync(last_sync_ - start);
+  }
 }
 
 // The log and the index may differ, or the log and the disk. Only opening the collection again can
@@ -555,6 +603,7 @@ void Collection::take_snapshot() {
     return;
   }
   log(std::format("snapshot {}: started", lsn));
+  const Clock::time_point start = Clock::now();
   // Before the snapshot, which must never be ahead of the log.
   sync();
   if (wal_->segment_lsn() != lsn + 1) {  // it is after a failed attempt
@@ -569,6 +618,9 @@ void Collection::take_snapshot() {
     log(std::format("old files are still there: {}", e.what()));
   }
   log(std::format("snapshot {}: done", lsn));
+  if (options_.on_snapshot) {
+    options_.on_snapshot(directory_ / snapshot_name(lsn), Clock::now() - start);
+  }
 }
 
 void Collection::start_segment(std::uint64_t lsn) {

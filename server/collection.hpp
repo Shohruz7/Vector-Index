@@ -52,6 +52,10 @@ struct CollectionOptions {
   /// Called with one line per event worth knowing, from the thread that opens the collection and
   /// later from the writing thread. Must not throw. Default: standard error.
   std::function<void(std::string_view)> log;
+  /// Called from the writing thread, for metrics and uploads: after each sync of the log, and after
+  /// each new snapshot (its file, and how long it took). Must not throw or call the collection.
+  std::function<void(std::chrono::nanoseconds)> on_sync;
+  std::function<void(const std::filesystem::path&, std::chrono::nanoseconds)> on_snapshot;
 };
 
 struct CollectionStats {
@@ -84,6 +88,15 @@ class Collection {
                                        CollectionOptions options = {},
                                        const persist::FileOps& ops = persist::posix_ops);
 
+  /// Whether `directory` holds only what a create() or restore() that was cut short leaves behind.
+  [[nodiscard]] static bool unfinished(const std::filesystem::path& directory);
+
+  /// Makes a collection from a copy of a snapshot, whose name must still be `snapshot-<lsn>.vidx`.
+  /// It has no log of later writes, which open() would refuse as lost. `directory` as for create().
+  /// Throws InvalidArgument, IoError or FormatError.
+  static void restore(const std::filesystem::path& snapshot, const std::filesystem::path& directory,
+                      const persist::FileOps& ops = persist::posix_ops);
+
   Collection(const Collection&) = delete;
   Collection& operator=(const Collection&) = delete;
   Collection(Collection&&) = delete;
@@ -106,12 +119,16 @@ class Collection {
   /// See Index::search and Index::search_filtered.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef, const Filter& filter = {}) const;
+  /// The same, with the counts of Index::search_with_stats.
+  [[nodiscard]] SearchWithStats search_with_stats(std::span<const float> query, std::size_t k,
+                                                  std::size_t ef, const Filter& filter = {}) const;
 
   /// Takes a snapshot now, unless nothing was written since the last one. Throws IoError or
   /// WritesStopped.
   void snapshot();
 
   [[nodiscard]] CollectionStats stats() const;
+  [[nodiscard]] IndexParams params() const;
 
  private:
   using Clock = std::chrono::steady_clock;

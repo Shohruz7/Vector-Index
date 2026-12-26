@@ -5,8 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "persist/posix_file.hpp"
@@ -17,6 +19,8 @@ namespace vindex::server {
 [[nodiscard]] std::string segment_name(std::uint64_t lsn);
 /// `snapshot-<lsn>.vidx`: the index after every record up to `lsn`.
 [[nodiscard]] std::string snapshot_name(std::uint64_t lsn);
+/// The LSN in a name that snapshot_name() made; nullopt for any other name.
+[[nodiscard]] std::optional<std::uint64_t> snapshot_lsn(std::string_view name);
 
 /// The LSNs in the names of a directory's snapshots and segments, ascending. Other files are
 /// ignored. Throws IoError.

@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <vector>
 
 #include "vindex/error.hpp"
+#include "vindex/matrix.hpp"
 
 namespace vindex::detail {
 
@@ -42,6 +44,28 @@ IndexParams validated(const IndexParams& p) {
         std::format("IndexParams: capacity {} x m {} overflows the link store", p.capacity, p.m));
   }
   return p;
+}
+
+IndexMemory planned_memory(const IndexParams& p) {
+  // In double: the products of allowed parameters can exceed 64 bits.
+  const auto bytes = [](double value) {
+    return value < 0x1p63 ? static_cast<std::size_t>(value)
+                          : std::numeric_limits<std::size_t>::max();
+  };
+  constexpr double word = sizeof(std::uint32_t);
+  const auto n = static_cast<double>(p.capacity);
+  const auto m = static_cast<double>(p.m);
+  const double row = std::ceil(static_cast<double>(p.dims) * sizeof(float) / row_alignment) *
+                     static_cast<double>(row_alignment);
+  // FlatLinkStore: a block and a pointer per slot, and a block of `level` lists for the nodes above
+  // layer 0. One node in m is there, and all of them together have n / (m - 1) such lists.
+  const double layer0 = n * (((1 + (2 * m)) * word) + sizeof(void*));
+  const double upper =
+      (n / m * sizeof(std::vector<std::uint32_t>)) + (n / (m - 1) * (1 + m) * word);
+  IndexMemory memory;
+  memory.f32_heap_bytes = bytes(n * row);
+  memory.link_bytes = bytes(layer0 + upper);
+  return memory;
 }
 
 // ||v||^2 <= FLT_MAX / 4 keeps every distance finite: |a.b| <= ||a|| ||b|| <= FLT_MAX / 4 and
