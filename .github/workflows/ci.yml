@@ -52,12 +52,12 @@ jobs:
         run: cmake --preset release && cmake --build --preset release && ctest --preset release --timeout 600
       - name: Release, scalar kernels forced
         run: VINDEX_FORCE_SCALAR=1 ctest --preset release --timeout 600
-      # The lint job is x86, where neon.cpp compiles to nothing.
+      # The lint job is x86, where these files compile to nothing.
       - uses: astral-sh/setup-uv@v5
         if: matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'clang'
-      - name: Lint neon.cpp
+      - name: Lint the ARM files
         if: matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'clang'
-        run: make tidy SOURCES=src/distance/neon.cpp
+        run: make tidy SOURCES="src/distance/neon.cpp src/persist/crc32c_arm.cpp"
       # GitHub doesn't guarantee a runner with AVX-512, so these tests run under Intel's emulator
       # (Intel Simplified Software License). If SDE fails to attach, the program runs natively and
       # still exits 0; VINDEX_REQUIRE_KERNELS turns the resulting skips into failures.

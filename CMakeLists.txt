@@ -40,6 +40,8 @@ add_library(vindex
   src/distance/avx512.cpp
   src/quant/scalar_quantizer.cpp
   src/persist/crc32c.cpp
+  src/persist/crc32c_arm.cpp
+  src/persist/crc32c_x86.cpp
   src/persist/format.cpp
   src/persist/index_file.cpp
   src/persist/mapped_rows.cpp
@@ -54,12 +56,15 @@ add_library(vindex
   src/index.cpp
   src/index_core.cpp
 )
-# Only these two files may use instructions beyond the baseline CPU; dispatch.cpp decides at run time
-# whether to call them (ADR 0002). Never -march=native.
+# Only these files may use instructions beyond the baseline CPU; dispatch.cpp and crc32c.cpp decide at
+# run time whether to call them (ADR 0002). Never -march=native.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" OR CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
   set(VINDEX_X86 ON)
   set_source_files_properties(src/distance/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
   set_source_files_properties(src/distance/avx512.cpp PROPERTIES COMPILE_OPTIONS "-mavx512f")
+  set_source_files_properties(src/persist/crc32c_x86.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+  set_source_files_properties(src/persist/crc32c_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crc")
 endif()
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -227,7 +232,7 @@ if(VINDEX_BUILD_TESTS)
   if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS
-      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx>)
+      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx|persist/crc32c_x86>)
     # The check must be able to fail: the graph code is full of templates.
     add_test(NAME SimdSymbolCheckDetectsWeakFunctions COMMAND_EXPAND_LISTS
       COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,graph/hnsw>)
