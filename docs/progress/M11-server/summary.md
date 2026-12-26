@@ -1,6 +1,6 @@
 # M11a: what was built (durable collections)
 
-Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-plan.md` · ADR 0015 · status: **the collection is done on the branch**. The mapped links, the other half of M11a, are not started and need an amendment to ADR 0007 first.
+Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-plan.md` · ADR 0015 · status: **the collection is done on the branch**. Faster opening of a saved index, the other half of M11a, is not started. It replaces the mapped links (ADR 0007, amendment 2).
 
 ## The pieces
 | Piece | Where | What it does |
@@ -29,5 +29,5 @@ Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-pl
 | Failed sync stops writes until reopened | `CollectionTest.AFailedSyncStopsWritesUntilReopened` |
 | Clean under ThreadSanitizer | [results](results.md) |
 | 10 minutes of fuzzing the log reader | [results](results.md) |
-| Everything about mapped links | **open** |
+| Everything about faster opening | **open** |
 | `make lint` and `make test` **in CI** | **open** until the push |

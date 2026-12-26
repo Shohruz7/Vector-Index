@@ -177,3 +177,47 @@ Version 2 is version 1 with two more sections after the labels, always present:
 - Tags are in strictly ascending order: by key, then numbers before strings, then by value. Strings compare byte by byte. A tag's ids are strictly ascending, so an index always gives the same bytes.
 - The loader rejects a length that goes past the section, an unknown kind, tags or ids out of order or repeated, an id that is a gap or not in use, a tag without ids, and bytes left over. It checks each length before it allocates.
 - A removed vector keeps its tags in the file, as in memory, until `compacted()`.
+
+## Amendment 2 (M11a, 2026-12-26): faster checks, links stay checked
+Status: accepted (2026-12-26)
+
+### Why
+`open_mmap()` reads and checks everything except the f32 rows. For SIFT1M most of that is the layer-0 links: 132,000,000 bytes (calculated: 1M × 33 × 4). A cold f32 open took 0.468 s and a **warm** one 0.320 s (`bench/results/startup-sift1m-20261225-1ebbf82.json`, Mac, indicative). So most of the time is computing, not reading.
+
+A profile of a warm open (throwaway, 1M small vectors, not in `bench/results/`) shows where it goes: mostly `check_links()`. It copies and sorts every list to find repeated ids, and copies lists again to check the parent edges. The checksums come second.
+
+The server opens its snapshots with `load()`, because a mapped index is read-only. Mapping the links would not speed up its recovery.
+
+### Options
+1. **Keep every check, and make them faster.**
+   - Pros: no promise changes; helps `load()`, and so the server's recovery, as well as `open_mmap()`; a small change inside `src/persist/`.
+   - Cons: a cold open still reads the links; the hardware checksum needs a kernel per architecture.
+   - Cost to switch later: none, option 2 can follow.
+2. **Map the links and check each count and id when a search uses it.**
+   - Pros: the fastest open.
+   - Cons: damage gives wrong neighbours and no error; more search variants; the first searches read links from disk; no help for `load()`.
+   - Cost to switch later: low, the file doesn't change.
+3. **Map them, with a checksum per block,** checked on first use.
+   - Pros: damage is reported.
+   - Cons: a new file version, searches that can fail, and the comparisons of option 2 are still needed.
+   - Cost to switch later: a file version.
+
+### Decision
+**Option 1.** It replaces decision 10 in [`tasks/M11.md`](../tasks/M11.md), which chose option 2 before anyone had profiled an open.
+
+- Repeated ids are found with one array that holds, for each id, the last list it was seen in. No copy and no sort.
+- The parent edges are checked by reading the lists where they are.
+- `crc32c()` uses the CPU's CRC-32C instructions (SSE4.2, ARMv8 CRC) if it has them, chosen at runtime, and today's tables if not. The results are identical, so files don't change.
+- What is accepted and refused stays exactly the same. The existing corruption tests and the loader's fuzz target must pass unchanged, and a property test compares each CRC kernel with the tables.
+
+### Consequences
+- Easier: faster `load()`, `open_mmap()`, `save()` and server recovery, with no weaker promise.
+- Harder: two more kernels to test. The check needs 4 bytes per vector while a file is opened.
+- The first result still waits for a full read of the links when the file isn't cached.
+- Revisit if the new SIFT1M start-up run is still too slow for a real use of a read-only index: then option 2. Its rules would be: a count above 2M is treated as 2M, an id past the end is skipped, each value is read once, and files with unused ids fall back to the full check.
+
+### Interview angle
+- **Q: Why not just map the links? That is what mmap is for.**
+  A: The profile said that the time went into how we checked them, not into reading them. Fixing that kept every guarantee, and it also helped the server, which can't use a mapped index.
+- **Q: How do you find a repeated id without sorting?**
+  A: One array over all ids stores the number of the last list that contained each id. If an id already has the current list's number, it is repeated. The array never has to be cleared between lists.

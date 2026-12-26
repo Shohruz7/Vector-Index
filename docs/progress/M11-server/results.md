@@ -1,6 +1,6 @@
 # M11a: results
 
-Checks run locally on 2026-12-26. There are no benchmark numbers yet: write speed and recovery time belong to M11b, the start-up time to the mapped links.
+Checks run locally on 2026-12-26. There are no benchmark numbers yet: write speed and recovery time belong to M11b, the start-up time to the faster opening.
 
 | Check | Where | Result |
 |---|---|---|
