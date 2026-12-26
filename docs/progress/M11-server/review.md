@@ -1,0 +1,22 @@
+# M11a: review notes
+
+## Read these closely
+1. `Collection::write_together`, `sync`, `start_segment` and `stop` in `server/collection.cpp`: the change to "writes stopped". A path that fails after bytes reach the log but keeps `wal_` would make the collection impossible to open.
+2. `Collection::open`: the order of loading, replaying, writing the last segment again and setting damaged snapshots aside.
+3. `SegmentReader::next` in `server/wal_format.cpp`: what counts as a torn write.
+
+## Found in review, and fixed
+- **Running out of memory while handling a failure left the log open.** The next write reused an LSN, was acknowledged, and the collection could not be opened again. `tests/collection_alloc_failure_test.cpp` reproduced it for a write and for a snapshot, and now fails every allocation in turn.
+- A kill during a snapshot left a `.tmp` file for good.
+- One test could hang on a busy machine, and one didn't test what its name said.
+- GCC's `std::filesystem::directory_iterator` ends the process when it runs out of memory. Directories are now listed with system calls (found by running the tests on Linux).
+- The crash test never killed a recovery that had something to repair. It now does.
+
+## Known limits
+- `SIGKILL` says nothing about power cuts. The order of syncs is tested with injected file calls.
+- A snapshot from a newer version of the program is treated as damaged: renamed, and replaced by the older one and the log. Nothing is lost, but the name misleads.
+- `SaveCrash.AKillLeavesTheOldOrTheNewFile` (M8) needs more than 10 of its 100 kills to land inside a save. With three test suites running at once it got exactly 10 and failed.
+
+## Later
+- `Collection` can't be moved, so a map of collections (M11b) needs `std::unique_ptr` and a way to build one in place.
+- Logged lines are plain text for now. M11b turns them into JSON.
