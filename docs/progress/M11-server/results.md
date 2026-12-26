@@ -29,7 +29,8 @@ Checks run locally on 2026-12-26. There are no benchmark numbers yet: write spee
 Nine rules of ADR 0015 were broken one at a time in a copy of the code, such as acknowledging without a sync, or keeping the log only back to the newest snapshot. The tests caught eight. The ninth, repeating a failed sync, got through until `AFailedSyncStopsWritesUntilReopened` was extended to check for it.
 
 ## Faster opening
-- **No citable time yet.** That needs a SIFT1M run of `bench/startup.py` on a quiet machine, to compare with 0.578 s to the first result (`bench/results/startup-sift1m-20261225-1ebbf82.json`).
+- **No citable time yet.** A SIFT1M run of `bench/startup.py` on 2026-12-26 was not kept: other programs were compiling, and the build and the f32 search, whose code had not changed, were slower than in the earlier run too. It has to be repeated on a quiet machine and compared with 0.578 s to the first result (`bench/results/startup-sift1m-20261225-1ebbf82.json`).
+- **Faster in a direct comparison.** The old and the new code opened the same SIFT1M files in turn, six times each: f32 and int8, `load()` and `open_mmap()`, cached and not. In all eight cases the slowest new sample beat the fastest old one, and the page faults were the same. The times are not given here, because they are not in a results file.
 - **Same verdicts as before.** The review ran the old and the new loader on 60,000 generated files, most of them damaged: 18,421 accepted and 41,579 refused by both. `LinkChecks` compares the loader with a plain checker in every test run.
 - **Broken on purpose:** 17 changes, such as skipping the last link or always using the tables. The tests caught all of them. Two of them (which checksum version is chosen) needed a test that the review asked for.
 - **Search is untouched:** no change in `src/graph`, `src/distance`, `src/index_core.*` or `include/`. The callgrind gate runs in CI.
