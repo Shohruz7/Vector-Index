@@ -1,6 +1,6 @@
 .PHONY: setup build release dev data fmt lint tidy test test-fast test-tsan py test-py bench bench-kernels perf bench-base bench-up bench-down infra-check clean
 
-SOURCES := $(shell find include src tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
+SOURCES := $(shell find include src server tools tests benchmarks fuzz -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 # Apart from SOURCES: `make tidy` uses build/dev, which doesn't know these; lint uses build/python.
 PY_SOURCES := $(shell find python/src -name '*.cpp' -o -name '*.hpp')
 

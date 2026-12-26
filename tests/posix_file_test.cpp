@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
@@ -21,7 +22,9 @@ namespace {
 
 namespace fs = std::filesystem;
 using vindex::IoError;
+using vindex::persist::AppendFile;
 using vindex::persist::AtomicFile;
+using vindex::persist::FileLock;
 using vindex::persist::FileOps;
 using vindex::persist::map_file;
 using vindex::persist::Mapping;
@@ -133,7 +136,8 @@ TEST(AtomicFile, SyncsTheFileThenRenamesThenSyncsTheDirectory) {
                         [](const char* directory) {
                           order += "dir";
                           return posix_ops.sync_dir(directory);
-                        }};
+                        },
+                    .truncate = posix_ops.truncate};
   const TempDir dir;
   replace(dir.file("a"), "", ops);
   EXPECT_EQ(order, "sync rename dir");
@@ -155,6 +159,78 @@ TEST(AtomicFile, ReplacesASymlinkAndLeavesItsTarget) {
   replace(dir.file("link"), "");
   EXPECT_FALSE(fs::is_symlink(dir.file("link")));
   EXPECT_EQ(content(dir.file("target")), "keep me");
+}
+
+TEST(AppendFile, AddsToTheEndAndKnowsItsSize) {
+  const TempDir dir;
+  std::ofstream(dir.file("a")) << "one";
+  AppendFile file(dir.file("a"));
+  EXPECT_EQ(file.size(), 3U);
+  file.write(bytes_of(" two"));
+  file.write(bytes_of(" three"));
+  file.sync();
+  EXPECT_EQ(file.size(), 13U);
+  EXPECT_EQ(content(dir.file("a")), "one two three");
+}
+
+TEST(AppendFile, CutsBackAPartialWriteAndGoesOn) {
+  static int calls;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+  calls = 0;
+  FileOps full = posix_ops;
+  full.write = [](int fd, const void* data, std::size_t size) -> ssize_t {
+    if (++calls == 2) {  // the disk is full after two bytes
+      errno = ENOSPC;
+      return -1;
+    }
+    return posix_ops.write(fd, data, calls == 1 ? 2 : size);
+  };
+  const TempDir dir;
+  std::ofstream(dir.file("a")) << "old";
+  AppendFile file(dir.file("a"), full);
+  EXPECT_THROW(file.write(bytes_of(" new")), IoError);
+  EXPECT_EQ(content(dir.file("a")), "old n");
+  EXPECT_EQ(file.size(), 3U);
+  file.cut_back();
+  EXPECT_EQ(content(dir.file("a")), "old");
+  file.write(bytes_of(" again"));
+  EXPECT_EQ(content(dir.file("a")), "old again");
+}
+
+TEST(AppendFile, FailuresThrowAndNameTheFile) {
+  FileOps broken = posix_ops;
+  broken.sync = [](int) {
+    errno = EIO;
+    return -1;
+  };
+  broken.truncate = [](int, off_t) {
+    errno = EIO;
+    return -1;
+  };
+  const TempDir dir;
+  std::ofstream(dir.file("a")) << "x";
+  AppendFile file(dir.file("a"), broken);
+  for (const bool sync : {true, false}) {
+    try {
+      sync ? file.sync() : file.cut_back();
+      ADD_FAILURE() << "no error";
+    } catch (const IoError& e) {
+      EXPECT_NE(std::string(e.what()).find(dir.file("a").string()), std::string::npos) << e.what();
+    }
+  }
+  EXPECT_THROW(AppendFile(dir.file("missing")), IoError);
+  EXPECT_THROW(AppendFile(dir.file(".")), IoError);
+}
+
+TEST(FileLock, OnlyOneHolderAtATime) {
+  const TempDir dir;
+  {
+    FileLock first(dir.file("LOCK"));
+    EXPECT_THROW(FileLock(dir.file("LOCK")), IoError);
+    const FileLock moved(std::move(first));
+    EXPECT_THROW(FileLock(dir.file("LOCK")), IoError);
+  }
+  EXPECT_NO_THROW(FileLock(dir.file("LOCK")));
+  EXPECT_THROW(FileLock(dir.file("missing/LOCK")), IoError);
 }
 
 TEST(MapFile, MapsFilesAndRejectsEverythingElse) {

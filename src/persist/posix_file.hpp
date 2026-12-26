@@ -1,11 +1,13 @@
 #pragma once
 
-// Small wrappers over POSIX file calls, shared by the index file (ADR 0007) and the quantizer's
-// scratch file (ADR 0004). Everything throws IoError naming the path.
+// Small wrappers over POSIX file calls, shared by the index file (ADR 0007), the quantizer's
+// scratch file (ADR 0004) and the server's log (ADR 0015). Everything throws IoError naming the
+// path.
 
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -40,13 +42,14 @@ void write_all(int fd, std::span<const std::byte> bytes, const std::filesystem::
 
 }  // namespace detail
 
-/// The system calls an AtomicFile makes; tests replace them to inject failures. Like the calls
-/// they stand for, each returns -1 and sets errno on failure.
+/// The system calls an AtomicFile or AppendFile makes; tests replace them to inject failures. Like
+/// the calls they stand for, each returns -1 and sets errno on failure.
 struct FileOps {
   detail::WriteFn write;
   int (*sync)(int fd);  // until the data is on the disk, not only in the drive's cache
   int (*rename)(const char* from, const char* to);
   int (*sync_dir)(const char* directory);
+  int (*truncate)(int fd, off_t size);
 };
 extern const FileOps posix_ops;
 
@@ -78,6 +81,50 @@ class AtomicFile {
   const FileOps& ops_;
   int fd_;
   bool renamed_ = false;
+};
+
+/// An existing regular file, opened to add bytes at its end.
+class AppendFile {
+ public:
+  explicit AppendFile(std::filesystem::path path, const FileOps& ops = posix_ops);
+  AppendFile(const AppendFile&) = delete;
+  AppendFile& operator=(const AppendFile&) = delete;
+  AppendFile(AppendFile&&) = delete;
+  AppendFile& operator=(AppendFile&&) = delete;
+  ~AppendFile();
+
+  /// If this throws, part of `bytes` may be in the file: call cut_back() before the next write().
+  void write(std::span<const std::byte> bytes);
+  /// Removes what a failed write() left behind.
+  void cut_back();
+  /// Until the data is on the disk. Don't retry after a failure: the system may have dropped the
+  /// data, and then reports success.
+  void sync();
+
+  /// Without the bytes of a failed write().
+  [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
+
+ private:
+  std::filesystem::path path_;
+  const FileOps& ops_;
+  int fd_;
+  std::uint64_t size_ = 0;
+};
+
+/// Holds an exclusive lock on the file at `path`, which is created if needed. The system releases
+/// it when the process ends, however it ends.
+class FileLock {
+ public:
+  /// Throws IoError at once if someone else holds it, in this process or another.
+  explicit FileLock(const std::filesystem::path& path);
+  FileLock(FileLock&& other) noexcept;
+  FileLock& operator=(FileLock&&) = delete;
+  FileLock(const FileLock&) = delete;
+  FileLock& operator=(const FileLock&) = delete;
+  ~FileLock();
+
+ private:
+  int fd_;
 };
 
 }  // namespace vindex::persist
