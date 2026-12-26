@@ -28,4 +28,8 @@ std::uint32_t crc32c_arm(const std::byte* bytes, std::size_t n, std::uint32_t cr
 /// The version that uses this CPU's CRC-32C instructions; nullptr if it has none.
 [[nodiscard]] Crc32cFn crc32c_hardware() noexcept;
 
+/// The version crc32c() uses, chosen once: the CPU's instructions, or the tables if it has none or
+/// VINDEX_FORCE_SCALAR is set.
+[[nodiscard]] Crc32cFn crc32c_active() noexcept;
+
 }  // namespace vindex::persist

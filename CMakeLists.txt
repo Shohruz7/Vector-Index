@@ -207,6 +207,9 @@ if(VINDEX_BUILD_TESTS)
   add_test(NAME ForceScalarProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
   set_tests_properties(ForceScalarProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
+  add_test(NAME ForceScalarCrcProcess
+    COMMAND vindex_tests --gtest_filter=Crc32cKernels.TheActiveVersionFollowsCpuAndEnvironment)
+  set_tests_properties(ForceScalarCrcProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
   add_test(NAME WantedKernelProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
   set_tests_properties(WantedKernelProcess PROPERTIES ENVIRONMENT "VINDEX_KERNEL=scalar")
@@ -229,10 +232,10 @@ if(VINDEX_BUILD_TESTS)
   target_link_libraries(vindex-fuzz-wal-replay PRIVATE vindex_server_lib vindex_options)
   add_test(NAME FuzzWalSeedsReplay
     COMMAND vindex-fuzz-wal-replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/wal_seeds)
-  if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS
-      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx|persist/crc32c_x86>)
+      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx|persist/crc32c_x86|persist/crc32c_arm>)
     # The check must be able to fail: the graph code is full of templates.
     add_test(NAME SimdSymbolCheckDetectsWeakFunctions COMMAND_EXPAND_LISTS
       COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,graph/hnsw>)

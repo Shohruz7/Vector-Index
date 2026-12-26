@@ -11,11 +11,13 @@
 #include <string_view>
 #include <vector>
 
+#include "distance/kernels.hpp"
 #include "persist/crc32c_kernels.hpp"
 
 namespace {
 
 using vindex::persist::crc32c;
+using vindex::persist::crc32c_active;
 using vindex::persist::crc32c_hardware;
 using vindex::persist::crc32c_tables;
 using vindex::persist::Crc32cFn;
@@ -67,9 +69,17 @@ std::vector<Crc32cFn> versions() {
   return out;
 }
 
-// Every CPU in CI and on the benchmark machines has the instructions, so without this a mistake in
-// choosing them would go unnoticed.
-TEST(Crc32cKernels, ThisCpuUsesItsInstructions) {
+// The results are the same either way, so only this notices a wrong choice. ctest also runs it with
+// VINDEX_FORCE_SCALAR=1.
+TEST(Crc32cKernels, TheActiveVersionFollowsCpuAndEnvironment) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): no threads are running
+  const char* const forced = std::getenv("VINDEX_FORCE_SCALAR");
+  const bool tables = vindex::distance::parse_force_scalar(forced) || crc32c_hardware() == nullptr;
+  EXPECT_EQ(crc32c_active(), tables ? crc32c_tables : crc32c_hardware());
+}
+
+// Every CPU in CI and on the benchmark machines has the instructions.
+TEST(Crc32cKernels, ThisCpuHasTheInstructions) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): no threads are running
   if (std::getenv("VINDEX_REQUIRE_KERNELS") == nullptr && crc32c_hardware() == nullptr) {
     GTEST_SKIP() << "this CPU has no CRC-32C instructions";

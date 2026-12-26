@@ -41,7 +41,7 @@ constexpr Tables make_tables() {
 constexpr Tables tables = make_tables();
 
 Crc32cFn choose() noexcept {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): runs once, while crc32c()'s static is initialised
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): runs once, while crc32c_active()'s static is initialised
   const bool force_tables = distance::parse_force_scalar(std::getenv("VINDEX_FORCE_SCALAR"));
   const Crc32cFn hardware = force_tables ? nullptr : crc32c_hardware();
   return hardware != nullptr ? hardware : crc32c_tables;
@@ -78,9 +78,13 @@ Crc32cFn crc32c_hardware() noexcept {
 #endif
 }
 
+Crc32cFn crc32c_active() noexcept {
+  static const Crc32cFn chosen = choose();
+  return chosen;
+}
+
 std::uint32_t crc32c(std::span<const std::byte> bytes, std::uint32_t crc) noexcept {
-  static const Crc32cFn run = choose();
-  return ~run(bytes.data(), bytes.size(), ~crc);
+  return ~crc32c_active()(bytes.data(), bytes.size(), ~crc);
 }
 
 }  // namespace vindex::persist
