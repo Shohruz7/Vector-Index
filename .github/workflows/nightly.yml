@@ -1,4 +1,4 @@
-# Slow checks that don't fit in a PR run (SPEC §8.3). M11 adds crash recovery.
+# Slow checks that don't fit in a PR run (SPEC §8.3).
 name: nightly
 on:
   schedule:
@@ -20,9 +20,23 @@ jobs:
           build/tsan/vindex_tests --gtest_filter='ConcurrencyStress.*' | tee stress.log
           grep -E '\[stress\] [1-9][0-9]* rounds' stress.log   # an empty filter passes too
 
+  crash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { CC: clang, CXX: clang++, VINDEX_CRASH_RUNS: "200" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset dev && cmake --build --preset dev --target vindex_tests
+      - name: Kill a collection's writer 200 times and look for lost writes (ADR 0015)
+        shell: bash   # pipefail
+        run: |
+          build/dev/vindex_tests --gtest_filter='CollectionCrash.*' | tee crash.log
+          grep -F '[crash] 200 kills' crash.log   # an empty filter passes too
+
   fuzz:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env: { CC: clang, CXX: clang++ }
     steps:
       - uses: actions/checkout@v4

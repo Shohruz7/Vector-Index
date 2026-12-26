@@ -71,6 +71,7 @@ target_link_libraries(vindex PRIVATE vindex_options)
 # ---- server --------------------------------------------------------------
 # Collections with a write-ahead log (ADR 0015).
 add_library(vindex_server_lib STATIC
+  server/collection.cpp
   server/wal.cpp
   server/wal_format.cpp
 )
@@ -165,6 +166,9 @@ if(VINDEX_BUILD_TESTS)
     tests/concurrency_test.cpp
     tests/recall_hnsw_siftsmall_test.cpp
     tests/parallel_for_test.cpp
+    tests/collection_crash_test.cpp
+    tests/collection_model_test.cpp
+    tests/collection_test.cpp
     tests/wal_format_test.cpp
     tests/wal_test.cpp
   )
@@ -172,7 +176,12 @@ if(VINDEX_BUILD_TESTS)
   # loop (python/src/).
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/python/src)
-  target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  # The process that the crash test kills.
+  add_executable(vindex-crash-writer tests/crash_writer.cpp)
+  target_link_libraries(vindex-crash-writer PRIVATE vindex_server_lib vindex_options)
+  add_dependencies(vindex_tests vindex-crash-writer)
+  target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    VINDEX_CRASH_WRITER="$<TARGET_FILE:vindex-crash-writer>")
   # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
   target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_server_lib vindex_options GTest::gtest_main
     rapidcheck_gtest)

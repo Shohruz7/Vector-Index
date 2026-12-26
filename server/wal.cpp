@@ -81,10 +81,10 @@ void WalWriter::append(std::span<const std::byte> records) {
   synced_ = false;
   try {
     file_.write(records);
-  } catch (const IoError& e) {
+  } catch (const std::exception& e) {
     try {
       file_.cut_back();
-    } catch (const IoError& second) {
+    } catch (const std::exception& second) {
       throw WritesStopped(std::format("{}; then {}", e.what(), second.what()));
     }
     // Without this, a write that is reported as refused could be back after a power cut.
