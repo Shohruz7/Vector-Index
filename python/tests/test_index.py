@@ -459,7 +459,7 @@ def test_load_errors_name_the_path(tmp_path, mmap):
     data = bytearray(damaged.read_bytes())
     data[-1] ^= 1
     damaged.write_bytes(data)
-    with pytest.raises(ValueError, match="damaged.vidx: section 'tombstones'") as error:
+    with pytest.raises(ValueError, match="damaged.vidx: section 'tags'") as error:
         vindex.Index.load(damaged, mmap=mmap)
     assert error.type is vindex.FormatError
 
@@ -485,3 +485,90 @@ def test_mmap_does_not_notice_damaged_vectors_but_load_does(tmp_path):
     with pytest.raises(vindex.FormatError, match="can't be saved"):
         mapped.save(tmp_path / "b.vidx")
     assert not (tmp_path / "b.vidx").exists()
+
+
+def test_filtered_search_finds_the_nearest_matches():
+    x = random_vectors(300)
+    langs = ["en", "de", "fr"]
+    tags = [
+        {"lang": langs[i % 3], "year": np.int64(2020 + i % 4), "topic": ["all", i]}
+        for i in range(300)
+    ]
+    index = vindex.Index(DIMS, capacity=300)
+    index.add(x, threads=4, tags=tags)
+    row = np.arange(300)
+    for wanted, mask in [
+        ({"lang": "en"}, row % 3 == 0),
+        ({"lang": ["en", "fr"], "year": 2021}, (row % 3 != 1) & (row % 4 == 1)),
+        ({"lang": ("de",), "topic": "all"}, row % 3 == 1),
+        ({"topic": 7}, row == 7),
+        ({"topic": "7"}, row < 0),
+        ({"lang": []}, row < 0),
+        ({"other": "en"}, row < 0),
+        ({}, row >= 0),
+    ]:
+        ids, distances = index.search(x[:20], k=5, ef=300, threads=2, filter=wanted)
+        matching = np.flatnonzero(mask)
+        k = min(5, len(matching))
+        exact = exact_distances("l2", x[matching], x[:20])
+        want = matching[np.argsort(exact, axis=1)[:, :k]]
+        np.testing.assert_array_equal(ids[:, :k], want)
+        assert (ids[:, k:] == vindex.NO_LABEL).all()
+        assert np.isinf(distances[:, k:]).all()
+
+
+@pytest.mark.parametrize("mmap", [False, True])
+def test_filters_give_the_same_results_as_in_cpp(mmap):
+    # The same file, filter and results as Version2Fixture in tests/save_robustness_test.cpp.
+    path = Path(__file__).parents[2] / "tests" / "data" / "index-v2-f32.vidx"
+    index = vindex.Index.load(path, mmap=mmap)
+    ids, _ = index.search(np.zeros((1, 6), np.float32), k=5, ef=50, filter={"third": 1})
+    assert ids[0].tolist() == [1013, 1007, 1016, 1019, 1022]
+
+
+def test_tags_survive_save_and_compaction(tmp_path):
+    x = random_vectors(50)
+    index = vindex.Index(DIMS, capacity=50)
+    index.add(x, tags=[{"odd": i % 2} for i in range(50)])
+    index.remove(np.array([1, 2]))
+    index.save(tmp_path / "a.vidx")
+    for other in (index.compacted(), vindex.Index.load(tmp_path / "a.vidx")):
+        ids, _ = other.search(x[:1], k=50, ef=50, filter={"odd": 1})
+        assert sorted(ids[0][:24]) == list(range(3, 50, 2))
+        assert ids[0][24] == vindex.NO_LABEL
+
+
+@pytest.mark.parametrize(
+    "tags, error, message",
+    [
+        ({"a": 1}, TypeError, "tags: expected a list with one dict per vector, got dict"),
+        ([{}], vindex.InvalidArgument, "tags: 1 dicts for 2 vectors"),
+        ([{}, None], TypeError, r"tags\[1\]: expected a dict, got NoneType"),
+        ([{}, {1: "a"}], TypeError, r"tags\[1\]: keys must be str, got int"),
+        ([{"a": 1.5}, {}], TypeError, r"tags\[0\]\['a'\]: expected a str.* got float"),
+        ([{"a": True}, {}], TypeError, r"tags\[0\]\['a'\].* got bool"),
+        ([{"a": [1, None]}, {}], TypeError, r"tags\[0\]\['a'\].* got NoneType"),
+        ([{"a": -1}, {}], vindex.InvalidArgument, r"tags\[0\]\['a'\].*from 0 to"),
+        ([{"a": 2**64}, {}], vindex.InvalidArgument, r"tags\[0\]\['a'\].*from 0 to"),
+        ([{"a": "\ud800"}, {}], UnicodeEncodeError, "surrogates"),
+    ],
+)
+def test_bad_tags_are_rejected_before_anything_is_added(tags, error, message):
+    index = vindex.Index(DIMS, capacity=10)
+    with pytest.raises(error, match=message):
+        index.add(random_vectors(2), tags=tags)
+    assert len(index) == 0
+
+
+@pytest.mark.parametrize(
+    "wanted, message",
+    [
+        ("lang", "filter: expected a dict, got str"),
+        ({"a": 1.5}, r"filter\['a'\].* got float"),
+        ({"a": {"b": 1}}, r"filter\['a'\].* got dict"),
+    ],
+)
+def test_bad_filters_are_type_errors(wanted, message):
+    index = vindex.Index(DIMS, capacity=10)
+    with pytest.raises(TypeError, match=message):
+        index.search(random_vectors(1), k=1, ef=1, filter=wanted)

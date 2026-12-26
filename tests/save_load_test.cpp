@@ -551,10 +551,10 @@ struct BadFile {
   std::string message;
 };
 
-// Three tags: ("a", 1) on ids 0 and 1, ("a", 2) on id 1, ("a", "x") on id 2. In bytes: the number of
-// tags at 0; key at 8, kind at 17, value at 18, number of ids at 26, ids at 34 and 38; then the same
-// for the second tag from 42, with its id at 68; and for the third from 72, where the value is a
-// length at 82 and a byte at 90, and its id at 99.
+// Three tags: ("a", 1) on ids 0 and 1, ("a", 2) on id 1, ("a", "x") on id 2. In bytes: the number
+// of tags at 0; key at 8, kind at 17, value at 18, number of ids at 26, ids at 34 and 38; then the
+// same for the second tag from 42, with its id at 68; and for the third from 72, where the value is
+// a length at 82 and a byte at 90, and its id at 99.
 struct BadTags {
   std::string name;
   std::function<void(Image&)> change;
@@ -568,9 +568,7 @@ TEST_P(BadTagsFile, IsRejected) {
   Index index({.dims = 2, .capacity = 100});
   using vindex::Tag;
   const std::vector<std::vector<Tag>> tags{
-      {{"a", std::uint64_t{1}}},
-      {{"a", std::uint64_t{1}}, {"a", std::uint64_t{2}}},
-      {{"a", "x"}}};
+      {{"a", std::uint64_t{1}}}, {{"a", std::uint64_t{1}}, {"a", std::uint64_t{2}}}, {{"a", "x"}}};
   index.add_batch(small_integers(3, 2, 1), tags);
   index.save(dir.file("good.vidx"));
   Image image(dir.file("good.vidx"));

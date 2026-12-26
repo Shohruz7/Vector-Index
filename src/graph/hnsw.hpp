@@ -316,8 +316,8 @@ class HnswGraph {
     std::vector<Candidate> best;  // a max-heap
     for (std::size_t w = 0; w < bits.size(); ++w) {
       for (std::uint64_t left = bits[w]; left != 0; left &= left - 1) {
-        const auto id = static_cast<std::uint32_t>(
-            (w * 64) + static_cast<std::size_t>(std::countr_zero(left)));
+        const auto id =
+            static_cast<std::uint32_t>((w * 64) + static_cast<std::size_t>(std::countr_zero(left)));
         if (!linked(id)) {
           continue;
         }

@@ -1,4 +1,6 @@
 // Tagged vectors and filtered searches (ADR 0006).
+#include "vindex/filter.hpp"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -17,7 +19,6 @@
 #include "persist/index_file.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
-#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 
 namespace {
@@ -81,8 +82,8 @@ class FilterModes : public testing::TestWithParam<std::tuple<Metric, std::string
 INSTANTIATE_TEST_SUITE_P(
     All, FilterModes,
     testing::Combine(testing::Values(Metric::l2, Metric::inner_product, Metric::cosine),
-                     testing::Values("f32", "mapped", "int8", "int8_mapped", "loaded",
-                                     "compacted", "compacted_parallel")),
+                     testing::Values("f32", "mapped", "int8", "int8_mapped", "loaded", "compacted",
+                                     "compacted_parallel")),
     [](const auto& param) {
       return std::string(to_string(std::get<0>(param.param))) + "_" + std::get<1>(param.param);
     });
@@ -119,13 +120,13 @@ TEST_P(FilterModes, EveryStrategyFindsTheNearestMatches) {
       const auto query = queries.row(q);
       // Everything, exactly; ties may come in another order in a parallel rebuild.
       std::vector<Neighbor> want = core->search(query, n, n, int8 ? n : 0);
-      std::erase_if(want, [&](const Neighbor& f) { return !c.matches(f.label - 1000); });
+      std::erase_if(want, [&](const Neighbor& f) noexcept { return !c.matches(f.label - 1000); });
       for (const auto strategy : {Strategy::scan, Strategy::traverse, Strategy::automatic}) {
         ASSERT_TRUE(
             same(core->search_filtered(query, n, n, c.filter, int8 ? n : 0, strategy), want));
       }
       ASSERT_TRUE(std::ranges::none_of(
-          want, [](const Neighbor& f) { return removed(f.label - 1000); }));
+          want, [](const Neighbor& f) noexcept { return removed(f.label - 1000); }));
       // A scan is exact at any ef, and every strategy is complete at any ef.
       std::vector<Neighbor> best = want;
       best.resize(std::min<std::size_t>(best.size(), 10));
@@ -134,12 +135,12 @@ TEST_P(FilterModes, EveryStrategyFindsTheNearestMatches) {
       for (const auto strategy : {Strategy::scan, Strategy::traverse, Strategy::automatic}) {
         const auto found = core->search_filtered(query, 10, 1, c.filter, 0, strategy);
         ASSERT_EQ(found.size(), best.size());
-        ASSERT_TRUE(std::ranges::all_of(found, [&](const Neighbor& f) {
+        ASSERT_TRUE(std::ranges::all_of(found, [&](const Neighbor& f) noexcept {
           return c.matches(f.label - 1000) && !removed(f.label - 1000);
         }));
-        ASSERT_TRUE(same(
-            core->search_filtered_with_stats(query, 10, 1, c.filter, 0, strategy).neighbors,
-            found));
+        ASSERT_TRUE(
+            same(core->search_filtered_with_stats(query, 10, 1, c.filter, 0, strategy).neighbors,
+                 found));
       }
     }
   }
@@ -165,7 +166,7 @@ TEST(FilteredSearch, FallsBackToAScanWhenTheMatchesAreFarAway) {
   EXPECT_EQ(fallback.neighbors.front().label, points - matches);
   EXPECT_EQ(scan.stats.distance_computations, matches);
   EXPECT_EQ(scan.stats.visited, 0U);
-  EXPECT_GE(fallback.stats.distance_computations, 2 * matches);  // both parts
+  EXPECT_GE(fallback.stats.distance_computations, 2 * matches);          // both parts
   EXPECT_LE(fallback.stats.distance_computations, (2 * matches) + 200);  // plus the upper layers
 
   const std::vector<float> near{1900.0F};
@@ -175,7 +176,7 @@ TEST(FilteredSearch, FallsBackToAScanWhenTheMatchesAreFarAway) {
 }
 
 TEST(FilteredSearch, ChecksItsArguments) {
-  Index index(params());
+  const Index index(params());
   const std::vector<float> query(dims, 1.0F);
   EXPECT_TRUE(index.search_filtered(query, 3, 10, {}).empty());
   EXPECT_TRUE(index.search_filtered(query, 3, 10, {{"a", {"b"}}}).empty());
@@ -226,7 +227,8 @@ TEST(TaggedBatch, IsTheSameAsSingleAdds) {
       want += c.matches(i) ? 1U : 0U;
     }
     EXPECT_EQ(found.size(), want);
-    EXPECT_TRUE(std::ranges::all_of(found, [&](const Neighbor& f) { return c.matches(f.label); }));
+    EXPECT_TRUE(
+        std::ranges::all_of(found, [&](const Neighbor& f) noexcept { return c.matches(f.label); }));
   }
 }
 

@@ -20,19 +20,23 @@ std::size_t countdown = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-v
 
 }  // namespace
 
-// NOLINTBEGIN(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory)
+// NOLINTBEGIN(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory,misc-const-correctness)
 void* operator new(std::size_t size) {
-  if (countdown != 0 && --countdown == 0) {
+  if (countdown != 0) {
+    --countdown;
+    if (countdown == 0) {
+      throw std::bad_alloc();
+    }
+  }
+  void* const p = std::malloc(size == 0 ? 1 : size);
+  if (p == nullptr) {
     throw std::bad_alloc();
   }
-  if (void* p = std::malloc(size == 0 ? 1 : size)) {
-    return p;
-  }
-  throw std::bad_alloc();
+  return p;
 }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t /*size*/) noexcept { std::free(p); }
-// NOLINTEND(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory)
+// NOLINTEND(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory,misc-const-correctness)
 
 namespace {
 

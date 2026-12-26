@@ -102,7 +102,8 @@ struct Layout {
   std::uint64_t file_size = 0;
 };
 /// Where the sections of an index with h's version, dims, m, count and encoding go. `level_sum` is
-/// the sum of all node levels, `tag_bytes` the length of the tags. nullopt if a size overflows 64 bits.
+/// the sum of all node levels, `tag_bytes` the length of the tags. nullopt if a size overflows 64
+/// bits.
 [[nodiscard]] std::optional<Layout> layout(const Header& h, std::uint64_t level_sum,
                                            std::uint64_t tag_bytes);
 

@@ -1,4 +1,6 @@
 // The tag index and the planner's rule (ADR 0006).
+#include "filter/tag_index.hpp"
+
 #include <gtest/gtest.h>
 #include <rapidcheck/gtest.h>
 
@@ -13,7 +15,6 @@
 #include <vector>
 
 #include "filter/planner.hpp"
-#include "filter/tag_index.hpp"
 #include "vindex/filter.hpp"
 
 namespace {
@@ -37,13 +38,23 @@ std::vector<std::uint32_t> ids_in(const std::vector<std::uint64_t>& bits) {
 }
 
 bool has(const std::vector<Tag>& tags, const std::string& key, const TagValue& value) {
-  return std::ranges::any_of(tags, [&](const Tag& t) { return t.key == key && t.value == value; });
+  bool found = false;
+  for (const Tag& t : tags) {
+    found = found || (t.key == key && t.value == value);
+  }
+  return found;
 }
 
 bool matches(const std::vector<Tag>& tags, const Filter& filter) {
-  return std::ranges::all_of(filter, [&](const Condition& c) {
-    return std::ranges::any_of(c.any_of, [&](const TagValue& v) { return has(tags, c.key, v); });
-  });
+  bool all = true;
+  for (const Condition& c : filter) {
+    bool any = false;
+    for (const TagValue& v : c.any_of) {
+      any = any || has(tags, c.key, v);
+    }
+    all = all && any;
+  }
+  return all;
 }
 
 TEST(IdSet, BecomesABitmapAboveCapacityOver32) {
@@ -51,7 +62,7 @@ TEST(IdSet, BecomesABitmapAboveCapacityOver32) {
   IdSet set;
   std::vector<std::uint32_t> added;
   for (std::uint32_t i = 0; i < 12; ++i) {
-    const std::uint32_t id = (i * 77) % capacity;  // not in order
+    const std::uint32_t id = (i * 77U) % 320U;  // not in order
     set.add(id, capacity);
     set.add(id, capacity);  // a repeated tag
     added.push_back(id);
@@ -72,7 +83,8 @@ TEST(TagIndex, NumbersAndStringsAreDifferentValues) {
   TagIndex index(100);
   index.add(3, std::vector<Tag>{{"a", std::uint64_t{1}}});
   index.add(4, std::vector<Tag>{{"a", "1"}});
-  EXPECT_EQ(ids_in(index.matching({{"a", {std::uint64_t{1}}}}, 5)), (std::vector<std::uint32_t>{3}));
+  EXPECT_EQ(ids_in(index.matching({{"a", {std::uint64_t{1}}}}, 5)),
+            (std::vector<std::uint32_t>{3}));
   EXPECT_EQ(ids_in(index.matching({{"a", {"1"}}}, 5)), (std::vector<std::uint32_t>{4}));
 }
 
@@ -95,9 +107,9 @@ RC_GTEST_PROP(TagIndexProperty, MatchesAList, ()) {
   const auto capacity = *rc::gen::inRange<std::size_t>(1, 400);
   const auto pick_tag = [] {
     const auto value = *rc::gen::inRange<std::uint64_t>(0, 4);
-    return Tag{.key = *rc::gen::element<std::string>("a", "b", ""),
-               .value = *rc::gen::arbitrary<bool>() ? TagValue(value)
-                                                    : TagValue(std::string(value, 'x'))};
+    return Tag{
+        .key = *rc::gen::element<std::string>("a", "b", ""),
+        .value = *rc::gen::arbitrary<bool>() ? TagValue(value) : TagValue(std::string(value, 'x'))};
   };
   TagIndex index(capacity);
   std::vector<std::vector<Tag>> model;

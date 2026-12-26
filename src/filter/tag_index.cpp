@@ -49,7 +49,7 @@ void IdSet::erase(std::uint32_t id) noexcept {
     return;
   }
   // From the back: only an id that was just added is ever taken out.
-  const auto found = std::find(list_.rbegin(), list_.rend(), id);
+  const auto found = std::ranges::find(list_.rbegin(), list_.rend(), id);
   if (found != list_.rend()) {
     list_.erase(std::next(found).base());
     --size_;
@@ -71,8 +71,8 @@ std::vector<std::uint32_t> IdSet::sorted() const {
   out.reserve(size_);
   for (std::size_t w = 0; w < bits_.size(); ++w) {
     for (std::uint64_t left = bits_[w]; left != 0; left &= left - 1) {
-      out.push_back(static_cast<std::uint32_t>((w * 64) +
-                                               static_cast<std::size_t>(std::countr_zero(left))));
+      out.push_back(
+          static_cast<std::uint32_t>((w * 64) + static_cast<std::size_t>(std::countr_zero(left))));
     }
   }
   return out;

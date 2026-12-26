@@ -566,9 +566,8 @@ class IndexCore {
   template <class Stats>
   [[nodiscard]] std::vector<Neighbor> filtered_impl(std::span<const float> query, std::size_t k,
                                                     std::size_t ef, const Filter& filter,
-                                                    std::size_t rerank_k,
-                                                    filter::Strategy strategy, Stats& stats,
-                                                    const char* what) const {
+                                                    std::size_t rerank_k, filter::Strategy strategy,
+                                                    Stats& stats, const char* what) const {
     return repeat_search(query, k, rerank_k, what, [&](std::span<const float> checked) {
       const std::size_t n = graph_.ids_end();
       const std::vector<std::uint64_t> bits = live_matches(filter);
@@ -585,12 +584,11 @@ class IndexCore {
           stats.begin(graph_.top_level() + 1);
         } else {
           std::size_t used = 0;
-          const filter::MatchesWithin accept{
-              .bits = bits,
-              .limit = strategy == filter::Strategy::automatic
-                           ? matches
-                           : std::numeric_limits<std::size_t>::max(),
-              .used = &used};
+          const filter::MatchesWithin accept{.bits = bits,
+                                             .limit = strategy == filter::Strategy::automatic
+                                                          ? matches
+                                                          : std::numeric_limits<std::size_t>::max(),
+                                             .used = &used};
           std::vector<graph::Candidate> found = graph_.search(q, wanted, ef, rows, stats, accept);
           if (used <= accept.limit) {
             return found;
@@ -738,8 +736,8 @@ class IndexCore {
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
   std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
-  mutable std::shared_mutex tags_lock_;  // guards tags_; plain searches don't take it
-  filter::TagIndex tags_;                // removed vectors keep their tags until compacted()
+  mutable std::shared_mutex tags_lock_;         // guards tags_; plain searches don't take it
+  filter::TagIndex tags_;                       // removed vectors keep their tags until compacted()
   ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
   std::unique_ptr<Quantized> quantized_;        // set once, by quantize() or from an int8 file
   std::optional<persist::MappedRows> mapped_;   // open_mmap() of an f32 file: instead of vectors_

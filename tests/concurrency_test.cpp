@@ -404,6 +404,7 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
       std::ranges::copy(base.row(i), first.row(i).begin());
     }
     std::vector<std::vector<Tag>> first_tags;
+    first_tags.reserve(batch);
     for (std::size_t i = 0; i < batch; ++i) {
       first_tags.push_back(stress_tags(i));
     }
@@ -436,10 +437,10 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
         // Every other search has a filter: one that scans, or one that walks the graph first.
         const std::uint64_t mod = q % 4 == 1 ? 10 : 2;
         const bool filtered = q % 2 == 1;
-        const auto found =
-            filtered ? index.search_filtered(base.row(q), 10, mod == 2 ? 1 : 32,
-                                             {{std::to_string(mod), {std::uint64_t{1}}}})
-                     : index.search(base.row(q), 10, 32);
+        const auto found = filtered
+                               ? index.search_filtered(base.row(q), 10, mod == 2 ? 1 : 32,
+                                                       {{std::to_string(mod), {std::uint64_t{1}}}})
+                               : index.search(base.row(q), 10, 32);
         std::string problem = check_result(found, base.row(q), base);
         for (const Neighbor& f : found) {
           if (filtered && f.label % mod != 1) {

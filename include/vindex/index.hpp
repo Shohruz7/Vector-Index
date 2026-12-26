@@ -76,8 +76,8 @@ struct SearchStats {
   std::size_t rerank_distances = 0;
 };
 
-/// Bytes held by an Index's main components (Index::memory). Not included: tags, labels, the label map,
-/// the marks of removed vectors, the graph's tree and level arrays, and search scratch.
+/// Bytes held by an Index's main components (Index::memory). Not included: tags, labels, the label
+/// map, the marks of removed vectors, the graph's tree and level arrays, and search scratch.
 struct IndexMemory {
   std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 if the vectors are in a file
   std::size_t f32_file_bytes = 0;  // mapped from a file: quantized, or from open_mmap()

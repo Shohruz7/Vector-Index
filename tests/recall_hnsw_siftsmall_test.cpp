@@ -341,7 +341,7 @@ TEST(RecallHnswSiftsmall, FilteredSearchesReachTheRecallForLittleWork) {
   // "random" ranks the vectors evenly over the data, "region" by distance to vector 0.
   std::vector<std::size_t> by_distance(n);
   std::iota(by_distance.begin(), by_distance.end(), std::size_t{0});
-  std::ranges::sort(by_distance, {}, [&](std::size_t id) {
+  std::ranges::sort(by_distance, {}, [&](std::size_t id) noexcept {
     return vindex::distance::l2_sq(base.row(0), base.row(id));
   });
   std::vector<std::vector<vindex::Tag>> tags(n);
@@ -388,7 +388,8 @@ TEST(RecallHnswSiftsmall, FilteredSearchesReachTheRecallForLittleWork) {
       const double traverse = cost(Strategy::traverse);
       const double scan = cost(Strategy::scan);
       std::cout << std::format(
-          "[{} {:.1f}%] distances at recall@10 >= 0.95: planner {:.0f}, graph {:.0f}, scan {:.0f}\n",
+          "[{} {:.1f}%] distances at recall@10 >= 0.95: planner {:.0f}, graph {:.0f}, scan "
+          "{:.0f}\n",
           kind, static_cast<double>(share) / 10.0, planner, traverse, scan);
       EXPECT_TRUE(std::isfinite(planner));
       if (kind == "random") {

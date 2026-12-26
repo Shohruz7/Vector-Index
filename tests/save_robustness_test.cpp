@@ -49,8 +49,7 @@ using vindex::test::write_bytes;
 constexpr std::size_t dims = 6;
 
 /// Small, but with upper layers. Its files are a few KB. `tagged` also removes two vectors.
-Index small_index(bool int8, const fs::path& scratch, std::size_t rows = 40,
-                  bool tagged = false) {
+Index small_index(bool int8, const fs::path& scratch, std::size_t rows = 40, bool tagged = false) {
   Index index({.dims = dims, .m = 3, .ef_construction = 20, .capacity = 50});
   const Matrix<float> data = small_integers(rows, dims, 1);
   for (std::size_t i = 0; i < data.rows(); ++i) {
@@ -199,7 +198,14 @@ TEST_P(SavedFile, Version2FixtureLoadsAndIsStillWhatSaveWrites) {
   const auto third = loaded.search_filtered(small_integers(1, dims, 2).row(0), 50, 50,
                                             {{"third", {std::uint64_t{1}}}});
   EXPECT_EQ(third.size(), 12U);  // of 13: 1037 is removed
-  EXPECT_TRUE(std::ranges::all_of(third, [](const auto& f) { return (f.label - 1000) % 3 == 1; }));
+  EXPECT_TRUE(
+      std::ranges::all_of(third, [](const auto& f) noexcept { return (f.label - 1000) % 3 == 1; }));
+  std::vector<std::uint64_t> nearest;  // also in python/tests/test_index.py
+  for (const auto& f : loaded.search_filtered(std::vector<float>(dims, 0.0F), 5, 50,
+                                              {{"third", {std::uint64_t{1}}}})) {
+    nearest.push_back(f.label);
+  }
+  EXPECT_EQ(nearest, (std::vector<std::uint64_t>{1013, 1007, 1016, 1019, 1022}));
   EXPECT_EQ(loaded.search_filtered(std::vector<float>(dims, 0.0F), 9, 9, {{"third", {"seven"}}})
                 .front()
                 .label,

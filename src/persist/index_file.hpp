@@ -120,7 +120,7 @@ class IndexFile {
   std::span<const std::byte> levels_;
   std::span<const std::byte> parents_;
   std::span<const std::byte> labels_;
-  std::span<const std::byte> tombstones_;   // empty in a version 1 file
+  std::span<const std::byte> tombstones_;  // empty in a version 1 file
   filter::TagIndex tags_;
   std::vector<std::uint64_t> upper_start_;  // id -> its first block in the upper section
 };
