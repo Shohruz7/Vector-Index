@@ -311,6 +311,7 @@ TEST_F(CollectionTest, AFailedSyncStopsWritesUntilReopened) {
     CollectionOptions o = quiet();
     o.mode = mode;
     const fs::path where = path() += mode == Durability::fast ? "-fast" : "";
+    int before = 0;
     {
       Collection c = Collection::create(where, small, o, switched());
       c.upsert({point(1, 1)});
@@ -322,12 +323,14 @@ TEST_F(CollectionTest, AFailedSyncStopsWritesUntilReopened) {
           },
           WritesStopped);
       sync_fails = false;  // a retry would succeed, and must not happen
+      before = syncs;
       EXPECT_THROW(c.upsert({point(3, 1)}), WritesStopped);
       EXPECT_THROW(c.remove({1}), WritesStopped);
       EXPECT_THROW(c.snapshot(), WritesStopped);
       EXPECT_NE(c.stats().stopped.find("sync"), std::string::npos);
       EXPECT_TRUE(contents(c).starts_with("1:1 "));  // searches go on
     }
+    EXPECT_EQ(syncs, before);  // not even while closing
     Collection c = Collection::open(where, o);
     EXPECT_EQ(contents(c), "1:1 2:1 ");  // it was logged; "may or may not be there"
     c.upsert({point(3, 1)});
