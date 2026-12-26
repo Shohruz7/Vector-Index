@@ -68,6 +68,16 @@ target_include_directories(vindex
 target_compile_definitions(vindex PUBLIC VINDEX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(vindex PRIVATE vindex_options)
 
+# ---- server --------------------------------------------------------------
+# Collections with a write-ahead log (ADR 0015).
+add_library(vindex_server_lib STATIC
+  server/wal.cpp
+  server/wal_format.cpp
+)
+target_include_directories(vindex_server_lib
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/server ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(vindex_server_lib PUBLIC vindex PRIVATE vindex_options)
+
 # ---- tools ---------------------------------------------------------------
 # vindex_bench_lib: argument parsing, environment metadata and the brute-force run, as a library
 # so the tests can drive it without spawning a process.
@@ -113,6 +123,9 @@ if(VINDEX_FUZZ)
   target_include_directories(vindex-fuzz-load PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(vindex-fuzz-load PRIVATE vindex vindex_options)
   target_link_options(vindex-fuzz-load PRIVATE -fsanitize=fuzzer)
+  add_executable(vindex-fuzz-wal fuzz/read_wal.cpp)
+  target_link_libraries(vindex-fuzz-wal PRIVATE vindex_server_lib vindex_options)
+  target_link_options(vindex-fuzz-wal PRIVATE -fsanitize=fuzzer)
 endif()
 
 # ---- tests ---------------------------------------------------------------
@@ -152,6 +165,8 @@ if(VINDEX_BUILD_TESTS)
     tests/concurrency_test.cpp
     tests/recall_hnsw_siftsmall_test.cpp
     tests/parallel_for_test.cpp
+    tests/wal_format_test.cpp
+    tests/wal_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels, and the bindings' worker
   # loop (python/src/).
@@ -159,7 +174,7 @@ if(VINDEX_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/python/src)
   target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
-  target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_options GTest::gtest_main
+  target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_server_lib vindex_options GTest::gtest_main
     rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
@@ -192,6 +207,10 @@ if(VINDEX_BUILD_TESTS)
   target_link_libraries(vindex-fuzz-replay PRIVATE vindex vindex_options)
   add_test(NAME FuzzSeedsReplay
     COMMAND vindex-fuzz-replay ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
+  add_executable(vindex-fuzz-wal-replay fuzz/replay_main.cpp fuzz/read_wal.cpp)
+  target_link_libraries(vindex-fuzz-wal-replay PRIVATE vindex_server_lib vindex_options)
+  add_test(NAME FuzzWalSeedsReplay
+    COMMAND vindex-fuzz-wal-replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/wal_seeds)
   if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS
