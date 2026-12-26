@@ -125,7 +125,10 @@ void check_sections(const Header& h, std::string_view name) {
   }
   // m passed check_values, so the block size is small and not 0.
   const std::uint64_t block = (1 + h.m) * sizeof(std::uint32_t);
-  const std::optional<Layout> expected = layout(h, upper->length / block);
+  // Only the tags themselves say how long they are: IndexFile checks that.
+  const auto tags = std::ranges::find(h.sections, SectionId::tags, &Section::id);
+  const std::optional<Layout> expected =
+      layout(h, upper->length / block, tags == h.sections.end() ? 0 : tags->length);
   if (!expected) {
     bad_header(name, "the section sizes overflow");
   }
@@ -167,6 +170,8 @@ std::string_view to_string(SectionId id) noexcept {
       return "labels";
     case SectionId::tombstones:
       return "tombstones";
+    case SectionId::tags:
+      return "tags";
   }
   return "unknown";
 }
@@ -177,7 +182,7 @@ const Section& Header::section(SectionId id) const {
   return *found;
 }
 
-std::optional<Layout> layout(const Header& h, std::uint64_t level_sum) {
+std::optional<Layout> layout(const Header& h, std::uint64_t level_sum, std::uint64_t tag_bytes) {
   constexpr std::uint64_t word = sizeof(std::uint32_t);
   const Size count = h.count;
   const Size m = h.m;
@@ -206,6 +211,7 @@ std::optional<Layout> layout(const Header& h, std::uint64_t level_sum) {
     // Not (count + 63) / 64, which could overflow.
     add(SectionId::tombstones,
         Size((h.count / 64) + (h.count % 64 != 0 ? 1U : 0U)) * sizeof(std::uint64_t));
+    add(SectionId::tags, tag_bytes);
   }
   if (!fits) {
     return std::nullopt;

@@ -1,6 +1,6 @@
 # M9b implementation plan: tags and filtered search
 
-Status: **waiting for approval.** Task: [M9](M9.md), M9b part. ADR 0006. Branch: `task/M9b-filters`, on top of M9a (PR #23).
+Status: **approved 2026-12-26,** with tags in `add_batch()` added. Task: [M9](M9.md), M9b part. ADR 0006. Branch: `task/M9b-filters`, on top of M9a (PR #23).
 
 ## Interfaces
 ```cpp
@@ -12,6 +12,7 @@ using Filter = std::vector<Condition>;                          // all must hold
 
 // include/vindex/index.hpp
 void add(std::span<const float> vector, std::uint64_t label, std::span<const Tag> tags);
+void add_batch(const Matrix<float>& vectors, std::span<const std::vector<Tag>> tags, std::size_t threads = 1);
 std::vector<Neighbor> search_filtered(query, k, ef, const Filter&, rerank_k = 0) const;
 SearchWithStats search_filtered_with_stats(query, k, ef, const Filter&, rerank_k = 0) const;
 
@@ -55,7 +56,6 @@ It says the tag lock is never held together with another lock. That can't hold f
 - A repeated search (ADR 0005) must build its bitmap again, or it could loop on the same removed vector.
 
 ## Left out
-- Tags in `add_batch()`: call `add()` from several threads, as the Python bindings do.
 - One prepared filter for many queries: every filtered query builds its own bitmap. Add it if profiles show the cost.
 - Reading or changing the tags of a stored vector (M9.md, out of scope).
 

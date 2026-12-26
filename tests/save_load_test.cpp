@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../fuzz/restamp.hpp"
+#include "filter/tag_index.hpp"
 #include "graph_compare.hpp"
 #include "graph_invariants.hpp"
 #include "hnsw_case.hpp"
@@ -32,6 +33,7 @@
 #include "persist/posix_file.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 
 namespace {
@@ -387,6 +389,12 @@ TEST(SaveLoadF32, AnUnusedIdStaysUnusedAndItsLabelIsFree) {
         << e.what();
   }
   image.tombstones.clear();
+  vindex::filter::TagIndex tags(params.capacity);
+  tags.add(gap, std::vector<vindex::Tag>{{.key = "a", .value = "b"}});
+  image.tags = &tags;
+  vindex::persist::write_index(dir.file("bad.vidx"), image);
+  EXPECT_THROW((void)Index::load(dir.file("bad.vidx")), FormatError);
+  image.tags = nullptr;
   vindex::persist::write_index(dir.file("a.vidx"), image);
 
   ASSERT_GT(graph.level(gap), 0U);
@@ -542,6 +550,71 @@ struct BadFile {
   std::function<void(Image&)> change;
   std::string message;
 };
+
+// Three tags: ("a", 1) on ids 0 and 1, ("a", 2) on id 1, ("a", "x") on id 2. In bytes: the number of
+// tags at 0; key at 8, kind at 17, value at 18, number of ids at 26, ids at 34 and 38; then the same
+// for the second tag from 42, with its id at 68; and for the third from 72, where the value is a
+// length at 82 and a byte at 90, and its id at 99.
+struct BadTags {
+  std::string name;
+  std::function<void(Image&)> change;
+  std::string message;
+};
+
+class BadTagsFile : public testing::TestWithParam<BadTags> {};
+
+TEST_P(BadTagsFile, IsRejected) {
+  const TempDir dir;
+  Index index({.dims = 2, .capacity = 100});
+  using vindex::Tag;
+  const std::vector<std::vector<Tag>> tags{
+      {{"a", std::uint64_t{1}}},
+      {{"a", std::uint64_t{1}}, {"a", std::uint64_t{2}}},
+      {{"a", "x"}}};
+  index.add_batch(small_integers(3, 2, 1), tags);
+  index.save(dir.file("good.vidx"));
+  Image image(dir.file("good.vidx"));
+  ASSERT_EQ(image.file().header().section(SectionId::tags).length, 103U);
+  GetParam().change(image);
+  vindex::test::restamp(image.bytes());
+  write_bytes(dir.file("bad.vidx"), image.bytes());
+  for (const auto open : {&Index::load, &Index::open_mmap}) {
+    try {
+      (void)open(dir.file("bad.vidx"));
+      ADD_FAILURE() << "loaded";
+    } catch (const FormatError& e) {
+      const std::string error = e.what();
+      EXPECT_NE(error.find("section 'tags': "), std::string::npos) << error;
+      EXPECT_NE(error.find(GetParam().message), std::string::npos) << error;
+    }
+  }
+}
+
+template <class T>
+std::function<void(Image&)> set_tags(std::size_t at, T value) {
+  return [=](Image& i) { i.set(SectionId::tags, at, value); };
+}
+
+constexpr std::uint64_t huge = ~std::uint64_t{0};
+INSTANTIATE_TEST_SUITE_P(
+    All, BadTagsFile,
+    testing::Values(
+        BadTags{"MoreTagsThanThereAre", set_tags(0, std::uint64_t{4}), "middle of a tag"},
+        BadTags{"HugeCount", set_tags(0, huge), "middle of a tag"},
+        BadTags{"BytesLeft", set_tags(0, std::uint64_t{2}), "31 bytes after the last tag"},
+        BadTags{"KeyTooLong", set_tags(8, huge), "middle of a tag"},
+        BadTags{"UnknownKind", set_tags(17, std::uint8_t{2}), "unknown kind 2"},
+        BadTags{"TextTooLong", set_tags(82, std::uint64_t{14}), "middle of a tag"},
+        BadTags{"NoIds", set_tags(26, std::uint64_t{0}), "tag 0 has no vectors"},
+        BadTags{"TooManyIds", set_tags(91, std::uint64_t{2}), "middle of a tag"},
+        BadTags{"HugeNumberOfIds", set_tags(26, huge), "middle of a tag"},
+        BadTags{"RepeatedTag", set_tags(52, std::uint64_t{1}), "tag 1 is repeated"},
+        BadTags{"ValuesOutOfOrder", set_tags(18, std::uint64_t{3}), "tag 1 is repeated or out"},
+        BadTags{"KeysOutOfOrder", set_tags(16, 'b'), "tag 1 is repeated or out"},
+        BadTags{"RepeatedId", set_tags(38, std::uint32_t{0}), "ids of tag 0 are not in order"},
+        BadTags{"IdsOutOfOrder", set_tags(34, std::uint32_t{2}), "ids of tag 0 are not in order"},
+        BadTags{"IdPastTheEnd", set_tags(99, std::uint32_t{3}), "id 3, which is not a node"}),
+    [](const auto& param) { return param.param.name; });
 
 class BadStructure : public testing::TestWithParam<BadFile> {};
 

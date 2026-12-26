@@ -28,6 +28,7 @@
 #include "persist/posix_file.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 
 namespace {
@@ -47,15 +48,21 @@ using vindex::test::write_bytes;
 
 constexpr std::size_t dims = 6;
 
-/// Small, but with upper layers. Its files are a few KB.
+/// Small, but with upper layers. Its files are a few KB. `tagged` also removes two vectors.
 Index small_index(bool int8, const fs::path& scratch, std::size_t rows = 40,
-                  bool removals = false) {
+                  bool tagged = false) {
   Index index({.dims = dims, .m = 3, .ef_construction = 20, .capacity = 50});
   const Matrix<float> data = small_integers(rows, dims, 1);
   for (std::size_t i = 0; i < data.rows(); ++i) {
-    index.add(data.row(i), 1000 + i);
+    if (tagged) {
+      const std::vector<vindex::Tag> tags{{.key = "third", .value = i % 3},
+                                          {.key = "third", .value = i == 7 ? "seven" : ""}};
+      index.add(data.row(i), 1000 + i, tags);
+    } else {
+      index.add(data.row(i), 1000 + i);
+    }
   }
-  if (removals) {
+  if (tagged) {
     index.remove(1037);
     index.remove(1033);
     index.add(std::vector<float>(dims, 100.0F), 1033);
@@ -101,7 +108,7 @@ std::string load_error(const fs::path& path, std::span<const std::byte> bytes,
 
 TEST_P(SavedFile, EveryFlippedByteIsDetected) {
   const TempDir dir;
-  small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
+  small_index(GetParam(), dir.file("scratch"), 15, true).save(dir.file("a.vidx"));
   auto bytes = read_bytes(dir.file("a.vidx"));
   const auto header = vindex::persist::decode_header(bytes, "a.vidx");
   ASSERT_GT(Index::load(dir.file("a.vidx")).stats().top_level, 0U);  // every section has bytes
@@ -115,7 +122,7 @@ TEST_P(SavedFile, EveryFlippedByteIsDetected) {
 
 TEST_P(SavedFile, AMappedOpenDetectsEveryFlippedByteOutsideTheRows) {
   const TempDir dir;
-  small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
+  small_index(GetParam(), dir.file("scratch"), 15, true).save(dir.file("a.vidx"));
   auto bytes = read_bytes(dir.file("a.vidx"));
   const auto header = vindex::persist::decode_header(bytes, "a.vidx");
   const auto rows = header.section(vindex::persist::SectionId::vectors);
@@ -132,7 +139,7 @@ TEST_P(SavedFile, AMappedOpenDetectsEveryFlippedByteOutsideTheRows) {
 
 TEST_P(SavedFile, EveryTruncationIsDetected) {
   const TempDir dir;
-  small_index(GetParam(), dir.file("scratch"), 15).save(dir.file("a.vidx"));
+  small_index(GetParam(), dir.file("scratch"), 15, true).save(dir.file("a.vidx"));
   const auto bytes = read_bytes(dir.file("a.vidx"));
   for (std::size_t size = 0; size < bytes.size(); ++size) {
     const auto cut = std::span(bytes).first(size);
@@ -189,6 +196,14 @@ TEST_P(SavedFile, Version2FixtureLoadsAndIsStillWhatSaveWrites) {
   ASSERT_EQ(found.size(), 1U);
   EXPECT_EQ(found[0].label, 1034U);
   EXPECT_EQ(found[0].distance, 54.0F);
+  const auto third = loaded.search_filtered(small_integers(1, dims, 2).row(0), 50, 50,
+                                            {{"third", {std::uint64_t{1}}}});
+  EXPECT_EQ(third.size(), 12U);  // of 13: 1037 is removed
+  EXPECT_TRUE(std::ranges::all_of(third, [](const auto& f) { return (f.label - 1000) % 3 == 1; }));
+  EXPECT_EQ(loaded.search_filtered(std::vector<float>(dims, 0.0F), 9, 9, {{"third", {"seven"}}})
+                .front()
+                .label,
+            1007U);
   index.save(dir.file("a.vidx"));
   EXPECT_EQ(read_bytes(dir.file("a.vidx")), read_bytes(path));
 }

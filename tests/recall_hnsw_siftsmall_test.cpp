@@ -16,17 +16,21 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "distance/distance.hpp"
+#include "filter/planner.hpp"
 #include "graph_invariants.hpp"
+#include "index_core.hpp"
 #include "index_files.hpp"
 #include "index_internal.hpp"
 #include "quant/scalar_quantizer.hpp"
@@ -34,6 +38,7 @@
 #include "test_data.hpp"
 #include "vindex/brute_force.hpp"
 #include "vindex/data.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 #include "vindex/recall.hpp"
 
@@ -311,6 +316,85 @@ TEST(RecallHnswSiftsmall, RemovalsAndCompactionKeepRecall) {
   const auto rebuilt = report("second half alone", fresh, live);
   for (std::size_t e = 0; e < efs.size(); ++e) {
     EXPECT_GE(after[e], rebuilt[e] - 0.01) << "ef " << efs[e];
+  }
+}
+
+// M9b acceptance (ADR 0006). For every share of matching vectors: the planner reaches recall@10 of
+// 0.95 with at most 1.25 times the distances of the better single strategy at that recall. For
+// matches far from the query ("region"), only the recall is required.
+TEST(RecallHnswSiftsmall, FilteredSearchesReachTheRecallForLittleWork) {
+#ifndef NDEBUG
+  GTEST_SKIP() << "unoptimised build; runs in the release build";
+#endif
+#ifdef VINDEX_TSAN
+  GTEST_SKIP() << "one thread only; runs in the release build";
+#endif
+  using vindex::filter::Strategy;
+  const fs::path dir = vindex::test::data_dir() / "siftsmall";
+  if (const auto why = missing_siftsmall(dir)) {
+    GTEST_SKIP() << *why;
+  }
+  const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
+  const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
+  const std::size_t n = base.rows();
+  constexpr std::array<std::size_t, 4> per_mille{500, 100, 20, 5};
+  // "random" ranks the vectors evenly over the data, "region" by distance to vector 0.
+  std::vector<std::size_t> by_distance(n);
+  std::iota(by_distance.begin(), by_distance.end(), std::size_t{0});
+  std::ranges::sort(by_distance, {}, [&](std::size_t id) {
+    return vindex::distance::l2_sq(base.row(0), base.row(id));
+  });
+  std::vector<std::vector<vindex::Tag>> tags(n);
+  for (std::size_t rank = 0; rank < n; ++rank) {
+    for (const std::uint64_t share : per_mille) {
+      if (rank < n * share / 1000) {
+        tags[rank * 7919 % n].push_back({.key = "random", .value = share});
+        tags[by_distance[rank]].push_back({.key = "region", .value = share});
+      }
+    }
+  }
+  vindex::detail::IndexCore<vindex::DefaultGraph> index(
+      {.dims = 128, .m = 16, .ef_construction = 200, .capacity = n, .seed = 100});
+  index.add_batch(base, tags, 1);
+
+  for (const std::string kind : {"random", "region"}) {
+    for (const std::uint64_t share : per_mille) {
+      const vindex::Filter filter{{kind, {share}}};
+      // Mean distances per query at the first ef that reaches the recall.
+      const auto cost = [&](Strategy strategy) {
+        for (const std::size_t ef : {10U, 12U, 16U, 20U, 24U, 32U, 48U, 64U, 128U, 256U}) {
+          std::size_t hits = 0;
+          std::size_t distances = 0;
+          std::size_t wanted = 0;
+          for (std::size_t q = 0; q < queries.rows(); ++q) {
+            const auto truth =
+                index.search_filtered(queries.row(q), 10, 1, filter, 0, Strategy::scan);
+            const auto got =
+                index.search_filtered_with_stats(queries.row(q), 10, ef, filter, 0, strategy);
+            EXPECT_EQ(got.neighbors.size(), 10U);
+            distances += got.stats.distance_computations;
+            wanted += truth.size();
+            for (const auto& f : got.neighbors) {
+              hits += f.distance <= truth.back().distance ? 1U : 0U;
+            }
+          }
+          if (static_cast<double>(hits) >= 0.95 * static_cast<double>(wanted)) {
+            return static_cast<double>(distances) / static_cast<double>(queries.rows());
+          }
+        }
+        return std::numeric_limits<double>::infinity();
+      };
+      const double planner = cost(Strategy::automatic);
+      const double traverse = cost(Strategy::traverse);
+      const double scan = cost(Strategy::scan);
+      std::cout << std::format(
+          "[{} {:.1f}%] distances at recall@10 >= 0.95: planner {:.0f}, graph {:.0f}, scan {:.0f}\n",
+          kind, static_cast<double>(share) / 10.0, planner, traverse, scan);
+      EXPECT_TRUE(std::isfinite(planner));
+      if (kind == "random") {
+        EXPECT_LE(planner, 1.25 * std::min(traverse, scan)) << share;
+      }
+    }
   }
 }
 

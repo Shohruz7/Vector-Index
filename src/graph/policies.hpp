@@ -167,6 +167,14 @@ concept AcceptPolicy = requires(const A& accept, std::uint32_t id) {
   { accept(id) } noexcept -> std::same_as<bool>;
 };
 
+/// An accept policy that also limits the work: a search calls spend() before each distance on
+/// layer 0, and gives up, returning nothing, once it is false. The caller must tell that apart from
+/// an empty result.
+template <class A>
+concept BudgetPolicy = AcceptPolicy<A> && requires(const A& accept) {
+  { accept.spend() } noexcept -> std::same_as<bool>;
+};
+
 struct AcceptAll {
   constexpr bool operator()(std::uint32_t /*id*/) const noexcept { return true; }
 };

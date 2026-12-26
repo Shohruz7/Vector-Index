@@ -40,6 +40,7 @@ enum class SectionId : std::uint32_t {
   parents = 6,
   labels = 7,
   tombstones = 8,  // since version 2
+  tags = 9,        // since version 2
 };
 [[nodiscard]] std::string_view to_string(SectionId id) noexcept;
 
@@ -101,8 +102,9 @@ struct Layout {
   std::uint64_t file_size = 0;
 };
 /// Where the sections of an index with h's version, dims, m, count and encoding go. `level_sum` is
-/// the sum of all node levels. nullopt if a size overflows 64 bits.
-[[nodiscard]] std::optional<Layout> layout(const Header& h, std::uint64_t level_sum);
+/// the sum of all node levels, `tag_bytes` the length of the tags. nullopt if a size overflows 64 bits.
+[[nodiscard]] std::optional<Layout> layout(const Header& h, std::uint64_t level_sum,
+                                           std::uint64_t tag_bytes);
 
 /// The header's bytes, checksum included.
 [[nodiscard]] std::array<std::byte, header_bytes> encode_header(const Header& h);

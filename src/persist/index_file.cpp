@@ -5,7 +5,10 @@
 #include <cassert>
 #include <format>
 #include <optional>
+#include <string>
+#include <tuple>
 #include <utility>
+#include <variant>
 
 #include "index_core.hpp"
 #include "persist/crc32c.hpp"
@@ -91,12 +94,25 @@ class SectionWriter {
   std::uint32_t crc_ = 0;
 };
 
+std::uint64_t tag_bytes(const filter::TagIndex& tags) {
+  constexpr std::uint64_t number = sizeof(std::uint64_t);
+  std::uint64_t n = number;
+  tags.for_each([&](const std::string& key, const TagValue& value, const filter::IdSet& ids) {
+    const auto* text = std::get_if<std::string>(&value);
+    n += number + key.size() + 1 + number + (text != nullptr ? text->size() : 0) + number +
+         (ids.size() * word);
+  });
+  return n;
+}
+
 }  // namespace
 
 void write_index(const std::filesystem::path& path, const IndexImage& index, const FileOps& ops) {
   const SavedGraph& graph = *index.graph;
   const auto count = static_cast<std::uint32_t>(index.count);
   const auto level = [&](std::uint32_t id) { return graph.linked(id) ? graph.level(id) : 0; };
+  const filter::TagIndex no_tags(0);
+  const filter::TagIndex& tags = index.tags != nullptr ? *index.tags : no_tags;
   std::uint64_t level_sum = 0;
   for (std::uint32_t id = 0; id < count; ++id) {
     level_sum += level(id);
@@ -117,7 +133,7 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
                 .scale = index.scale,
                 .offset = index.offset,
                 .sections = {}};
-  std::optional<Layout> where = layout(header, level_sum);
+  std::optional<Layout> where = layout(header, level_sum, tag_bytes(tags));
   assert(where);  // these bytes are in memory, so their number fits
   header.sections = std::move(where->sections);
   header.file_size = where->file_size;
@@ -180,6 +196,26 @@ void write_index(const std::filesystem::path& path, const IndexImage& index, con
       out.add(w < index.tombstones.size() ? index.tombstones[w] : std::uint64_t{0});
     }
   });
+  out.section(SectionId::tags, [&] {
+    const auto add_string = [&](const std::string& s) {
+      out.add(std::uint64_t{s.size()});
+      out.add_all(std::as_bytes(std::span(s)));
+    };
+    out.add(std::uint64_t{tags.size()});
+    tags.for_each([&](const std::string& key, const TagValue& value, const filter::IdSet& ids) {
+      add_string(key);
+      out.add(static_cast<std::uint8_t>(value.index()));
+      if (const auto* text = std::get_if<std::string>(&value)) {
+        add_string(*text);
+      } else {
+        out.add(std::get<std::uint64_t>(value));
+      }
+      out.add(std::uint64_t{ids.size()});
+      for (const std::uint32_t id : ids.sorted()) {
+        out.add(id);
+      }
+    });
+  });
 
   file.write_start(encode_header(header));
   file.commit();
@@ -189,7 +225,8 @@ IndexFile::IndexFile(const std::filesystem::path& path, RowCheck row_check)
     : name_(path.string()),
       row_check_(row_check),
       file_(map_file(path)),
-      header_(decode_header(bytes(), name_)) {
+      header_(decode_header(bytes(), name_)),
+      tags_(header_.capacity) {
   layer0_ = section(SectionId::layer0);
   upper_ = section(SectionId::upper);
   levels_ = section(SectionId::levels);
@@ -204,6 +241,9 @@ IndexFile::IndexFile(const std::filesystem::path& path, RowCheck row_check)
   check_links();
   check_rows();
   check_tombstones();
+  if (header_.version >= 2) {
+    read_tags();
+  }
 }
 
 void IndexFile::fail(SectionId id, const std::string& problem) const {
@@ -422,6 +462,71 @@ void IndexFile::check_tombstones() const {
               (count() % 64) !=
           0) {
     fail(SectionId::tombstones, std::format("a bit past the last id {} is set", count() - 1));
+  }
+}
+
+// Every length is checked against what is left of the section before anything is allocated for it,
+// and a bitmap is no larger than the ids it is made of, so memory stays in proportion to the file.
+void IndexFile::read_tags() {
+  std::span<const std::byte> left = section(SectionId::tags);
+  const auto take = [&](std::uint64_t n) {
+    if (n > left.size()) {
+      fail(SectionId::tags, "it ends in the middle of a tag");
+    }
+    const auto out = left.first(n);
+    left = left.subspan(n);
+    return out;
+  };
+  const auto number = [&] { return get<std::uint64_t>(take(sizeof(std::uint64_t)), 0); };
+  const auto text = [&] {
+    std::string out;
+    const auto raw = take(number());
+    out.reserve(raw.size());
+    for (const std::byte b : raw) {
+      out.push_back(static_cast<char>(b));
+    }
+    return out;
+  };
+
+  std::string last_key;
+  TagValue last_value;
+  std::vector<std::uint32_t> ids;
+  const std::uint64_t count_of_tags = number();
+  for (std::uint64_t t = 0; t < count_of_tags; ++t) {
+    std::string key = text();
+    const auto kind = get<std::uint8_t>(take(1), 0);
+    if (kind > 1) {
+      fail(SectionId::tags, std::format("tag {} has unknown kind {}", t, kind));
+    }
+    TagValue value = kind == 0 ? TagValue(number()) : TagValue(text());
+    if (t != 0 && std::tie(key, value) <= std::tie(last_key, last_value)) {
+      fail(SectionId::tags, std::format("tag {} is repeated or out of order", t));
+    }
+    const std::uint64_t n = number();
+    if (n == 0) {
+      fail(SectionId::tags, std::format("tag {} has no vectors", t));
+    }
+    if (n > left.size() / word) {
+      fail(SectionId::tags, "it ends in the middle of a tag");
+    }
+    const auto raw = take(n * word);
+    ids.clear();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto id = get<std::uint32_t>(raw, i * word);
+      if (id >= count() || !linked(id)) {
+        fail(SectionId::tags, std::format("tag {} is on id {}, which is not a node", t, id));
+      }
+      if (i != 0 && id <= ids.back()) {
+        fail(SectionId::tags, std::format("the ids of tag {} are not in order", t));
+      }
+      ids.push_back(id);
+    }
+    tags_.add(key, value, ids);
+    last_key = std::move(key);
+    last_value = std::move(value);
+  }
+  if (!left.empty()) {
+    fail(SectionId::tags, std::format("{} bytes after the last tag", left.size()));
   }
 }
 

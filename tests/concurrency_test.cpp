@@ -24,11 +24,13 @@
 #include <vector>
 
 #include "distance/distance.hpp"
+#include "filter/planner.hpp"
 #include "graph_invariants.hpp"
 #include "index_core.hpp"
 #include "index_internal.hpp"
 #include "scratch_pool.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 #include "vindex/matrix.hpp"
 #include "vindex/metric.hpp"
@@ -40,6 +42,7 @@ using vindex::Matrix;
 using vindex::Metric;
 using vindex::Neighbor;
 using vindex::ScratchPool;
+using vindex::Tag;
 
 Matrix<float> random_matrix(std::size_t rows, std::size_t dims, std::uint32_t seed) {
   std::mt19937 rng(seed);
@@ -376,6 +379,11 @@ std::string check_result(const std::vector<Neighbor>& found, std::span<const flo
   return std::ranges::adjacent_find(labels) == labels.end() ? "" : "duplicate label";
 }
 
+/// Key "2" has i % 2 as its value, key "10" has i % 10.
+std::vector<Tag> stress_tags(std::uint64_t i) {
+  return {{.key = "2", .value = i % 2}, {.key = "10", .value = i % 10}};
+}
+
 // Searches, single adds, removes and batches on one index, over and over on small graphs so that
 // threads collide. Runs for VINDEX_STRESS_SECONDS (default 2; nightly.yml: 600).
 TEST(ConcurrencyStress, SearchesDuringInserts) {
@@ -395,8 +403,12 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
     for (std::size_t i = 0; i < batch; ++i) {
       std::ranges::copy(base.row(i), first.row(i).begin());
     }
+    std::vector<std::vector<Tag>> first_tags;
+    for (std::size_t i = 0; i < batch; ++i) {
+      first_tags.push_back(stress_tags(i));
+    }
     Index index({.dims = 4, .m = 2, .ef_construction = 16, .capacity = n + third, .seed = seed});
-    index.add_batch(first, 3);
+    index.add_batch(first, first_tags, 3);
     // Of the batch, one thread removes every third label for good, and removes the next one but
     // adds it back.
     std::atomic<std::uint64_t> gone_below = 0;  // labels 0, 3, 6, ... below this are removed
@@ -408,22 +420,31 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
           EXPECT_TRUE(index.remove(label));
           gone_below = label + 1;
           EXPECT_TRUE(index.remove(label + 1));
-          index.add(base.row(label + 1), label + 1);
+          index.add(base.row(label + 1), label + 1, stress_tags(label + 1));
         }
         return;
       }
       if (t < 3) {
         for (std::size_t i = next++; i < n; i = next++) {
-          index.add(base.row(i), i);
+          index.add(base.row(i), i, stress_tags(i));
         }
         --writing;
         return;
       }
       for (std::size_t q = t; writing > 0; q = (q + 7) % n) {
         const std::uint64_t gone = gone_below;
-        const auto found = index.search(base.row(q), 10, 32);
+        // Every other search has a filter: one that scans, or one that walks the graph first.
+        const std::uint64_t mod = q % 4 == 1 ? 10 : 2;
+        const bool filtered = q % 2 == 1;
+        const auto found =
+            filtered ? index.search_filtered(base.row(q), 10, mod == 2 ? 1 : 32,
+                                             {{std::to_string(mod), {std::uint64_t{1}}}})
+                     : index.search(base.row(q), 10, 32);
         std::string problem = check_result(found, base.row(q), base);
         for (const Neighbor& f : found) {
+          if (filtered && f.label % mod != 1) {
+            problem = "a label that doesn't match the filter";
+          }
           if (f.label < gone && f.label % 3 == 0) {
             problem = "a removed label";
           }
@@ -524,6 +545,29 @@ TEST(ConcurrentRemove, ASearchThatLosesItsResultsSearchesAgain) {
   for (std::size_t i = 0; i < k; ++i) {
     EXPECT_EQ(found[i].label, before[k + i].label);
   }
+}
+
+// The same for a filtered search, whose list of matches is then out of date too.
+TEST(ConcurrentRemove, AFilteredSearchThatLosesItsResultsSearchesAgain) {
+  using Graph = vindex::graph::HnswGraph<vindex::graph::FlatLinkStore, HookedVisited>;
+  constexpr std::size_t n = 40;
+  const Matrix<float> base = random_matrix(n, 4, 15);
+  vindex::detail::IndexCore<Graph> index({.dims = 4, .m = 4, .capacity = n});
+  for (std::size_t i = 0; i < n; ++i) {
+    index.add(base.row(i), i, std::vector<Tag>{{.key = "odd", .value = i % 2}});
+  }
+  const vindex::Filter odd{{"odd", {std::uint64_t{1}}}};
+  const auto search = [&](std::size_t k) {
+    return index.search_filtered(base.row(0), k, n, odd, 0, vindex::filter::Strategy::traverse);
+  };
+  const std::vector<Neighbor> before = search(6);
+  HookedVisited::hook = [&] {
+    for (std::size_t i = 0; i < 3; ++i) {
+      EXPECT_TRUE(index.remove(before[i].label));
+    }
+  };
+  const std::vector<Neighbor> found = search(3);
+  EXPECT_TRUE(same(found, {before.begin() + 3, before.end()}));
 }
 
 // Threads add and remove the same few labels. Each label is in the index as often as the calls that
