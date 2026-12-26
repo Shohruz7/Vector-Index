@@ -65,7 +65,7 @@ Switching between 1 and 2 later is cheap: files store plain sorted id lists eith
 
 - **Results are complete.** A traversal within its budget has either `ef` matches or all of them; a scan is exact. With no writer running, the caller gets `min(k, m)` results.
 - **The scan** skips ids that aren't linked yet. On int8 it scans the codes and re-ranks like any other search.
-- **The final check from M9a stays:** a vector removed during the search is not returned.
+- **The final check from M9a stays:** if a result was removed during the search, the whole filtered search runs again (ADR 0005).
 - **Tests can force a strategy;** the public API can't. `search_with_stats` counts the distances of both when the budget runs out.
 
 **The tag index**
