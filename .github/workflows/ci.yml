@@ -52,12 +52,12 @@ jobs:
         run: cmake --preset release && cmake --build --preset release && ctest --preset release --timeout 600
       - name: Release, scalar kernels forced
         run: VINDEX_FORCE_SCALAR=1 ctest --preset release --timeout 600
-      # The lint job is x86, where neon.cpp compiles to nothing.
+      # The lint job is x86, where these files compile to nothing.
       - uses: astral-sh/setup-uv@v5
         if: matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'clang'
-      - name: Lint neon.cpp
+      - name: Lint the ARM files
         if: matrix.os == 'ubuntu-24.04-arm' && matrix.compiler.cc == 'clang'
-        run: make tidy SOURCES=src/distance/neon.cpp
+        run: make tidy SOURCES="src/distance/neon.cpp src/persist/crc32c_arm.cpp"
       # GitHub doesn't guarantee a runner with AVX-512, so these tests run under Intel's emulator
       # (Intel Simplified Software License). If SDE fails to attach, the program runs natively and
       # still exits 0; VINDEX_REQUIRE_KERNELS turns the resulting skips into failures.
@@ -102,11 +102,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load
+      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load vindex-fuzz-wal
       - name: Fuzz Index::load for 1 minute under ASan + UBSan
         run: |
           mkdir corpus && cp tests/data/*.vidx corpus/
           build/fuzz/vindex-fuzz-load -max_total_time=60 -max_len=16384 corpus
+      - name: Fuzz the log reader for 1 minute under ASan + UBSan
+        run: |
+          mkdir wal_corpus && cp fuzz/wal_seeds/*.log wal_corpus/
+          build/fuzz/vindex-fuzz-wal -max_total_time=60 -max_len=4096 wal_corpus
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

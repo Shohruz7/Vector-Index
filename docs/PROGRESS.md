@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M9** (Tier 3) | `../Vector-Index-M9b` | `task/M9b-filters` | M9a is merged (PR #23). M9b (tags, filters, planner, file version 2) is done and in PR #24 ([task](tasks/M9.md)) |
+| **M11** (Tier 2) | `../Vector-Index-M11` | `task/M11-server` | M11a: WAL, snapshots, recovery, crash harness, then mapped links ([task](tasks/M11.md)). ADR 0015 comes first |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -23,9 +23,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M7** (2026-12-24, PR #15 merged): int8 kernels (scalar, NEON, AVX2), a global-scale quantizer, `Index::quantize(path)` and exact re-ranking from a mapped f32 file. SIFT1M: 4× smaller vector storage, 2.40× smaller vectors + links; at recall@10 0.95 on the Mac, 27,942 QPS against 13,822 for f32, indicative. Resident memory did not fall with a warm page cache (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
 - **M8** (2026-12-25, PRs #21 and #22 merged): `save`, `load` and read-only `open_mmap` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, loader fuzzing in CI, Python `save`/`load`. SIFT1M cold start to the first result: 0.578 s mapped against 1.160 s loaded; Mac, indicative (`bench/results/startup-sift1m-20261225-1ebbf82.json`). See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 - **M9a** (2026-12-26, PR #23 merged): `remove()`, `compacted()` and tombstones in file version 2. On siftsmall removals cost work, not recall: 1.20 times the distances of a compacted index with 20% removed, at ef 64. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
+- **M9b** (2026-12-26, PR #24 merged): tags, `search_filtered()` with a planner that walks the graph or scans the matches, and tags in file version 2, which is now frozen. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
 
 ## Next
-1. **Merge M9b** (PR #24), which freezes file format version 2. Then M11, which also maps the links.
+1. **M11a:** write ADR 0015 (WAL, durability, snapshots, recovery) and get it accepted, then the plan and the code. Then **M11b** (HTTP server, S3, image, benchmark), which needs ADR 0016.
 2. **M12b**, the paid cloud runs: siftsmall smoke runs first, then the SIFT1M sessions, the citable ablation, the int8 and build-scaling extras, and the ADR 0001 default decision. Each run needs approval; see the [runbook](runbooks/cloud-bench.md) and [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -61,6 +62,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-25 | M11 also maps the links, because a cold SIFT1M start with only the f32 rows mapped takes 0.578 s to the first result (Mac, indicative, `bench/results/startup-sift1m-20261225-1ebbf82.json`). The file format allows it. To settle in M11's plan: today every link is read and checked at open, and an unchecked link can cause an out-of-bounds read, so ADR 0007 needs an amendment first | [0007](adr/0007-on-disk-format.md) |
 | 2026-12-25 | M9: tombstones, and compaction by rebuilding into a new index that the caller swaps in. `size()` counts live vectors. File version 2 is frozen when M9b merges | [0005](adr/0005-delete-strategy.md) (accepted), [0007](adr/0007-on-disk-format.md) (Amendment 1) |
 | 2026-12-25 | M9 is two parts. The SIFT1M filter benchmark (§12.5) is deferred, so the planner compares distance counts, not times | — ([`tasks/M9.md`](tasks/M9.md)) |
+| 2026-12-26 | M11 is two parts: M11a (durable collection, mapped links) and M11b (HTTP server, S3, image, benchmark). Writes get 503 during a compaction. Server collections are f32 only. ADRs 0015 and 0016 are reserved for M11 | — ([`tasks/M11.md`](tasks/M11.md)) |
 
 ## Open questions for the human
 - **M7:** re-ranking 20 matched f32 on SIFT1M. ADR 0004's suggestion stays 50 as margin; lower it after more datasets? (Assumed: keep 50.)

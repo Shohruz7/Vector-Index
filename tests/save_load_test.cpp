@@ -14,6 +14,8 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,6 +51,7 @@ using vindex::Matrix;
 using vindex::Metric;
 using vindex::no_label;
 using vindex::persist::FileOps;
+using vindex::persist::get;
 using vindex::persist::IndexFile;
 using vindex::persist::no_id;
 using vindex::persist::posix_ops;
@@ -657,6 +660,11 @@ bool links(const Image& i, std::uint32_t from, std::uint32_t to) {
   return std::ranges::find(list, to) != list.end();
 }
 
+/// A node whose layer-0 list has no unused slot.
+std::uint32_t full_node(const Image& i) {
+  return i.find([&](std::uint32_t id) { return i.list(id).size() == max_links; });
+}
+
 /// Gives a childless node a new parent that is linked with it in one direction only.
 void one_way_parent(Image& i, bool up) {
   for (std::uint32_t id = 0; id < i.file().count(); ++id) {
@@ -744,6 +752,26 @@ INSTANTIATE_TEST_SUITE_P(
         BadFile{"LinkToItself", false, [](Image& i) { i.set_layer0(5, 1, 5); }, "links to 5"},
         BadFile{"RepeatedLink", false, [](Image& i) { i.set_layer0(5, 2, i.list(5).front()); },
                 "twice"},
+        BadFile{"RepeatedLinkInTheFirstTwoSlots", false,
+                [](Image& i) { i.set_layer0(full_node(i), 2, i.list(full_node(i)).front()); },
+                "twice"},
+        BadFile{"RepeatedLinkInTheLastTwoSlots", false,
+                [](Image& i) {
+                  const std::uint32_t id = full_node(i);
+                  i.set_layer0(id, max_links, i.list(id).at(max_links - 2));
+                },
+                "twice"},
+        BadFile{
+            "RepeatedLinkInTheFirstAndLastSlot", false,
+            [](Image& i) { i.set_layer0(full_node(i), max_links, i.list(full_node(i)).front()); },
+            "twice"},
+        BadFile{"RepeatedUpperLinkInTheLastSlots", false,
+                [](Image& i) {
+                  const auto list =
+                      i.list(i.find([&](std::uint32_t x) { return i.file().level(x) > 0; }), 1);
+                  i.set_first_upper(list.size(), list.at(list.size() - 2));
+                },
+                "twice"},
         BadFile{"RepeatedUpperLink", false,
                 [](Image& i) {
                   const std::uint32_t id =
@@ -814,5 +842,100 @@ INSTANTIATE_TEST_SUITE_P(
         BadFile{"CodeOutOfRange", true,
                 [](Image& i) { i.set(SectionId::codes, 1, std::int8_t{-128}); }, "-128"}),
     [](const auto& param) { return param.param.name; });
+
+/// The rules for one list, checked in the plainest way. `block` is a count, then the slots.
+bool good_list(const Image& i, std::span<const std::uint32_t> block, std::uint32_t id,
+               std::size_t layer) {
+  const auto slots = block.subspan(1);
+  if (block[0] > slots.size()) {
+    return false;
+  }
+  const auto used = slots.first(block[0]);
+  bool good = std::set<std::uint32_t>(used.begin(), used.end()).size() == used.size();
+  for (const std::uint32_t to : used) {
+    good = good && to < n && to != id && i.file().level(to) >= layer;
+  }
+  for (const std::uint32_t slot : slots.subspan(block[0])) {
+    good = good && slot == 0;
+  }
+  return good;
+}
+
+// Damages the links at random and compares what the loader says with good_list() and the rule that
+// every tree edge is linked both ways.
+TEST(LinkChecks, AgreeWithAPlainCheckerOnRandomDamage) {
+  const TempDir dir;
+  build(Metric::l2, false, dir.file("scratch")).save(dir.file("good.vidx"));
+  const Image good(dir.file("good.vidx"));
+  const std::uint32_t upper_node =
+      good.find([&](std::uint32_t id) { return good.file().level(id) > 0; });
+  const auto words = [](Image& i, SectionId section, std::size_t first, std::size_t size) {
+    std::vector<std::uint32_t> out(size);
+    const std::size_t at = i.file().header().section(section).offset + (first * 4);
+    for (std::size_t w = 0; w < size; ++w) {
+      out[w] = get<std::uint32_t>(i.bytes(), at + (w * 4));
+    }
+    return out;
+  };
+
+  std::mt19937 rng(7);  // NOLINT(cert-msc32-c,cert-msc51-cpp): fixed seed on purpose
+  const auto below = [&](std::size_t end) { return static_cast<std::uint32_t>(rng() % end); };
+  std::size_t accepted = 0;
+  std::size_t repeated = 0;
+  constexpr std::size_t rounds = 300;
+  for (std::size_t round = 0; round < rounds; ++round) {
+    Image image(dir.file("good.vidx"));
+    const bool upper = round % 4 == 0;
+    const std::uint32_t id = upper ? upper_node : below(n);
+    const auto list = good.list(id, upper ? 1 : 0);
+    const std::array<std::uint32_t, 6> values{
+        list.at(below(list.size())), below(n), below(n), below(n + 3), id, 0};
+    const std::uint32_t value = values.at(below(values.size()));
+    const std::size_t word = below((upper ? max_links / 2 : max_links) + 1);
+    if (upper) {
+      image.set_first_upper(word, value);
+    } else {
+      image.set_layer0(id, word, value);
+    }
+
+    std::vector<std::vector<std::uint32_t>> layer0;
+    layer0.reserve(n);
+    for (std::uint32_t x = 0; x < n; ++x) {
+      layer0.push_back(words(image, SectionId::layer0, x * (1 + max_links), 1 + max_links));
+    }
+    bool expected =
+        good_list(good, words(image, SectionId::upper, 0, 1 + (max_links / 2)), upper_node, 1);
+    for (std::uint32_t x = 0; x < n; ++x) {
+      expected = expected && good_list(good, layer0[x], x, 0);
+    }
+    const auto links = [&](std::uint32_t from, std::uint32_t to) {
+      const auto used = std::span(layer0[from]).subspan(1).first(layer0[from][0]);
+      return std::ranges::find(used, to) != used.end();
+    };
+    for (std::uint32_t x = 0; expected && x < n; ++x) {
+      const std::uint32_t p = good.file().parent(x);
+      expected = p == no_id || (links(x, p) && links(p, x));
+    }
+
+    vindex::test::restamp(image.bytes());
+    write_bytes(dir.file("changed.vidx"), image.bytes());
+    for (const auto open : {&Index::load, &Index::open_mmap}) {
+      std::string error;
+      try {
+        (void)open(dir.file("changed.vidx"));
+      } catch (const FormatError& e) {
+        error = e.what();
+      }
+      ASSERT_EQ(error.empty(), expected)
+          << "round " << round << ": node " << id << (upper ? " layer 1" : " layer 0") << " word "
+          << word << " = " << value << ": " << error;
+      repeated += error.find("twice") != std::string::npos ? 1U : 0U;
+    }
+    accepted += expected ? 1U : 0U;
+  }
+  // Otherwise the comparison shows little.
+  EXPECT_GT(accepted, rounds / 20);
+  EXPECT_GT(repeated, rounds / 20);
+}
 
 }  // namespace
