@@ -20,5 +20,5 @@ The live dashboard (current task, next steps, resume numbers) is `docs/PROGRESS.
 | M8: persistence | ✅ merged (PRs #21, #22) | [M8-persistence/](M8-persistence/) |
 | M9: deletes and filtered search | M9a done on its branch; M9b next | [M9-deletes-filters/](M9-deletes-filters/) |
 | M10: Python bindings, wheels, RAG demo | ✅ merged (PR #17) | [M10-python-bindings/](M10-python-bindings/) |
-| M11: server, log and snapshots | M11a: durable collection done on its branch; faster opening next | [M11-server/](M11-server/) |
+| M11: server, log and snapshots | M11a done on its branch, except the start-up measurement; M11b next | [M11-server/](M11-server/) |
 | M12: cloud benchmarks on AWS | M12a ✅ merged (PR #13); M12b scripts merged (PR #16); no cloud results yet | [M12-cloud-infra/](M12-cloud-infra/) |
