@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <map>
+#include <string>
+#include <utility>
+#include <variant>
 
 namespace vindex::filter {
 
@@ -16,6 +20,21 @@ void set(std::span<std::uint64_t> bits, std::uint32_t id) noexcept {
 
 bool has(std::span<const std::uint64_t> bits, std::uint32_t id) noexcept {
   return (bits[id / 64] >> (id % 64) & 1U) != 0;
+}
+
+// The set of `value`, new if there is none. The string is copied first and then moved in: when
+// std::variant's copy constructor runs out of memory, libstdc++ destroys a value that was never
+// made (seen with GCC 13, UBSan).
+IdSet& set_of(std::map<TagValue, IdSet>& values, const TagValue& value) {
+  const auto found = values.find(value);
+  if (found != values.end()) {
+    return found->second;
+  }
+  if (const auto* text = std::get_if<std::string>(&value)) {
+    std::string copy = *text;
+    return values.try_emplace(TagValue(std::move(copy))).first->second;
+  }
+  return values.try_emplace(value).first->second;
 }
 
 }  // namespace
@@ -81,7 +100,7 @@ std::vector<std::uint32_t> IdSet::sorted() const {
 void TagIndex::add(std::uint32_t id, std::span<const Tag> tags) {
   try {
     for (const Tag& tag : tags) {
-      tags_[tag.key][tag.value].add(id, capacity_);
+      set_of(tags_[tag.key], tag.value).add(id, capacity_);
     }
   } catch (...) {
     undo(id, tags);
@@ -89,6 +108,7 @@ void TagIndex::add(std::uint32_t id, std::span<const Tag> tags) {
   }
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): libstdc++ could only throw for a wrong value type
 void TagIndex::undo(std::uint32_t id, std::span<const Tag> tags) noexcept {
   for (const Tag& tag : tags) {
     const auto key = tags_.find(tag.key);
@@ -113,7 +133,7 @@ void TagIndex::add(const std::string& key, const TagValue& value,
   if (ids.empty()) {
     return;
   }
-  IdSet& set = tags_[key][value];
+  IdSet& set = set_of(tags_[key], value);
   for (const std::uint32_t id : ids) {
     set.add(id, capacity_);
   }

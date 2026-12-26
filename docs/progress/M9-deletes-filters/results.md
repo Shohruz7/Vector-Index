@@ -81,3 +81,8 @@ Ten minutes of `vindex-fuzz-load` under ASan + UBSan (clang 18, Ubuntu 24.04 arm
 - **A filtered search could return a vector that doesn't match.** It needed an `add()` that ran out of memory after a search had listed its id, and another `add()` that got the same id. `ConcurrentAdd.AFilteredSearchDoesntReturnTheNextOwnerOfAnId` returned the wrong vector before the fix. Now the search starts again.
 - **The Python binding could read past a list of tags** that shrank while it was read. It now raises `InvalidArgument`.
 - **The stress test's filters almost always scanned.** Half of them now try the graph first, and the test checks that some did.
+
+## Found by CI
+The first CI run of PR #24 failed in nine jobs. Eight failed because the out-of-memory test replaced `operator new` incompletely for Linux; one because of a clang-tidy finding. Fixing the test uncovered a real bug: if copying a string tag ran out of memory, libstdc++'s `std::variant` destroyed a value that was never made (UBSan, GCC 13). `TagIndex` now copies the string first and moves it in. The test passes with GCC and Clang under ASan + UBSan on Linux. It isn't built under TSan, whose runtime defines the same functions.
+
+CI's callgrind (AVX2) measured −0.01% for insert and +0.33% for search, against M9a's branch.

@@ -20,22 +20,30 @@ std::size_t countdown = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-v
 
 }  // namespace
 
+// Every form that the standard library pairs with the plain operator delete, or ASan reports a
+// mismatch. Not inlined, or GCC sees free() on a pointer from operator new and warns.
 // NOLINTBEGIN(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory,misc-const-correctness)
-void* operator new(std::size_t size) {
+[[gnu::noinline]] void* operator new(std::size_t size, const std::nothrow_t& /*tag*/) noexcept {
   if (countdown != 0) {
     --countdown;
     if (countdown == 0) {
-      throw std::bad_alloc();
+      return nullptr;
     }
   }
-  void* const p = std::malloc(size == 0 ? 1 : size);
+  return std::malloc(size == 0 ? 1 : size);
+}
+[[gnu::noinline]] void* operator new(std::size_t size) {
+  void* const p = operator new(size, std::nothrow);
   if (p == nullptr) {
     throw std::bad_alloc();
   }
   return p;
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t /*size*/) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, std::size_t /*size*/) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, const std::nothrow_t& /*tag*/) noexcept {
+  std::free(p);
+}
 // NOLINTEND(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory,misc-const-correctness)
 
 namespace {

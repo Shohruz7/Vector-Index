@@ -163,10 +163,13 @@ if(VINDEX_BUILD_TESTS)
     rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
-  # Replaces operator new, so it needs a program of its own.
-  add_executable(vindex_alloc_tests tests/tag_alloc_failure_test.cpp)
-  target_link_libraries(vindex_alloc_tests PRIVATE vindex vindex_options GTest::gtest_main)
-  gtest_discover_tests(vindex_alloc_tests DISCOVERY_MODE PRE_TEST)
+  # Replaces operator new, so it needs a program of its own. Not under TSan, whose runtime defines
+  # the same functions; the test has one thread.
+  if(NOT VINDEX_SANITIZE STREQUAL "thread")
+    add_executable(vindex_alloc_tests tests/tag_alloc_failure_test.cpp)
+    target_link_libraries(vindex_alloc_tests PRIVATE vindex vindex_options GTest::gtest_main)
+    gtest_discover_tests(vindex_alloc_tests DISCOVERY_MODE PRE_TEST)
+  endif()
   # The kernels are chosen once per process, so forced scalar needs a process of its own.
   add_test(NAME ForceScalarProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
