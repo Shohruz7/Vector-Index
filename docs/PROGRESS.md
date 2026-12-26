@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M11** (Tier 2) | `../Vector-Index-M11` | `task/M11-server` | M11a: WAL, snapshots, recovery, crash harness, then mapped links ([task](tasks/M11.md)). ADR 0015 comes first |
+| **M11** (Tier 2) | `../Vector-Index-M11` | `task/M11-server` | M11a is merged. Next is M11b: HTTP server, S3, image, benchmark ([task](tasks/M11.md)). ADR 0016 comes first |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -24,9 +24,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M8** (2026-12-25, PRs #21 and #22 merged): `save`, `load` and read-only `open_mmap` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, loader fuzzing in CI, Python `save`/`load`. SIFT1M cold start to the first result: 0.578 s mapped against 1.160 s loaded; Mac, indicative (`bench/results/startup-sift1m-20261225-1ebbf82.json`). See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 - **M9a** (2026-12-26, PR #23 merged): `remove()`, `compacted()` and tombstones in file version 2. On siftsmall removals cost work, not recall: 1.20 times the distances of a compacted index with 20% removed, at ef 64. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
 - **M9b** (2026-12-26, PR #24 merged): tags, `search_filtered()` with a planner that walks the graph or scans the matches, and tags in file version 2, which is now frozen. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
+- **M11a** (2026-12-26, PR #25 merged): a durable `Collection` with a group-commit log, snapshots, recovery and compaction (ADR 0015). 200 `SIGKILL` runs lost no acknowledged write; that covers a killed process, not a power cut. Saved indexes also open faster, through cheaper link checks and CRC-32C with the CPU's instructions, which replaced the planned mapped links. The SIFT1M start-up time is still to be measured. See [`progress/M11-server/`](progress/M11-server/summary.md).
 
 ## Next
-1. **M11a:** write ADR 0015 (WAL, durability, snapshots, recovery) and get it accepted, then the plan and the code. Then **M11b** (HTTP server, S3, image, benchmark), which needs ADR 0016.
+1. **M11b** (HTTP server, S3, image, benchmark): write ADR 0016 and get it accepted, then the plan and the code.
 2. **M12b**, the paid cloud runs: siftsmall smoke runs first, then the SIFT1M sessions, the citable ablation, the int8 and build-scaling extras, and the ADR 0001 default decision. Each run needs approval; see the [runbook](runbooks/cloud-bench.md) and [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -63,8 +64,11 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-25 | M9: tombstones, and compaction by rebuilding into a new index that the caller swaps in. `size()` counts live vectors. File version 2 is frozen when M9b merges | [0005](adr/0005-delete-strategy.md) (accepted), [0007](adr/0007-on-disk-format.md) (Amendment 1) |
 | 2026-12-25 | M9 is two parts. The SIFT1M filter benchmark (§12.5) is deferred, so the planner compares distance counts, not times | — ([`tasks/M9.md`](tasks/M9.md)) |
 | 2026-12-26 | M11 is two parts: M11a (durable collection, mapped links) and M11b (HTTP server, S3, image, benchmark). Writes get 503 during a compaction. Server collections are f32 only. ADRs 0015 and 0016 are reserved for M11 | — ([`tasks/M11.md`](tasks/M11.md)) |
+| 2026-12-26 | Our own log of upsert and delete requests, plus full snapshots with `Index::save`. One thread per collection does all the writing; group commit has no timer by default | [0015](adr/0015-wal-snapshots-and-recovery.md) (accepted) |
+| 2026-12-26 | Faster checks replace the mapped links planned for M11a: a profile showed that checking the links, not reading them, takes most of a cached open, and the server opens with `load()`, which mapping would not help | [0007](adr/0007-on-disk-format.md) (Amendment 2, accepted) |
 
 ## Open questions for the human
+- **M11a:** repeat the SIFT1M start-up run on a quiet machine (`cd bench && uv run python startup.py --dataset sift1m`; asks for a `sudo` password). The run of 2026-12-26 was not kept, because other programs were compiling.
 - **M7:** re-ranking 20 matched f32 on SIFT1M. ADR 0004's suggestion stays 50 as margin; lower it after more datasets? (Assumed: keep 50.)
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
