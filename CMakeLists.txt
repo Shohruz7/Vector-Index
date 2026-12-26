@@ -40,6 +40,8 @@ add_library(vindex
   src/distance/avx512.cpp
   src/quant/scalar_quantizer.cpp
   src/persist/crc32c.cpp
+  src/persist/crc32c_arm.cpp
+  src/persist/crc32c_x86.cpp
   src/persist/format.cpp
   src/persist/index_file.cpp
   src/persist/mapped_rows.cpp
@@ -54,12 +56,15 @@ add_library(vindex
   src/index.cpp
   src/index_core.cpp
 )
-# Only these two files may use instructions beyond the baseline CPU; dispatch.cpp decides at run time
-# whether to call them (ADR 0002). Never -march=native.
+# Only these files may use instructions beyond the baseline CPU; dispatch.cpp and crc32c.cpp decide at
+# run time whether to call them (ADR 0002). Never -march=native.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" OR CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
   set(VINDEX_X86 ON)
   set_source_files_properties(src/distance/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
   set_source_files_properties(src/distance/avx512.cpp PROPERTIES COMPILE_OPTIONS "-mavx512f")
+  set_source_files_properties(src/persist/crc32c_x86.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+  set_source_files_properties(src/persist/crc32c_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crc")
 endif()
 target_include_directories(vindex
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -67,6 +72,17 @@ target_include_directories(vindex
 )
 target_compile_definitions(vindex PUBLIC VINDEX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(vindex PRIVATE vindex_options)
+
+# ---- server --------------------------------------------------------------
+# Collections with a write-ahead log (ADR 0015).
+add_library(vindex_server_lib STATIC
+  server/collection.cpp
+  server/wal.cpp
+  server/wal_format.cpp
+)
+target_include_directories(vindex_server_lib
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/server ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(vindex_server_lib PUBLIC vindex PRIVATE vindex_options)
 
 # ---- tools ---------------------------------------------------------------
 # vindex_bench_lib: argument parsing, environment metadata and the brute-force run, as a library
@@ -113,6 +129,9 @@ if(VINDEX_FUZZ)
   target_include_directories(vindex-fuzz-load PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(vindex-fuzz-load PRIVATE vindex vindex_options)
   target_link_options(vindex-fuzz-load PRIVATE -fsanitize=fuzzer)
+  add_executable(vindex-fuzz-wal fuzz/read_wal.cpp)
+  target_link_libraries(vindex-fuzz-wal PRIVATE vindex_server_lib vindex_options)
+  target_link_options(vindex-fuzz-wal PRIVATE -fsanitize=fuzzer)
 endif()
 
 # ---- tests ---------------------------------------------------------------
@@ -152,28 +171,45 @@ if(VINDEX_BUILD_TESTS)
     tests/concurrency_test.cpp
     tests/recall_hnsw_siftsmall_test.cpp
     tests/parallel_for_test.cpp
+    tests/collection_crash_test.cpp
+    tests/collection_model_test.cpp
+    tests/collection_test.cpp
+    tests/wal_format_test.cpp
+    tests/wal_test.cpp
   )
   # Tests may include internal headers (src/), e.g. the distance kernels, and the bindings' worker
   # loop (python/src/).
   target_include_directories(vindex_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/python/src)
-  target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  # The process that the crash test kills.
+  add_executable(vindex-crash-writer tests/crash_writer.cpp)
+  target_link_libraries(vindex-crash-writer PRIVATE vindex_server_lib vindex_options)
+  add_dependencies(vindex_tests vindex-crash-writer)
+  target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    VINDEX_CRASH_WRITER="$<TARGET_FILE:vindex-crash-writer>")
   # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
-  target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_options GTest::gtest_main
+  target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_server_lib vindex_options GTest::gtest_main
     rapidcheck_gtest)
   include(GoogleTest)
   gtest_discover_tests(vindex_tests DISCOVERY_MODE PRE_TEST)
-  # Replaces operator new, so it needs a program of its own. Not under TSan, whose runtime defines
-  # the same functions; the test has one thread.
+  # These replace operator new, so each needs a program of its own. Not under TSan, whose runtime defines
+  # the same functions.
   if(NOT VINDEX_SANITIZE STREQUAL "thread")
     add_executable(vindex_alloc_tests tests/tag_alloc_failure_test.cpp)
     target_link_libraries(vindex_alloc_tests PRIVATE vindex vindex_options GTest::gtest_main)
     gtest_discover_tests(vindex_alloc_tests DISCOVERY_MODE PRE_TEST)
+    add_executable(vindex_collection_alloc_tests tests/collection_alloc_failure_test.cpp)
+    target_link_libraries(vindex_collection_alloc_tests PRIVATE vindex_server_lib vindex_options
+      GTest::gtest_main)
+    gtest_discover_tests(vindex_collection_alloc_tests DISCOVERY_MODE PRE_TEST)
   endif()
   # The kernels are chosen once per process, so forced scalar needs a process of its own.
   add_test(NAME ForceScalarProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
   set_tests_properties(ForceScalarProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
+  add_test(NAME ForceScalarCrcProcess
+    COMMAND vindex_tests --gtest_filter=Crc32cKernels.TheActiveVersionFollowsCpuAndEnvironment)
+  set_tests_properties(ForceScalarCrcProcess PROPERTIES ENVIRONMENT "VINDEX_FORCE_SCALAR=1")
   add_test(NAME WantedKernelProcess
     COMMAND vindex_tests --gtest_filter=Dispatch.ActiveKernelFollowsCpuAndEnvironment)
   set_tests_properties(WantedKernelProcess PROPERTIES ENVIRONMENT "VINDEX_KERNEL=scalar")
@@ -192,10 +228,14 @@ if(VINDEX_BUILD_TESTS)
   target_link_libraries(vindex-fuzz-replay PRIVATE vindex vindex_options)
   add_test(NAME FuzzSeedsReplay
     COMMAND vindex-fuzz-replay ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
-  if(VINDEX_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(vindex-fuzz-wal-replay fuzz/replay_main.cpp fuzz/read_wal.cpp)
+  target_link_libraries(vindex-fuzz-wal-replay PRIVATE vindex_server_lib vindex_options)
+  add_test(NAME FuzzWalSeedsReplay
+    COMMAND vindex-fuzz-wal-replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/wal_seeds)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_check ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_simd_symbols.sh)
     add_test(NAME SimdObjectsHaveNoWeakFunctions COMMAND_EXPAND_LISTS
-      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx>)
+      COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,distance/avx|persist/crc32c_x86|persist/crc32c_arm>)
     # The check must be able to fail: the graph code is full of templates.
     add_test(NAME SimdSymbolCheckDetectsWeakFunctions COMMAND_EXPAND_LISTS
       COMMAND ${_check} $<FILTER:$<TARGET_OBJECTS:vindex>,INCLUDE,graph/hnsw>)

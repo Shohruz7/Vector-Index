@@ -10,6 +10,7 @@
 #include <utility>
 #include <variant>
 
+#include "graph/visited.hpp"
 #include "index_core.hpp"
 #include "persist/crc32c.hpp"
 #include "vindex/error.hpp"
@@ -388,8 +389,7 @@ void IndexFile::check_tree() const {
 }
 
 void IndexFile::check_links() const {
-  std::vector<std::uint32_t> list;
-  std::vector<std::uint32_t> sorted;
+  graph::GenerationVisited seen(count());  // the ids of one list
   for (std::uint32_t id = 0; id < count(); ++id) {
     for (std::size_t layer = 0; layer <= level(id); ++layer) {
       const SectionId where = layer == 0 ? SectionId::layer0 : SectionId::upper;
@@ -405,24 +405,28 @@ void IndexFile::check_links() const {
       if (!all_zero(b.subspan((1 + used) * word))) {
         bad("an unused slot is not zero");
       }
-      neighbors(id, layer, list);
-      for (const std::uint32_t n : list) {
+      seen.reset();
+      for (std::size_t i = 1; i <= used; ++i) {
+        const auto n = get<std::uint32_t>(b, i * word);
         if (n >= count() || !linked(n) || n == id || level(n) < layer) {
           bad(std::format("links to {}, which is not another node on this layer", n));
         }
-      }
-      // A repeated tree neighbour could make pruning write past the end of a list.
-      sorted = list;
-      std::ranges::sort(sorted);
-      if (const auto twice = std::ranges::adjacent_find(sorted); twice != sorted.end()) {
-        bad(std::format("links to {} twice", *twice));
+        // A repeated tree neighbour could make pruning write past the end of a list.
+        if (!seen.insert(n)) {
+          bad(std::format("links to {} twice", n));
+        }
       }
     }
   }
   // ADR 0012: both directions of every tree edge. Its own pass, now that every list is in bounds.
   const auto links = [&](std::uint32_t from, std::uint32_t to) {
-    neighbors(from, 0, list);
-    return std::ranges::find(list, to) != list.end();
+    const auto b = block(from, 0);
+    const std::size_t used = get<std::uint32_t>(b, 0);
+    std::size_t i = 1;
+    while (i <= used && get<std::uint32_t>(b, i * word) != to) {
+      ++i;
+    }
+    return i <= used;
   };
   for (std::uint32_t id = 0; id < count(); ++id) {
     const std::uint32_t p = parent(id);

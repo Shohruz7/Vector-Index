@@ -176,17 +176,17 @@ Version 2 (M9) adds a tombstone bitset (M9a) and tags (M9b).
 - **Version policy:** a newer reader reads older formats; a writer always writes the current format; a reader rejects newer versions and unknown sections.
 
 ### 6.8 Server mode (`server/`)
-- **API:** HTTP/JSON first (cpp-httplib or Drogon; ADR 0009 decides); gRPC (grpc++) is a stretch goal. Endpoints:
-  - `PUT /collections/{name}` (dims, metric, M, ef_construction, quantization)
+- **API:** HTTP/JSON first (cpp-httplib or Drogon; ADR 0016 decides); gRPC (grpc++) is a stretch goal. Endpoints:
+  - `PUT /collections/{name}` (dims, metric, M, ef_construction, capacity); f32 only, because a quantized index is read-only
   - `POST /collections/{name}/points` (upsert batch: id, vector, tags)
   - `POST /collections/{name}/search` (vector, k, ef, filter)
   - `DELETE /collections/{name}/points` (ids)
   - `POST /collections/{name}/snapshot`, `GET /collections/{name}/stats`
   - `GET /health`, `GET /metrics`
-- **Durability:**
-  - **WAL:** an append-only log of upserts/deletes (length-prefixed records + crc32c), with group commit (fsync every N ms or N records, configurable). The ack is returned after fsync in `durable` mode, or immediately in `fast` mode (documented trade-off).
-  - **Snapshots:** periodic `save` of the index file, then WAL truncation to the snapshot's LSN. Optional upload to **S3** (multipart, with a checksum).
-  - **Recovery:** load the latest valid snapshot, then replay WAL records after its LSN, skipping a torn final record (CRC fail).
+- **Durability** (ADR 0015 has the exact bytes and rules):
+  - **WAL:** an append-only log with one record per upsert or delete request (length, LSN, type, payload, CRC-32C), in segment files. Group commit: requests that arrive while one group is written share the next sync; an optional wait makes groups larger. In `durable` mode the ack is returned after the sync and after the write is applied. In `fast` mode it doesn't wait for the sync, which runs at least every second (configurable): a killed process loses nothing, a power cut may.
+  - **Snapshots:** `save` of the index file on request and after a set number of logged points (default 100,000). The two newest are kept, and the WAL back to the older one. Optional upload to **S3** (multipart, with a checksum).
+  - **Recovery:** load the newest valid snapshot, then replay the WAL records after its LSN. A bad record at the very end is a torn write and is dropped; a bad record anywhere else makes the collection refuse to open.
 - **Crash tests:** a harness spawns the server, drives writes, sends `SIGKILL` at random points (including mid-snapshot and mid-WAL-append), restarts, and verifies every acknowledged write is present (durable mode) and the index loads and passes recall checks. 200 iterations in a nightly CI job.
 - **Auth:** a static bearer token from env; read-only and read-write tokens.
 - **Metrics:** `vindex_search_seconds` (histogram), `vindex_search_visited_nodes`, `vindex_upsert_total`, `vindex_wal_fsync_seconds`, `vindex_snapshot_seconds`, `vindex_points`, `vindex_tombstone_ratio`, `vindex_memory_bytes{kind}`.
@@ -259,10 +259,12 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 
 | Failure | Behaviour | Recovery |
 |---|---|---|
-| Crash mid-WAL-append | torn tail record | detected by CRC on replay, truncated |
+| Crash mid-WAL-append | torn tail record | detected by CRC on replay, dropped |
+| Damaged WAL record before the end | valid records follow it | refuse to open the collection, name the file and offset |
 | Crash mid-snapshot | `.tmp` file left behind | ignored on boot; previous snapshot + WAL used |
-| Disk full | WAL append fails | reject writes with 507, keep serving reads, alarm |
-| Corrupt index file | CRC mismatch on load | refuse to load, fall back to the previous snapshot, log loudly |
+| Disk full | WAL append fails | cut the partial append off, reject writes with 507, keep serving reads, alarm; writes work again once there is space |
+| WAL sync fails, or no memory to apply a logged write | the log and the disk or index may differ | reject writes until the collection is reopened, keep serving reads, alarm; never retry the sync |
+| Corrupt index file | CRC mismatch on load | set it aside, fall back to the previous snapshot and the WAL after it, log loudly |
 | S3 upload failure | snapshot kept locally | retry with backoff; metric + alarm |
 | Memory pressure | — | mmap mode for vectors; int8 quantization; documented sizing formula |
 
@@ -359,8 +361,8 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 5. Delete strategy (tombstones + repair vs. full rebuild)
 6. Filtered search planner and thresholds
 7. On-disk format and versioning policy
-8. WAL durability modes and group commit
-9. Server protocol: HTTP/JSON first vs. gRPC
+8. WAL durability modes, group commit, snapshots and recovery (written as ADR 0015)
+9. Server protocol: HTTP/JSON first vs. gRPC (to be written as ADR 0016)
 10. Benchmark methodology: why equal-recall comparison, why single-thread headline
 11. C++ conventions: error handling (exceptions vs. `std::expected`-style results at API boundaries), ownership (no raw `new`/`delete`; RAII everywhere), and where raw pointers are allowed
 12. Guaranteed layer-0 reachability (protected spanning tree vs. accepting orphans as hnswlib does)

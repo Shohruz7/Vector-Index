@@ -1,6 +1,8 @@
 #include "persist/posix_file.hpp"
 
+#include <dirent.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -10,9 +12,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <format>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "vindex/error.hpp"
 
@@ -66,8 +70,11 @@ int sync_directory(const char* directory) {
 
 }  // namespace
 
-const FileOps posix_ops{
-    .write = &::write, .sync = &sync_file, .rename = &std::rename, .sync_dir = &sync_directory};
+const FileOps posix_ops{.write = &::write,
+                        .sync = &sync_file,
+                        .rename = &std::rename,
+                        .sync_dir = &sync_directory,
+                        .truncate = &::ftruncate};
 
 void detail::fail(const char* what, const std::filesystem::path& path, int error) {
   throw IoError(std::format("{}: {} failed: {}", path.string(), what,
@@ -129,6 +136,10 @@ Mapping map_file(const std::filesystem::path& path) {
 
 namespace {
 
+struct CloseDirectory {
+  void operator()(DIR* directory) const noexcept { (void)::closedir(directory); }
+};
+
 // A new file every time. Emptying a leftover one would pull the rows from under an index that was
 // opened from it.
 int create_new(const char* path) {
@@ -137,6 +148,30 @@ int create_new(const char* path) {
 }
 
 }  // namespace
+
+std::vector<std::string> list_directory(const std::filesystem::path& path) {
+  const std::unique_ptr<DIR, CloseDirectory> directory(::opendir(path.c_str()));
+  if (directory == nullptr) {
+    detail::fail("open directory", path, errno);
+  }
+  std::vector<std::string> names;
+  while (true) {
+    errno = 0;  // the only way to tell a failure from the end
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): safe, because no other thread uses `directory`
+    const dirent* const entry = ::readdir(directory.get());
+    if (entry == nullptr) {
+      if (errno != 0) {
+        detail::fail("read directory", path, errno);
+      }
+      return names;
+    }
+    // SAFETY: d_name is a null-terminated string, valid until the next readdir().
+    std::string name = entry->d_name;
+    if (name != "." && name != "..") {
+      names.push_back(std::move(name));
+    }
+  }
+}
 
 AtomicFile::AtomicFile(std::filesystem::path path, const FileOps& ops)
     : path_(std::move(path)),
@@ -179,6 +214,63 @@ void AtomicFile::commit() {
   renamed_ = true;
   if (ops_.sync_dir(directory.c_str()) != 0) {
     detail::fail("directory sync", directory, errno);
+  }
+}
+
+AppendFile::AppendFile(std::filesystem::path path, const FileOps& ops)
+    : path_(std::move(path)),
+      ops_(ops),
+      fd_(open_file(path_.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC | O_NONBLOCK)) {
+  if (fd_ < 0) {
+    detail::fail("open", path_, errno);
+  }
+  struct stat info{};
+  if (::fstat(fd_, &info) != 0 || !S_ISREG(info.st_mode)) {
+    (void)::close(fd_);  // no destructor runs
+    throw IoError(std::format("{}: not a regular file", path_.string()));
+  }
+  size_ = static_cast<std::uint64_t>(info.st_size);
+}
+
+AppendFile::~AppendFile() { (void)::close(fd_); }
+
+void AppendFile::write(std::span<const std::byte> bytes) {
+  detail::write_all(fd_, bytes, path_, ops_.write);
+  size_ += bytes.size();
+}
+
+void AppendFile::cut_back() {
+  if (ops_.truncate(fd_, static_cast<off_t>(size_)) != 0) {
+    detail::fail("truncate", path_, errno);
+  }
+}
+
+void AppendFile::sync() {
+  if (ops_.sync(fd_) != 0) {
+    detail::fail("sync", path_, errno);
+  }
+}
+
+FileLock::FileLock(const std::filesystem::path& path)
+    : fd_(open_file(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666)) {
+  if (fd_ < 0) {
+    detail::fail("open", path, errno);
+  }
+  if (::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+    const int error = errno;
+    (void)::close(fd_);  // no destructor runs
+    if (error == EWOULDBLOCK) {
+      throw IoError(std::format("{}: locked, so it is already in use", path.string()));
+    }
+    detail::fail("lock", path, error);
+  }
+}
+
+FileLock::FileLock(FileLock&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+
+FileLock::~FileLock() {
+  if (fd_ >= 0) {
+    (void)::close(fd_);
   }
 }
 
