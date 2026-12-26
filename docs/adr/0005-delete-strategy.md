@@ -36,7 +36,7 @@ Constraints:
 **Search**
 - The traversal counts only live vectors towards `ef`, and still expands removed ones. So it runs on until it has `ef` live results, and "`ef >= size()` is exact" still holds. SPEC's over-fetching by the tombstone ratio isn't needed.
 - The check is a template parameter. With no removals, the search uses the instantiation without it.
-- Results are checked once more before they are returned. Without that, a label removed and added again during a search could appear twice. A search that overlaps removals may therefore return fewer than `k`.
+- Results are checked once more before they are returned. Without that, a label removed and added again during a search could appear twice. If one of them has been removed, the search runs again, so overlapping removals never make it come back short. It repeats only if yet another result is removed meanwhile, so it ends.
 - Upper layers only route, so they ignore tombstones. Inserts ignore them too: a new vector may link to a removed one.
 
 **Compaction**

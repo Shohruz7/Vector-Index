@@ -8,3 +8,4 @@ The main ones are in [ADR 0005](../../adr/0005-delete-strategy.md) and [ADR 0007
 - **`quantize()` ignores removed vectors when it learns its scale** (found in review). A removed outlier would otherwise make every other code coarse.
 - **The removal recall test is skipped under TSan:** it uses one thread and took two minutes there. The release build runs it.
 - **The version 2 fixtures may change until M9b merges.** Version 1's are frozen.
+- **A search repeats if one of its results was removed meanwhile.** The alternatives were to return fewer than `k`, or even nothing, or to keep the vector that was just removed. The counts in `search_with_stats` are those of the last try.

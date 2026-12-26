@@ -27,13 +27,18 @@ Printed by the test `RecallHnswSiftsmall.RemovalsAndCompactionKeepRecall` (`test
 
 | | before | after | change |
 |---|---|---|---|
-| insert | 5,477,434,699 | 5,476,115,966 | −0.02% |
-| search | 25,466,975 | 24,719,323 | −2.94% |
+| insert | 5,477,434,699 | 5,476,111,682 | −0.02% |
+| search | 25,466,975 | 24,715,039 | −2.95% |
 
-The drop in search was not investigated; the likely cause is different inlining. CI measures the AVX2 kernels.
+The drop in search was not investigated; the likely cause is different inlining. With the AVX2 kernels, CI measured +0.01% for insert and +0.90% for search (PR #23, before the fix described below).
 
 ## Loader fuzzing
 One minute of `vindex-fuzz-load` under ASan + UBSan (clang 18, Ubuntu 24.04 arm64 container), with version 1 and 2 seeds: 187,073 inputs, no findings. The target now also removes and compacts. The 10-minute run is nightly CI's.
 
 ## Stress test
-`ConcurrencyStress.*` under ThreadSanitizer for 10 minutes on the Mac, with searches, adds, removes and re-adds on one index: 21,619 rounds and 7,241,499 searches, no reports. The nightly CI run on Linux is still open.
+`ConcurrencyStress.*` under ThreadSanitizer for 10 minutes on the Mac, with searches, adds, removes and re-adds on one index: 21,619 rounds and 7,241,499 searches, no reports. This was before the fix below. The nightly CI run on Linux is still open.
+
+## Searches that came back short (found by CI)
+The first CI run of PR #23 failed on Linux arm64 with GCC: a search in the stress test returned nothing, although hundreds of vectors were live. The search had chosen its results and was then paused while another thread removed them; the last check dropped them all.
+
+Now a search that loses a result this way runs again. `ConcurrentRemove.ASearchThatLosesItsResultsSearchesAgain` reproduces it without timing, and the stress test requires all 10 results every time. After the fix, three copies of the stress test at once (more threads than cores, Release, 45 s each) made 12,230,016 searches, all complete.

@@ -498,7 +498,7 @@ class IndexCore {
       distance::normalize(*normalized);
       query = *normalized;
     }
-    const std::vector<graph::Candidate> found = [&] {
+    const auto search_once = [&]() -> std::vector<graph::Candidate> {
       if (quantized_) {
         return search_codes(query, k, ef, rerank_k, stats);
       }
@@ -517,17 +517,24 @@ class IndexCore {
       } else {
         return graph_.search(query, k, ef, vectors_, stats);
       }
-    }();
-    std::vector<Neighbor> out;
-    out.reserve(found.size());
-    // Checked again: a vector removed and added back meanwhile could be here under both ids.
-    const bool recheck = removed() != 0;
-    for (const auto& [d, id] : found) {
-      if (!recheck || !is_removed(id)) {
-        out.push_back({.label = labels_[id], .distance = d});
+    };
+    // Checked again: a vector removed and added back meanwhile could be here under both ids. If any
+    // result is gone, search again, or a slow search could come back short or empty. This ends:
+    // every repeat takes a removal, and a removed id is never used again. Stats count the last try.
+    for (;;) {
+      const std::vector<graph::Candidate> found = search_once();
+      const bool recheck = removed() != 0;
+      std::vector<Neighbor> out;
+      out.reserve(found.size());
+      for (const auto& [d, id] : found) {
+        if (!recheck || !is_removed(id)) {
+          out.push_back({.label = labels_[id], .distance = d});
+        }
+      }
+      if (out.size() == found.size()) {
+        return out;
       }
     }
-    return out;
   }
 
   // Strong guarantee: if this throws, the index is unchanged, except that a failed insert which

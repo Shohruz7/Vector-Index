@@ -428,7 +428,7 @@ TEST(ConcurrencyStress, SearchesDuringInserts) {
             problem = "a removed label";
           }
         }
-        if (!problem.empty() || found.empty()) {
+        if (!problem.empty() || found.size() != 10) {  // far more than 10 are always live
           ADD_FAILURE() << "round " << rounds << ", " << found.size() << " results: " << problem;
           return;
         }
@@ -484,6 +484,46 @@ TEST(ConcurrentRemove, AVectorWhoseAddIsRunningIsNotThereYet) {
   EXPECT_FALSE(found);
   EXPECT_EQ(index.size(), 3U);
   EXPECT_TRUE(index.remove(2));
+}
+
+// The results are chosen, then all of them are removed before the search returns: it must find the
+// next best vectors, not come back empty.
+TEST(ConcurrentRemove, ASearchThatLosesItsResultsSearchesAgain) {
+  using Graph = vindex::graph::HnswGraph<vindex::graph::FlatLinkStore, HookedVisited>;
+  constexpr std::size_t n = 40;
+  constexpr std::size_t k = 5;
+  const Matrix<float> base = random_matrix(n, 4, 14);
+  vindex::detail::IndexCore<Graph> index({.dims = 4, .m = 4, .capacity = n});
+  for (std::size_t i = 0; i < n; ++i) {
+    index.add(base.row(i), i);
+  }
+  const std::vector<Neighbor> before = index.search(base.row(0), 2 * k, n);
+  // ef = n visits everything, so at its last visit the search has all its results.
+  std::size_t visits = 0;
+  std::function<void()> count = [&] {
+    ++visits;
+    HookedVisited::hook = count;
+  };
+  HookedVisited::hook = count;
+  (void)index.search(base.row(0), k, n);
+  std::size_t left = visits;
+  std::function<void()> remove_at_the_end = [&] {
+    if (--left > 0) {
+      HookedVisited::hook = remove_at_the_end;
+      return;
+    }
+    for (std::size_t i = 0; i < k; ++i) {
+      EXPECT_TRUE(index.remove(before[i].label));
+    }
+  };
+  HookedVisited::hook = remove_at_the_end;
+  const std::vector<Neighbor> found = index.search(base.row(0), k, n);
+  HookedVisited::hook = nullptr;
+  EXPECT_EQ(left, 0U);
+  ASSERT_EQ(found.size(), k);
+  for (std::size_t i = 0; i < k; ++i) {
+    EXPECT_EQ(found[i].label, before[k + i].label);
+  }
 }
 
 // Threads add and remove the same few labels. Each label is in the index as often as the calls that
