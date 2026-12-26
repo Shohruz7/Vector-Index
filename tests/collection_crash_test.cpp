@@ -32,6 +32,7 @@
 #include "collection.hpp"
 #include "crash_workload.hpp"
 #include "distance/distance.hpp"
+#include "log.hpp"
 #include "temp_dir.hpp"
 #include "vindex/index.hpp"
 #include "vindex/metric.hpp"
@@ -55,6 +56,7 @@ using vindex::test::crash_ids;
 using vindex::test::crash_params;
 using vindex::test::crash_request;
 using vindex::test::crash_writers;
+using vindex::test::Log;
 using vindex::test::TempDir;
 
 using Points = std::map<std::uint64_t, std::vector<float>>;
@@ -160,7 +162,8 @@ class CrashTest {
         seed_(seed),
         early_(early),
         rng_(static_cast<unsigned>(seed)) {
-    (void)Collection::create(directory_, crash_params, options());
+    Log log;
+    (void)Collection::create(directory_, crash_params, options(log));
   }
 
   /// Kills a writer once. "" if nothing acknowledged is lost and nothing else is wrong.
@@ -184,9 +187,9 @@ class CrashTest {
       }
       count("recovery", again.output.find("R\n") == std::string::npos);
     }
-    log_.clear();
-    const Collection c = Collection::open(directory_, options());
-    count("torn write", log_.find("unfinished write") != std::string::npos);
+    Log log;
+    const Collection c = Collection::open(directory_, options(log));
+    count("torn write", log.has("unfinished write"));
     return check(c);
   }
 
@@ -195,9 +198,9 @@ class CrashTest {
   [[nodiscard]] std::uint64_t acknowledged() const { return acknowledged_; }
 
  private:
-  CollectionOptions options() {
+  static CollectionOptions options(Log& log) {
     CollectionOptions o;
-    o.log = [this](std::string_view line) { log_.append(line).append("\n"); };
+    o.log = [&log](std::string_view line) { log.add(line); };
     return o;
   }
 
@@ -318,7 +321,6 @@ class CrashTest {
   std::array<Writer, crash_writers> writers_;
   std::map<std::string, int> kinds_;
   std::uint64_t acknowledged_ = 0;
-  std::string log_;
 };
 
 int runs() {

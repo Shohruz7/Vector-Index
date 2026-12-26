@@ -24,6 +24,7 @@
 
 #include "errors.hpp"
 #include "index_files.hpp"
+#include "log.hpp"
 #include "persist/posix_file.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
@@ -53,28 +54,12 @@ using vindex::server::snapshot_name;
 using vindex::server::Unavailable;
 using vindex::server::Upsert;
 using vindex::server::WritesStopped;
+using vindex::test::Log;
 using vindex::test::read_bytes;
 using vindex::test::TempDir;
 using vindex::test::write_bytes;
 
 constexpr IndexParams small{.dims = 2, .m = 4, .ef_construction = 20, .capacity = 100};
-
-/// Keeps what a collection logs.
-class Log {
- public:
-  void add(std::string_view line) {
-    const std::scoped_lock lock(mutex_);
-    text_.append(line).append("\n");
-  }
-  [[nodiscard]] bool has(std::string_view part) const {
-    const std::scoped_lock lock(mutex_);
-    return text_.find(part) != std::string::npos;
-  }
-
- private:
-  mutable std::mutex mutex_;
-  std::string text_;
-};
 
 /// Never compacts or takes snapshots by itself.
 CollectionOptions quiet(Log* log = nullptr) {
