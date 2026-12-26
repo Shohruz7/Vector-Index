@@ -1,6 +1,7 @@
 // Writes to a collection from several threads until it is killed (collection_crash_test.cpp):
 //
-//   vindex-crash-writer <directory> <seed> durable|fast honest|early <first request per writer>...
+//   vindex-crash-writer <directory> <seed> durable|fast honest|early|idle <first request per
+//   writer>...
 //
 // Reports on standard output, one line per write() so that lines never mix:
 //   O                    about to open the collection
@@ -8,6 +9,7 @@
 //   S <writer> <n>       about to send request n
 //   A <writer> <n>       request n was acknowledged; with `early`, this is a lie
 //   L <text>             a line of the collection's log
+// With `idle` it only opens the collection.
 #include <unistd.h>
 
 #include <algorithm>
@@ -90,6 +92,9 @@ int run(std::span<char*> args) {
   report("O");
   Collection collection = Collection::open(directory, options, ops);
   report("R");
+  while (std::string_view(args[4]) == "idle") {
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+  }
   std::vector<std::thread> writers;
   writers.reserve(vindex::test::crash_writers);
   for (std::uint64_t w = 0; w < vindex::test::crash_writers; ++w) {

@@ -102,11 +102,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load
+      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load vindex-fuzz-wal
       - name: Fuzz Index::load for 1 minute under ASan + UBSan
         run: |
           mkdir corpus && cp tests/data/*.vidx corpus/
           build/fuzz/vindex-fuzz-load -max_total_time=60 -max_len=16384 corpus
+      - name: Fuzz the log reader for 1 minute under ASan + UBSan
+        run: |
+          mkdir wal_corpus && cp fuzz/wal_seeds/*.log wal_corpus/
+          build/fuzz/vindex-fuzz-wal -max_total_time=60 -max_len=4096 wal_corpus
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

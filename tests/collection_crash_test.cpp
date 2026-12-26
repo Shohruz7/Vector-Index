@@ -85,7 +85,8 @@ struct Killed {
 };
 
 /// Starts the writer, kills it after a random time, and returns all it reported.
-Killed run_and_kill(const std::vector<std::string>& arguments, std::mt19937& rng) {
+Killed run_and_kill(const std::vector<std::string>& arguments, std::mt19937& rng,
+                    bool while_opening) {
   std::array<int, 2> pipe{};
   if (::pipe(pipe.data()) != 0) {
     ADD_FAILURE() << "pipe";
@@ -113,8 +114,7 @@ Killed run_and_kill(const std::vector<std::string>& arguments, std::mt19937& rng
     return {};
   }
 
-  // One time in five, during the opening; else while it writes.
-  const bool while_opening = rng() % 5 == 0;
+  // During the opening, or while it writes.
   const std::string_view signal = while_opening ? "O\n" : "R\n";
   const microseconds delay(rng() % (while_opening ? 5'000 : 60'000));
   Clock::time_point kill_at = Clock::now() + std::chrono::seconds(60);  // if it hangs
@@ -171,11 +171,19 @@ class CrashTest {
     for (const Writer& w : writers_) {
       arguments.push_back(std::to_string(w.next));
     }
-    const Killed killed = run_and_kill(arguments, rng_);
+    const Killed killed = run_and_kill(arguments, rng_, rng_() % 5 == 0);
     if (!killed.by_us) {
       return "the writer ended by itself: " + killed.output;
     }
     read_report(killed.output);
+    if (rng_() % 3 == 0) {  // kill the recovery from that as well
+      arguments[4] = "idle";
+      const Killed again = run_and_kill(arguments, rng_, true);
+      if (!again.by_us) {
+        return "the recovery ended by itself: " + again.output;
+      }
+      count("recovery", again.output.find("R\n") == std::string::npos);
+    }
     log_.clear();
     const Collection c = Collection::open(directory_, options());
     count("torn write", log_.find("unfinished write") != std::string::npos);
@@ -341,7 +349,7 @@ TEST(CollectionCrash, NoAcknowledgedWriteIsLost) {
   std::cout << '\n';
   EXPECT_GT(acknowledged, 0U);
   if (runs() >= 200) {  // or the kills miss what they are meant to hit
-    for (const char* kind : {"opening", "torn write", "snapshot", "compaction"}) {
+    for (const char* kind : {"opening", "recovery", "torn write", "snapshot", "compaction"}) {
       EXPECT_GT(kinds[kind], 0) << kind;
     }
   }

@@ -71,7 +71,7 @@ One directory per collection:
 
 - LSNs count requests: 1, 2, 3, … with no gaps. In file names they have 20 digits.
 - **Rule: for every snapshot N we keep, the segment starting at N + 1 exists.** Recovery refuses to open if it is missing.
-- **Creating a collection** writes `wal-1`, then `snapshot-0` (an empty index, which stores the parameters), and syncs the parent directory. The snapshot completes the creation. A directory with no snapshot and no records is an unfinished creation, and can be created again.
+- **Creating a collection** writes `wal-1`, syncs the parent directory, then writes `snapshot-0` (an empty index, which stores the parameters). The snapshot completes the creation. A directory with no snapshot and no records is an unfinished creation, and can be created again.
 
 ### Log format, version 1
 All values are little-endian, encoded field by field (ADR 0011).
@@ -109,7 +109,7 @@ If a step fails, nothing is deleted, the collection goes on with the log it has,
 **The log reaches back to the older snapshot,** not the newest. SPEC §6.8 truncates to the newest, which would make §11's fallback lose every write between the two.
 
 ### Recovery
-1. Take the lock. Ignore `.tmp` files.
+1. Take the lock. Ignore `.tmp` files, and delete ours once step 4 has succeeded: their names are rarely used again, and a snapshot is large.
 2. Load the newest snapshot. If that throws `FormatError`, log it, rename the file to `<name>.damaged`, and try the older one. The rename matters **(new)**: otherwise the damaged file would count as one of the two we keep, and the good one would be deleted. Any other error stops the opening, because a lack of memory doesn't mean the file is bad.
 3. Read the segments after that snapshot and check them: headers, both CRCs, consecutive LSNs, payload contents.
 4. Apply the records in order. If the free slots don't suffice, compact and go on. This always makes enough room, because each write fitted beside the live vectors when it was accepted.

@@ -44,7 +44,11 @@ void apply_request(Index& index, const Request& request) {
 
 /// An absolute path that doesn't end in a slash, so that its parent is the directory around it.
 fs::path normal_path(const fs::path& directory) {
-  const fs::path path = fs::absolute(directory).lexically_normal();
+  std::error_code error;
+  const fs::path path = fs::absolute(directory, error).lexically_normal();
+  if (error) {
+    throw IoError(std::format("{}: {}", directory.string(), error.message()));
+  }
   return path.has_filename() ? path : path.parent_path();
 }
 
@@ -63,6 +67,20 @@ void check_unused(const fs::path& path) {
   } catch (const fs::filesystem_error& e) {
     throw IoError(
         std::format("{}: can't list the directory: {}", path.string(), e.code().message()));
+  }
+}
+
+/// Deletes what a kill left behind while a snapshot or segment was written. Their names are rarely
+/// used again, so nothing would replace them, and a snapshot can be large.
+void delete_unfinished(const fs::path& path) {
+  std::error_code ignored;  // it only costs space
+  for (fs::directory_iterator i(path, ignored); !ignored && i != fs::directory_iterator();
+       i.increment(ignored)) {
+    const std::string name = i->path().filename().string();
+    if (name.ends_with(".vidx.tmp") || name.ends_with(".log.tmp")) {
+      std::error_code failed;
+      (void)fs::remove(i->path(), failed);
+    }
   }
 }
 
@@ -123,10 +141,10 @@ Collection Collection::create(const fs::path& directory, const IndexParams& para
   persist::FileLock lock(path / "LOCK");
   check_unused(path);
   write_segment(path, 1, {}, ops);
-  index->save(path / snapshot_name(0));
   if (ops.sync_dir(path.parent_path().c_str()) != 0) {
     persist::detail::fail("directory sync", path.parent_path(), errno);
   }
+  index->save(path / snapshot_name(0));  // last: with it, the collection exists
   auto wal = std::make_unique<WalWriter>(path, 1, ops);
   return {Opened{.directory = path,
                  .lock = std::move(lock),
@@ -140,7 +158,8 @@ Collection Collection::open(const fs::path& directory, CollectionOptions options
                             const persist::FileOps& ops) {
   const fs::path path = normal_path(directory);
   const auto log = [&](const std::string& line) { write_log(options, path, line); };
-  if (!fs::is_directory(path)) {
+  std::error_code no_directory;
+  if (!fs::is_directory(path, no_directory)) {
     throw IoError(std::format("{}: no such collection", path.string()));
   }
   Opened opened{.directory = path,
@@ -207,6 +226,7 @@ Collection Collection::open(const fs::path& directory, CollectionOptions options
     last_valid = reader.valid_bytes();
   }
   opened.last_lsn = next - 1;
+  delete_unfinished(path);
 
   // Write the last segment again, without a torn end. Its records can be readable from memory
   // without being on the disk, after a sync that failed; syncing the same file again might not
@@ -341,9 +361,13 @@ CollectionStats Collection::stats() const {
 // ---- the writing thread ----
 
 void Collection::run() noexcept {
+  bool first = true;
   while (true) {
     Group group;
     try {
+      if (std::exchange(first, false)) {
+        maintain();  // a long log was repeated, perhaps: don't wait for the next write
+      }
       group = next_group();
       if (group.empty() && (wal_ == nullptr || wal_->synced())) {
         return;  // closing, and nothing left to do
@@ -448,6 +472,7 @@ void Collection::write_together(std::span<const std::unique_ptr<Pending>> reques
   } catch (const IoError&) {
     throw;  // the log is unchanged
   } catch (const std::exception& e) {
+    wal_.reset();  // see stop()
     stop(e.what());
     throw WritesStopped(e.what());
   }
@@ -458,6 +483,7 @@ void Collection::write_together(std::span<const std::unique_ptr<Pending>> reques
     try {
       apply_request(*index_, pending->request);
     } catch (const std::exception& e) {  // out of memory: everything else was checked before
+      wal_.reset();                      // see stop()
       const std::string reason = std::format("can't apply a logged write: {}", e.what());
       stop(reason);
       throw WritesStopped(reason);
@@ -472,6 +498,7 @@ void Collection::sync() {
   try {
     wal_->sync();
   } catch (const std::exception& e) {
+    wal_.reset();  // see stop()
     stop(e.what());
     throw WritesStopped(e.what());
   }
@@ -480,9 +507,10 @@ void Collection::sync() {
 }
 
 // The log and the index may differ, or the log and the disk. Only opening the collection again can
-// tell.
+// tell. Without wal_ nothing can be written, so callers reset it before they do anything that could
+// fail, such as making the string for `reason`.
 void Collection::stop(const std::string& reason) {
-  wal_.reset();  // first, because it can't fail
+  assert(wal_ == nullptr);
   std::deque<std::unique_ptr<Pending>> waiting;
   {
     const std::scoped_lock lock(mutex_);
@@ -538,11 +566,18 @@ void Collection::take_snapshot() {
   index_->save(directory_ / snapshot_name(lsn));
   snapshot_lsn_ = lsn;
   points_since_snapshot_ = 0;
-  delete_old_files();
+  try {
+    delete_old_files();
+  } catch (const IoError& e) {  // the snapshot is good, and the next one tries again
+    log(std::format("old files are still there: {}", e.what()));
+  }
   log(std::format("snapshot {}: done", lsn));
 }
 
 void Collection::start_segment(std::uint64_t lsn) {
+  // Writes are stopped, whatever fails here, unless it is certain that the old segment is still
+  // the last one.
+  std::unique_ptr<WalWriter> old = std::exchange(wal_, nullptr);
   try {
     write_segment(directory_, lsn, {}, ops_);
     wal_ = std::make_unique<WalWriter>(directory_, lsn, ops_);
@@ -553,7 +588,8 @@ void Collection::start_segment(std::uint64_t lsn) {
       stop(e.what());
       throw WritesStopped(e.what());
     }
-    throw;  // nothing changed: go on with the segment there is
+    wal_ = std::move(old);
+    throw;
   }
 }
 
