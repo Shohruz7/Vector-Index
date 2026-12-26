@@ -1,7 +1,7 @@
 # 0006. Filtered search: two strategies, a planner and the tag index
 
-Status: proposed
-Date: 2026-12-25
+Status: accepted
+Date: 2026-12-25 (accepted by the human the same day)
 
 ## Context
 M9b adds tags and `search_filtered`. SPEC §6.6 names three strategies, a planner that picks one, and Roaring bitmaps. This ADR decides which strategies to keep, how to choose between them, and how tags are stored.
@@ -92,7 +92,7 @@ The constant 12 was chosen on the 10K and 100K rows; the 1M row ([`planner-1m.tx
   - filters that match many vectors far from the query cost up to twice the scan;
   - each filtered search builds a bitmap of `capacity / 8` bytes (125 KB at 1M) and touches every id in the lists it uses. **This time isn't in the distance counts and hasn't been measured;**
   - a tag that is different for every vector costs one small list per vector.
-- If accepted, these change before any code: SPEC §5 (architecture box), §6.6 and §12.5 (no post-filter curve), and in `docs/tasks/M9.md` decision 6, the "three strategies" lines and risks 4 and 7.
+- Changed to match, before any code: SPEC §5 (architecture box), §6.6 and §12.5 (no post-filter curve), and in `docs/tasks/M9.md` decision 6, the "three strategies" lines and risks 4 and 7.
 - Revisit if:
   - the §12.5 benchmark shows that a distance in a scan costs much less time than one in a traversal. It reads memory more predictably, which would call for a larger constant;
   - building the bitmap shows up in profiles;

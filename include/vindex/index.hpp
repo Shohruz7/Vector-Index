@@ -146,7 +146,7 @@ class Index {
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
   /// on a value add() would reject. While inserts run, a vector still being inserted may
   /// or may not be returned, and a finished one may be missed for a moment; whatever is returned is
-  /// complete and its distance correct. If vectors are removed meanwhile, fewer may be returned.
+  /// complete and its distance correct. If a result is removed meanwhile, the search runs again.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
 

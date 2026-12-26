@@ -94,10 +94,10 @@ Reference: Malkov & Yashunin, "Efficient and robust approximate nearest neighbor
                                       │
  ┌──────────────┬─────────────────────┼────────────────────┬──────────────────┬─────────────────┐
  │ graph/       │ storage/            │ distance/          │ quant/           │ filter/         │
- │ levels,      │ aligned contiguous  │ scalar, AVX2,      │ int8 scalar      │ bitset/roaring  │
- │ neighbour    │ f32 / int8 slabs;   │ AVX-512, NEON;     │ quantizer,       │ pre-filter,     │
- │ lists, entry │ id ↔ label maps;    │ runtime dispatch   │ asymmetric dist, │ post-filter,    │
- │ point, locks │ tombstone bitset    │ (once, at init)    │ re-rank          │ brute fallback  │
+ │ levels,      │ aligned contiguous  │ scalar, AVX2,      │ int8 scalar      │ tag lists and   │
+ │ neighbour    │ f32 / int8 slabs;   │ AVX-512, NEON;     │ quantizer,       │ bitmaps, exact  │
+ │ lists, entry │ id ↔ label maps;    │ runtime dispatch   │ asymmetric dist, │ scan, planner   │
+ │ point, locks │ tombstone bitset    │ (once, at init)    │ re-rank          │                 │
  └──────────────┴─────────────────────┴────────────────────┴──────────────────┴─────────────────┘
                                       │
                           persist/: file format, mmap, atomic write
@@ -146,12 +146,12 @@ ADR 0005 has the rules.
 - **Compaction** rebuilds the live vectors into a new index, which the caller swaps in. The library reports the number of removed vectors; when to compact (default 20%) is the server's policy (M11). Measure recall before/after heavy deletes.
 
 ### 6.6 Filtered search (`filter/`)
-- Metadata: a small typed key/value per vector (`uint64_t` tags, strings via an interned dictionary); predicates compile to a **Roaring bitmap** of allowed ids.
-- **Strategies:**
-  - **Pre-filter in traversal:** only add allowed nodes to results, but still traverse disallowed nodes for connectivity, up to a hop budget.
-  - **Post-filter:** search with `ef × 1/selectivity` (capped) and drop disallowed results.
-  - **Brute-force fallback:** when allowed count < threshold (e.g. 2% or < 10K ids), scan allowed ids exactly with SIMD.
-- An adaptive planner picks the strategy from the estimated selectivity. Benchmark all three across selectivities (§12.5); the crossover plot is the deliverable.
+- Metadata: a small typed key/value per vector (`uint64_t` tags, strings via an interned dictionary); per key/value pair the index keeps a list of ids, or a bitmap once that is smaller. A filter compiles to a bitmap of allowed ids. ADR 0006.
+- **Two strategies:**
+  - **Traversal:** only add allowed nodes to results, but still traverse disallowed nodes for connectivity.
+  - **Scan:** compute the distance to every allowed id, exactly, with SIMD.
+- **Planner:** with `m` allowed ids out of `n`, scan if `m² ≤ 12 · ef · n`. Otherwise traverse with a budget of `m` distances, and scan if it runs out. Post-filtering was dropped: it never needed fewer distances than the traversal.
+- Benchmark both across selectivities (§12.5); the crossover plot is the deliverable.
 
 ### 6.7 On-disk format (`persist/`)
 ADR 0007 has the exact bytes and rules. Version 1:
@@ -296,7 +296,7 @@ Fixed instances (§8.1), single-thread unless noted, warm cache, 3 runs, report 
 - Each row: QPS at fixed recall, and the explanation from `stats()` (distance computations per query, cache misses via `perf stat` on Linux)
 
 ### 12.5 Filtered search
-- Random tag with selectivity 50%, 10%, 2%, 0.5%; recall and QPS for pre-filter, post-filter, brute-force, and the adaptive planner. Plot the crossovers.
+- Random tag with selectivity 50%, 10%, 2%, 0.5%; recall and QPS for the traversal, the scan and the planner. Plot the crossovers.
 
 ### 12.6 Server (supporting)
 - Upsert throughput in `durable` vs. `fast` WAL mode (group-commit window sweep)
@@ -343,7 +343,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 | M6 | Concurrency | Parallel build, concurrent search during insert, stress tests clean under TSan |
 | M7 | Quantization + re-rank | int8 kernels and modes; §12.3 results |
 | M8 | Persistence | File format, atomic save, CRCs, mmap load, corruption tests, loader fuzz target |
-| M9 | Deletes + filtered search | Tombstones, compaction, Roaring filters, adaptive planner. The §12.5 benchmark is deferred (2026-12-25) |
+| M9 | Deletes + filtered search | Tombstones, compaction, tag filters, adaptive planner. The §12.5 benchmark is deferred (2026-12-25) |
 | M10 | Python bindings + wheels + RAG demo | nanobind + cibuildwheel matrix; NumPy API; harness can use the bindings; `examples/rag_demo.py` (embed a small document set with a local embedding model, index, answer questions) |
 | M11 | Server + WAL + snapshots | HTTP API, WAL with group commit, snapshots (local + S3), recovery, crash harness |
 | M12 | Cloud bench infra + final runs | CDK BenchStack, `bench/cloud.py`, full matrix on c7i + c7g, results committed |

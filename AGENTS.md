@@ -44,7 +44,7 @@ src/
   distance/   scalar, AVX2, AVX-512, NEON kernels (one .cpp per target) + runtime dispatch (raw pointers + intrinsics allowed)
   quant/      int8 scalar quantizer, re-rank
   persist/    save/load, mmap (raw pointers allowed)
-  filter/     pre-filter and post-filter strategies
+  filter/     tag index, filters and the planner (scan or traversal)
   data/       fvecs/ivecs/HDF5 loaders, ground truth, recall@k
 tools/vindex_bench.cpp   CLI: load dataset, build, sweep ef, write JSON (used by bench/)
 tests/        GoogleTest + RapidCheck tests
