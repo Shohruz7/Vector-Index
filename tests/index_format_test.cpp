@@ -31,8 +31,9 @@ using vindex::persist::Section;
 using vindex::persist::SectionId;
 
 /// 5 vectors of 20 dims, M = 3, levels summing to 2.
-Header example(bool int8) {
-  Header h{.dims = 20,
+Header example(bool int8, std::uint32_t version = 2) {
+  Header h{.version = version,
+           .dims = 20,
            .m = 3,
            .ef_construction = 40,
            .capacity = 9,
@@ -80,10 +81,13 @@ TEST(IndexFormat, SectionsAreAlignedAndInOrder) {
       {.id = SectionId::upper, .crc = 4000, .offset = 5248, .length = 32},
       {.id = SectionId::levels, .crc = 5000, .offset = 5312, .length = 5},
       {.id = SectionId::parents, .crc = 6000, .offset = 5376, .length = 20},
-      {.id = SectionId::labels, .crc = 7000, .offset = 5440, .length = 40}};
+      {.id = SectionId::labels, .crc = 7000, .offset = 5440, .length = 40},
+      {.id = SectionId::tombstones, .crc = 8000, .offset = 5504, .length = 8}};
   EXPECT_EQ(h.sections, want);
-  EXPECT_EQ(h.file_size, 5480U);
-  EXPECT_EQ(example(false).sections.size(), 6U);  // no codes
+  EXPECT_EQ(h.file_size, 5512U);
+  EXPECT_EQ(example(false).sections.size(), 7U);  // no codes
+  EXPECT_EQ(example(true, 1).sections, std::vector<Section>(want.begin(), want.end() - 1));
+  EXPECT_EQ(example(true, 1).file_size, 5480U);
 }
 
 TEST(IndexFormat, EveryFieldIsWhereTheAdrSaysItIs) {
@@ -93,8 +97,8 @@ TEST(IndexFormat, EveryFieldIsWhereTheAdrSaysItIs) {
   EXPECT_EQ(get<char>(bytes, 1), 'I');
   EXPECT_EQ(get<char>(bytes, 2), 'D');
   EXPECT_EQ(get<char>(bytes, 3), 'X');
-  EXPECT_EQ(get<std::uint32_t>(bytes, 4), 1U);
-  EXPECT_EQ(get<std::uint64_t>(bytes, 8), 5480U);
+  EXPECT_EQ(get<std::uint32_t>(bytes, 4), 2U);
+  EXPECT_EQ(get<std::uint64_t>(bytes, 8), 5512U);
   EXPECT_EQ(get<std::uint64_t>(bytes, 16), 20U);
   EXPECT_EQ(get<std::uint64_t>(bytes, 24), 3U);
   EXPECT_EQ(get<std::uint64_t>(bytes, 32), 40U);
@@ -106,7 +110,7 @@ TEST(IndexFormat, EveryFieldIsWhereTheAdrSaysItIs) {
   EXPECT_EQ(get<std::uint8_t>(bytes, 76), 1U);
   EXPECT_EQ(get<std::uint8_t>(bytes, 77), 1U);
   EXPECT_EQ(get<float>(bytes, 80), 0.5F);
-  EXPECT_EQ(get<std::uint32_t>(bytes, 84), 7U);
+  EXPECT_EQ(get<std::uint32_t>(bytes, 84), 8U);
   EXPECT_EQ(get<double>(bytes, 88), -2.25);
   EXPECT_EQ(get<std::uint32_t>(bytes, 96 + 24), 2U);  // second table entry: the codes
   EXPECT_EQ(get<std::uint32_t>(bytes, 96 + 28), 2000U);
@@ -116,9 +120,20 @@ TEST(IndexFormat, EveryFieldIsWhereTheAdrSaysItIs) {
 }
 
 TEST(IndexFormat, HeaderRoundTrip) {
-  for (const bool int8 : {false, true}) {
-    const Header h = example(int8);
-    EXPECT_EQ(decode_header(file_with(h), "x.vidx"), h);
+  for (const std::uint32_t version : {1U, 2U}) {
+    for (const bool int8 : {false, true}) {
+      const Header h = example(int8, version);
+      EXPECT_EQ(decode_header(file_with(h), "x.vidx"), h);
+    }
+  }
+}
+
+TEST(IndexFormat, TheVersionDecidesWhetherThereAreTombstones) {
+  for (const std::uint32_t version : {1U, 2U}) {
+    auto file = file_with(example(false, version));
+    put(std::span(file), 4, 3 - version);
+    put(std::span(file), 4092, crc32c(std::span<const std::byte>(file).first(4092)));
+    EXPECT_NE(error_of(file).find("sections, expected"), std::string::npos) << error_of(file);
   }
 }
 
@@ -132,8 +147,8 @@ TEST(IndexFormat, OverflowingSizesAreRejected) {
 
 TEST(IndexFormat, OldAndNewVersionsAreNamedBeforeTheChecksum) {
   auto file = file_with(example(false));
-  put(std::span(file), 4, std::uint32_t{2});  // the checksum is now wrong too
-  EXPECT_NE(error_of(file).find("version 2"), std::string::npos) << error_of(file);
+  put(std::span(file), 4, std::uint32_t{3});  // the checksum is now wrong too
+  EXPECT_NE(error_of(file).find("version 3"), std::string::npos) << error_of(file);
   EXPECT_NE(error_of(file).find("newer"), std::string::npos) << error_of(file);
   put(std::span(file), 4, std::uint32_t{0});
   EXPECT_NE(error_of(file).find("version 0"), std::string::npos) << error_of(file);
@@ -188,7 +203,7 @@ INSTANTIATE_TEST_SUITE_P(
                   "offset"},
         BadHeader{"SectionCount", false, set(84, std::uint32_t{5}), "sections"},
         BadHeader{"SectionCountHuge", false, set(84, ~std::uint32_t{0}), "fit"},
-        BadHeader{"UnknownSection", false, set(96, std::uint32_t{8}), "unknown section id 8"},
+        BadHeader{"UnknownSection", false, set(96, std::uint32_t{9}), "unknown section id 9"},
         BadHeader{"SectionOffset", false, set(96 + 8, std::uint64_t{4160}), "'vectors'"},
         BadHeader{"UpperNotWholeBlocks", false, set(96 + (2 * 24) + 16, std::uint64_t{33}),
                   "'upper layers'"},

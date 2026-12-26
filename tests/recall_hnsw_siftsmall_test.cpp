@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,9 +32,19 @@
 #include "quant/scalar_quantizer.hpp"
 #include "temp_dir.hpp"
 #include "test_data.hpp"
+#include "vindex/brute_force.hpp"
 #include "vindex/data.hpp"
 #include "vindex/index.hpp"
 #include "vindex/recall.hpp"
+
+// gcc defines a macro, clang has a feature test.
+#ifdef __SANITIZE_THREAD__
+#define VINDEX_TSAN
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define VINDEX_TSAN
+#endif
+#endif
 
 namespace {
 
@@ -201,6 +212,106 @@ TEST(RecallHnswSiftsmall, RecallAt10AtLeast095) {
             "");
   EXPECT_GE(recall_at(index, queries, gt, 64, 50), f32_at_64 - 0.005);
   EXPECT_GE(recall_at(index, queries, gt, 128, 50), f32_at_128 - 0.005);
+}
+
+// M9: recall and work per query after removals, before and after compaction (ADR 0005). Prints the
+// table in docs/progress/M9-deletes-filters/results.md.
+TEST(RecallHnswSiftsmall, RemovalsAndCompactionKeepRecall) {
+#ifndef NDEBUG
+  GTEST_SKIP() << "unoptimised build; runs in the release build";
+#endif
+#ifdef VINDEX_TSAN
+  GTEST_SKIP() << "one thread only, and two minutes under TSan; runs in the release build";
+#endif
+  const fs::path dir = vindex::test::data_dir() / "siftsmall";
+  if (const auto why = missing_siftsmall(dir)) {
+    GTEST_SKIP() << *why;
+  }
+  const auto base = vindex::load_fvecs(dir / "siftsmall_base.fvecs", 128);
+  const auto queries = vindex::load_fvecs(dir / "siftsmall_query.fvecs", 128);
+  const std::size_t n = base.rows();
+  const vindex::IndexParams params{
+      .dims = 128, .m = 16, .ef_construction = 200, .capacity = n, .seed = 100};
+  constexpr std::array<std::size_t, 3> efs{16, 32, 64};
+
+  // Recall@10 at each ef, and the mean number of distances per query.
+  const auto report = [&](const std::string& name, const vindex::Index& index,
+                          const std::vector<std::uint32_t>& live) {
+    vindex::Matrix<float> rows(live.size(), 128);
+    for (std::size_t i = 0; i < live.size(); ++i) {
+      std::ranges::copy(base.row(live[i]), rows.row(i).begin());
+    }
+    auto truth = vindex::brute_force_knn(rows, queries, 10, vindex::Metric::l2, 4).ids;
+    for (std::size_t q = 0; q < queries.rows(); ++q) {
+      for (std::uint32_t& id : truth.row(q)) {
+        id = live[id];
+      }
+    }
+    std::array<double, efs.size()> recall{};
+    std::string line = std::format("[{}]", name);
+    for (std::size_t e = 0; e < efs.size(); ++e) {
+      recall[e] = recall_at(index, queries, truth, efs[e]);
+      std::size_t distances = 0;
+      for (std::size_t q = 0; q < queries.rows(); ++q) {
+        distances +=
+            index.search_with_stats(queries.row(q), 10, efs[e]).stats.distance_computations;
+      }
+      line += std::format(" ef={}: {:.3f} ({} distances)", efs[e], recall[e],
+                          distances / queries.rows());
+    }
+    std::cout << line << '\n';
+    return recall;
+  };
+
+  // One thread everywhere, so the numbers are the same on every run.
+  vindex::Index index(params);
+  index.add_batch(base);
+  std::vector<std::uint32_t> live(n);
+  std::iota(live.begin(), live.end(), 0U);
+  (void)report("nothing removed", index, live);
+  for (const std::size_t percent : {10U, 20U, 50U}) {
+    // Spreads the removed ids evenly. Each step also removes what the one before did.
+    std::erase_if(live, [&](std::uint32_t id) {
+      const bool out = id * 19ULL % 100 < percent;
+      index.remove(out ? id : vindex::no_label);
+      return out;
+    });
+    ASSERT_EQ(index.size(), live.size());
+    ASSERT_EQ(live.size(), n / 100 * (100 - percent));
+    const vindex::Index compact = index.compacted();
+    vindex::Index fresh(params);
+    for (const std::uint32_t id : live) {
+      fresh.add(base.row(id), id);
+    }
+    EXPECT_EQ(graph_digest(vindex::IndexInternals::graph(compact)),
+              graph_digest(vindex::IndexInternals::graph(fresh)));
+    const auto before = report(std::format("{}% removed", percent), index, live);
+    const auto after = report(std::format("{}% removed, compacted", percent), compact, live);
+    for (std::size_t e = 0; e < efs.size(); ++e) {
+      EXPECT_GE(before[e], after[e] - 0.01) << percent << "% ef " << efs[e];
+    }
+  }
+
+  // New vectors link to removed ones: the first half is removed before the second half is added.
+  vindex::Index churned(params);
+  vindex::Index fresh(params);
+  live.clear();
+  for (std::uint32_t id = 0; id < n / 2; ++id) {
+    churned.add(base.row(id), id);
+  }
+  for (std::uint32_t id = 0; id < n / 2; ++id) {
+    churned.remove(id);
+  }
+  for (auto id = static_cast<std::uint32_t>(n / 2); id < n; ++id) {
+    churned.add(base.row(id), id);
+    fresh.add(base.row(id), id);
+    live.push_back(id);
+  }
+  const auto after = report("second half added after the first was removed", churned, live);
+  const auto rebuilt = report("second half alone", fresh, live);
+  for (std::size_t e = 0; e < efs.size(); ++e) {
+    EXPECT_GE(after[e], rebuilt[e] - 0.01) << "ef " << efs[e];
+  }
 }
 
 // M6: timing changes the graph a parallel build makes, but not how good it is.

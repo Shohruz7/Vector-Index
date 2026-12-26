@@ -1,10 +1,10 @@
 #pragma once
 
 // The public HNSW index (SPEC §5). Any number of threads may use one Index at once,
-// in any mix of calls: searches never wait for inserts, add() calls run side by side, and
-// add_batch() waits for other writers and keeps them out until it returns (ADR 0003). Threads that
-// call add() without a pause can keep add_batch() waiting. Only quantize(), moving, assigning and
-// destroying an Index need it to be unused.
+// in any mix of calls: searches never wait for writers, add() and remove() calls run side by side,
+// and add_batch() waits for other writers and keeps them out until it returns (ADR 0003). Threads
+// that call add() without a pause can keep add_batch() waiting. Only quantize(), moving, assigning
+// and destroying an Index need it to be unused.
 //
 // Once built, an Index can be quantized (ADR 0004): searches then walk int8 codes and can re-rank
 // with exact f32 distances, and the index becomes read-only.
@@ -53,11 +53,12 @@ struct SearchResult {
 /// nothing for them.
 struct IndexStats {
   std::size_t size = 0;
-  std::size_t top_level = 0;  // 0 for an empty index
+  std::size_t top_level = 0;  // of the graph, removed vectors included; 0 if it has none
   /// Inserts whose parent came from the full-scan fallback instead of the candidate list
   /// (ADR 0012); each one cost an O(size * dims) scan.
   std::size_t parent_fallbacks = 0;
-  /// level_counts[l] = number of vectors whose top layer is l; sums to size.
+  /// level_counts[l] = number of vectors whose top layer is l, removed ones included, since they
+  /// stay in the graph; sums to size + removed().
   std::vector<std::size_t> level_counts;
 };
 
@@ -75,11 +76,11 @@ struct SearchStats {
 };
 
 /// Bytes held by an Index's main components (Index::memory). Not included: labels, the label map,
-/// the graph's tree and level arrays, and search scratch.
+/// the marks of removed vectors, the graph's tree and level arrays, and search scratch.
 struct IndexMemory {
   std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 if the vectors are in a file
   std::size_t f32_file_bytes = 0;  // mapped from a file: quantized, or from open_mmap()
-  std::size_t code_bytes = 0;      // size x padded int8 row; 0 before quantize()
+  std::size_t code_bytes = 0;      // (size + removed) x padded int8 row; 0 before quantize()
   std::size_t link_bytes = 0;      // neighbour lists
 };
 
@@ -107,23 +108,45 @@ class Index {
   /// one slot of capacity. A label counts as taken while its own add() is still running.
   void add(std::span<const float> vector, std::uint64_t label);
 
-  /// Adds every row of `vectors` with labels size(), size() + 1, ... (in row order). All checks
+  /// Adds every row of `vectors` with labels n, n + 1, ... (in row order), where n is size() +
+  /// removed(). After compacted(), those labels can be in use: then this throws. All checks
   /// run before the first insert, so on InvalidArgument nothing was added. On any other exception
   /// (out of memory, or a thread that can't start), the rows inserted so far stay. With one thread
   /// those are the first rows; with more they can be any of them, so labels may have gaps. To
-  /// finish the batch, add() each row with the label it would have had (the size() before the call
-  /// plus its row number) and ignore the duplicate-label errors.
+  /// finish the batch, add() each row with the label it would have had (n plus
+  /// its row number) and ignore the duplicate-label errors.
   ///
   /// With threads > 1 the calling thread and threads - 1 others share the work. The graph then
   /// depends on their timing, so it differs from run to run.
   void add_batch(const Matrix<float>& vectors, std::size_t threads = 1);
+
+  /// Removes the vector with this label. Returns false, and changes nothing, if there is none, or
+  /// if the add() that inserts it has not got far enough yet. No search that starts afterwards
+  /// returns the vector, and its label can be used again at once.
+  ///
+  /// The vector is only marked (ADR 0005). It keeps its slot of capacity, and searches still pass
+  /// through it, so many removed vectors make searches slower: see compacted().
+  ///
+  /// Throws InvalidArgument if the index is quantized or from open_mmap(), which are read-only.
+  bool remove(std::uint64_t label);
+
+  /// A new index with the same parameters and only the vectors that were not removed, under their
+  /// labels. This is a full build, and needs the memory of a second index. With one thread the
+  /// result is the index you get by adding only those vectors, in the same order.
+  ///
+  /// This index doesn't change, and searches on it continue. Writers wait, and then still write to
+  /// *this* index: hold them back, or repeat their writes, until the new index has replaced it.
+  ///
+  /// Throws InvalidArgument (threads == 0, or a read-only index), std::bad_alloc, or
+  /// std::system_error if a thread can't start.
+  [[nodiscard]] Index compacted(std::size_t threads = 1) const;
 
   /// The min(k, size()) nearest vectors to `query`, closest first; ties break by insertion order
   /// (in a parallel batch, the order in which the threads took the rows).
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
   /// on a value add() would reject. While inserts run, a vector still being inserted may
   /// or may not be returned, and a finished one may be missed for a moment; whatever is returned is
-  /// complete and its distance correct.
+  /// complete and its distance correct. If vectors are removed meanwhile, fewer may be returned.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
 
@@ -144,8 +167,9 @@ class Index {
   /// disk until the Index is destroyed. Don't choose a directory kept in RAM (/tmp on some
   /// Linux systems), which would save nothing. Needs the index to be otherwise unused, like a move.
   ///
-  /// Afterwards add() and add_batch() throw InvalidArgument, and searches use the codes: see the
-  /// rerank_k overloads. Peak memory rises by the codes while this runs.
+  /// Afterwards add(), add_batch(), remove() and compacted() throw InvalidArgument, and searches
+  /// use the codes: see the rerank_k overloads. Vectors removed before stay removed. Peak memory
+  /// rises by the codes while this runs.
   ///
   /// Throws InvalidArgument (empty index, already quantized, more than 33286 dims), IoError (the
   /// path exists, or the file can't be written or mapped) or std::bad_alloc. Whatever it throws,
@@ -202,17 +226,21 @@ class Index {
   /// If the f32 vectors in the file are damaged, searches may return wrong neighbours and
   /// distances (never NaN), and save() throws. load() checks a file completely.
   ///
-  /// The index is read-only: add(), add_batch() and quantize() throw InvalidArgument. As with a
+  /// The index is read-only: add(), add_batch(), remove(), compacted() and quantize() throw
+  /// InvalidArgument. As with a
   /// quantized index from load(), other programs must not change the file while the index exists;
   /// replacing it is fine.
   ///
   /// Throws what load() throws.
   [[nodiscard]] static Index open_mmap(const std::filesystem::path& path);
 
-  /// Waits for add() and add_batch() calls in progress.
+  /// Waits for add(), add_batch() and remove() calls in progress.
   [[nodiscard]] IndexMemory memory() const;
 
+  /// Vectors that searches can return: not the removed ones.
   [[nodiscard]] std::size_t size() const noexcept;
+  /// Removed vectors, which still use capacity. 0 in a new or compacted index.
+  [[nodiscard]] std::size_t removed() const noexcept;
   [[nodiscard]] std::size_t capacity() const noexcept;
   [[nodiscard]] std::size_t dims() const noexcept;
   [[nodiscard]] Metric metric() const noexcept;

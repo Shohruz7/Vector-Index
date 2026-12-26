@@ -6,6 +6,7 @@
 //  - M4: whether search_layer prefetches neighbour vectors (PrefetchPolicy). Default: NoPrefetch.
 //  - M4: per-search counters (SearchStatsPolicy), a parameter of the search *functions*, not of
 //    the graph, so plain search() is compiled with NoStats and contains no counting code.
+//  - M9: which nodes a search may return (AcceptPolicy), also a parameter of the search functions.
 // Every non-default implementation must give identical results (tests/hnsw_variants_test.cpp).
 //
 // The concepts require exactly the operations HnswGraph uses, nothing more, so every required
@@ -158,6 +159,19 @@ struct SearchCounters {
   }
 };
 
+// ---- which nodes may be results (M9, ADR 0005) --------------------------------------------------
+
+/// accept(id): whether a search may return the node. It walks through the others all the same.
+template <class A>
+concept AcceptPolicy = requires(const A& accept, std::uint32_t id) {
+  { accept(id) } noexcept -> std::same_as<bool>;
+};
+
+struct AcceptAll {
+  constexpr bool operator()(std::uint32_t /*id*/) const noexcept { return true; }
+};
+
+static_assert(AcceptPolicy<AcceptAll>);
 static_assert(SearchStatsPolicy<NoStats> && SearchStatsPolicy<SearchCounters>);
 static_assert(PrefetchPolicy<NoPrefetch> && PrefetchPolicy<NextNeighborPrefetch> &&
               PrefetchPolicy<AllNeighborsPrefetch>);

@@ -1,6 +1,10 @@
 # Progress: Vector-Index
 
-**Active tasks:** none.
+**Active tasks:** one (rules in `AGENTS.md`, "Parallel worktrees").
+
+| Task | Worktree | Branch | Scope for now |
+|---|---|---|---|
+| **M9** (Tier 3) | `../Vector-Index-M9` | `task/M9-deletes-filters` | M9a (remove, compaction, file version 2) is done and waits for its PR; then M9b, tags and filters ([task](tasks/M9.md)) |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -20,7 +24,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M8** (2026-12-25, PRs #21 and #22 merged): `save`, `load` and read-only `open_mmap` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, loader fuzzing in CI, Python `save`/`load`. SIFT1M cold start to the first result: 0.578 s mapped against 1.160 s loaded; Mac, indicative (`bench/results/startup-sift1m-20261225-1ebbf82.json`). See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 
 ## Next
-1. **M9** (deletes and filtered search): brings file format version 2. Then M11, which also maps the links.
+1. **M9b** (tags, filters, planner), after M9a's PR. It needs ADR 0006 and finishes file format version 2. Then M11, which also maps the links.
 2. **M12b**, the paid cloud runs: siftsmall smoke runs first, then the SIFT1M sessions, the citable ablation, the int8 and build-scaling extras, and the ADR 0001 default decision. Each run needs approval; see the [runbook](runbooks/cloud-bench.md) and [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
@@ -54,6 +58,8 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-23 | `quantize()` refuses a path that exists; on a quantized index the 3-argument `search()` does not re-rank | — ([M7 decisions](progress/M7-quantization/decisions.md)) |
 | 2026-12-24 | M8: `load()` checks everything; `open_mmap()` skips only the f32 rows' checksum, maps only those rows and is read-only. Format version 1 has no tombstones or metadata; M9 adds them as version 2, and readers reject newer versions | [0007](adr/0007-on-disk-format.md) (accepted) |
 | 2026-12-25 | M11 also maps the links, because a cold SIFT1M start with only the f32 rows mapped takes 0.578 s to the first result (Mac, indicative, `bench/results/startup-sift1m-20261225-1ebbf82.json`). The file format allows it. To settle in M11's plan: today every link is read and checked at open, and an unchecked link can cause an out-of-bounds read, so ADR 0007 needs an amendment first | [0007](adr/0007-on-disk-format.md) |
+| 2026-12-25 | M9: tombstones, and compaction by rebuilding into a new index that the caller swaps in. `size()` counts live vectors. File version 2 is frozen when M9b merges | [0005](adr/0005-delete-strategy.md) (accepted), [0007](adr/0007-on-disk-format.md) (Amendment 1) |
+| 2026-12-25 | M9 is two parts. The SIFT1M filter benchmark (§12.5) is deferred, so the planner compares distance counts, not times | — ([`tasks/M9.md`](tasks/M9.md)) |
 
 ## Open questions for the human
 - **M7:** re-ranking 20 matched f32 on SIFT1M. ADR 0004's suggestion stays 50 as margin; lower it after more datasets? (Assumed: keep 50.)
@@ -63,6 +69,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - CI lint takes 11–21 min (clang-tidy over 8 graph instantiations). Worth caching clang-tidy results in CI?
 
 ## Later / ideas (not in scope yet)
+- The §12.5 filter benchmark: SIFT1M, four selectivities, crossover plot (dropped from M9)
 - int8 in the Python bindings: M10 and M7 are both merged, and the bindings don't expose it yet (`quantize()` and `rerank_k`; SPEC §6.9 calls it `quant`)
 - README: building from source on a Mac needs a newer compiler than AppleClang 17, which hides `std::jthread` (21 works); say so in Setup
 - FAISS's M3b lead: look at memory access next (prefetch, layout), not arithmetic

@@ -1,7 +1,7 @@
 #pragma once
 
-// The bytes of an index file, version 1 (ADR 0007): the header, and where every section goes. Pure
-// functions on memory; index_file.hpp does the reading and writing.
+// The bytes of an index file, versions 1 and 2 (ADR 0007): the header, and where every section
+// goes. Pure functions on memory; index_file.hpp does the reading and writing.
 
 #include <array>
 #include <bit>
@@ -21,7 +21,8 @@ namespace vindex::persist {
 static_assert(std::endian::native == std::endian::little,
               "index files are little-endian and their rows are used in place");
 
-inline constexpr std::uint32_t format_version = 1;
+/// The version that is written. Older ones can still be read.
+inline constexpr std::uint32_t format_version = 2;
 inline constexpr std::size_t header_bytes = 4096;
 /// Every section starts at a multiple of this, and rows are padded to it.
 inline constexpr std::size_t section_alignment = 64;
@@ -38,6 +39,7 @@ enum class SectionId : std::uint32_t {
   levels = 5,
   parents = 6,
   labels = 7,
+  tombstones = 8,  // since version 2
 };
 [[nodiscard]] std::string_view to_string(SectionId id) noexcept;
 
@@ -50,6 +52,7 @@ struct Section {
 };
 
 struct Header {
+  std::uint32_t version = format_version;
   std::uint64_t file_size = 0;
   std::uint64_t dims = 0;
   std::uint64_t m = 0;
@@ -97,8 +100,8 @@ struct Layout {
   std::vector<Section> sections;  // CRCs are 0
   std::uint64_t file_size = 0;
 };
-/// Where the sections of an index with h's dims, m, count and encoding go. `level_sum` is the sum
-/// of all node levels. nullopt if a size overflows 64 bits.
+/// Where the sections of an index with h's version, dims, m, count and encoding go. `level_sum` is
+/// the sum of all node levels. nullopt if a size overflows 64 bits.
 [[nodiscard]] std::optional<Layout> layout(const Header& h, std::uint64_t level_sum);
 
 /// The header's bytes, checksum included.

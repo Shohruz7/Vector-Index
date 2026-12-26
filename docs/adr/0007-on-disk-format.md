@@ -150,3 +150,15 @@ Saving an index whose f32 rows are mapped from an index file compares their CRC 
   A: A checksum proves the bytes haven't changed since they were written, not that they make sense. A file with a neighbour id past the end and a correct checksum would make search read out of bounds. So the loader checks everything the search and insert code takes for granted, and a fuzzer attacks those checks past the checksums.
 - **Q: How can an index open quickly if you verify everything?**
   A: It can't, so there are two calls. `load()` reads and checks the whole file. `open_mmap()` checks everything except the f32 rows, which are most of the file, and maps those; damaged rows can then cost accuracy but not memory safety.
+
+## Amendment 1 (M9, 2026-12-25): version 2
+Version 2 is version 1 with one more section after the labels, always present:
+
+| Id | Content | Length in bytes |
+|---|---|---|
+| 8 | tombstones: bit `id % 64` of the u64 at index `id / 64` is set if the vector was removed (ADR 0005) | ⌈count / 64⌉ × 8 |
+
+- **Extra checks:** a tombstone is only on an id in use and not a gap, and bits past the last id are zero. Labels must be unique among vectors that are not removed; a removed one keeps its old label, which may be in use again.
+- **`open_mmap()`** reads and checks this section like the others.
+- **Version 1 files still load,** as an index without removals. The writer always writes version 2.
+- **Version 2 is frozen when M9b merges,** not M9a: M9b adds the tags to it. This is an exception to the rule above. There has been no release, so no version 2 file from in between needs to stay readable. Tags are stored as plain sorted id lists, not in CRoaring's own format, so that the loader can check them like everything else.

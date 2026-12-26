@@ -208,6 +208,14 @@ struct SpyGraph : vindex::DefaultGraph {
                                               Stats& stats) const {
     return DefaultGraph::search(q, k, ef, codes, stats);
   }
+  // Once vectors have been removed: counting is still only for search_with_stats.
+  template <class Rows, class Stats, class Accept>
+  [[nodiscard]] std::vector<Candidate> search(vindex::graph::RowOf<Rows> q, std::size_t k,
+                                              std::size_t ef, const Rows& vectors, Stats& stats,
+                                              const Accept& accept) const {
+    ++(std::same_as<Stats, SearchCounters> ? counting : plain);
+    return DefaultGraph::search(q, k, ef, vectors, stats, accept);
+  }
 };
 
 TEST(PlainSearchPath, IndexSearchNeverCounts) {
@@ -231,6 +239,12 @@ TEST(PlainSearchPath, IndexSearchNeverCounts) {
   EXPECT_EQ(SpyGraph::plain, 4);
   EXPECT_EQ(SpyGraph::counting, 1);
   EXPECT_EQ(r.neighbors.front().label, 1U);
+  index.remove(1);
+  EXPECT_EQ(index.search(q, 1, 4).front().label, 2U);
+  EXPECT_EQ(SpyGraph::plain, 5);
+  EXPECT_EQ(SpyGraph::counting, 1);
+  EXPECT_EQ(index.search_with_stats(q, 1, 4).neighbors.front().label, 2U);
+  EXPECT_EQ(SpyGraph::counting, 2);
 }
 
 }  // namespace

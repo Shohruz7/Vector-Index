@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 
 #include "vindex/matrix.hpp"
@@ -17,8 +18,10 @@ class ScalarQuantizer {
   /// Learns the scale from the first `count` rows (an index's Matrix has unused capacity rows),
   /// which must be finite (and already normalised for cosine). Throws InvalidArgument if
   /// count == 0, count > rows.rows() or rows.dims() > distance::max_i8_dims.
+  /// Rows for which `skip` is true don't affect the scale; their codes may be clamped.
   [[nodiscard]] static ScalarQuantizer train(Metric metric, const Matrix<float>& rows,
-                                             std::size_t count);
+                                             std::size_t count,
+                                             const std::function<bool(std::size_t)>& skip = {});
 
   /// A quantizer train() returned earlier, from its scale() (finite, > 0) and offset() (finite).
   [[nodiscard]] static ScalarQuantizer from_parts(Metric metric, float scale,

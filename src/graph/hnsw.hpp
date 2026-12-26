@@ -283,9 +283,11 @@ class HnswGraph {
 
   /// The same search, reporting its work to `stats` (begin(top_level() + 1) is called first, even
   /// on an empty graph). Results are identical to the three-argument search() for every Stats.
-  template <RowSource Rows, SearchStatsPolicy Stats>
+  /// Returns only nodes that `accept` allows, and max(ef, k) counts only those.
+  template <RowSource Rows, SearchStatsPolicy Stats, AcceptPolicy Accept = AcceptAll>
   [[nodiscard]] std::vector<Candidate> search(RowOf<Rows> q, std::size_t k, std::size_t ef,
-                                              const Rows& vectors, Stats& stats) const {
+                                              const Rows& vectors, Stats& stats,
+                                              const Accept& accept = {}) const {
     const EntryPoint entry = entry_now();
     stats.begin(entry.level + 1);
     if (entry.id == no_entry) {
@@ -297,7 +299,7 @@ class HnswGraph {
       ep = greedy(q, ep, lc, vectors, stats);
     }
     const std::array<Candidate, 1> start{ep};
-    std::vector<Candidate> w = search_layer(q, start, std::max(ef, k), 0, vectors, stats);
+    std::vector<Candidate> w = search_layer(q, start, std::max(ef, k), 0, vectors, stats, accept);
     if (w.size() > k) {
       w.resize(k);
     }
@@ -432,10 +434,12 @@ class HnswGraph {
   // SEARCH-LAYER: candidate min-heap + result max-heap bounded by ef. Stops when the closest
   // candidate is farther than the farthest result and the result is full (hnswlib's rule), so
   // with ef >= size() it explores every node reachable on this layer. Returns ascending order.
-  template <RowSource Rows, SearchStatsPolicy Stats>
+  // Nodes that `accept` rejects are expanded like the others but never become results.
+  template <RowSource Rows, SearchStatsPolicy Stats, AcceptPolicy Accept = AcceptAll>
   [[nodiscard]] std::vector<Candidate> search_layer(RowOf<Rows> q, std::span<const Candidate> eps,
                                                     std::size_t ef, std::size_t lc,
-                                                    const Rows& vectors, Stats& stats) const {
+                                                    const Rows& vectors, Stats& stats,
+                                                    const Accept& accept = {}) const {
     const auto lease = visited_pool_.borrow();
     Visited& visited = *lease;
     visited.reset();
@@ -445,9 +449,11 @@ class HnswGraph {
       if (visited.insert(e.second)) {
         stats.visit();
         candidates.push(e);
-        results.push(e);
-        if (results.size() > ef) {
-          results.pop();
+        if (accept(e.second)) {
+          results.push(e);
+          if (results.size() > ef) {
+            results.pop();
+          }
         }
       }
     }
@@ -471,9 +477,11 @@ class HnswGraph {
         const Candidate ce{dist_to(q, e, vectors), e};
         if (results.size() < ef || ce < results.top()) {
           candidates.push(ce);
-          results.push(ce);
-          if (results.size() > ef) {
-            results.pop();
+          if (accept(e)) {
+            results.push(ce);
+            if (results.size() > ef) {
+              results.pop();
+            }
           }
         }
       }

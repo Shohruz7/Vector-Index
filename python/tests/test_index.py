@@ -291,6 +291,79 @@ def test_add_and_search_release_the_gil():
     assert_gil_released(lambda: index.search(x, k=10, ef=100))
 
 
+def test_remove():
+    x = random_vectors(100)
+    index = vindex.Index(DIMS, capacity=103)
+    index.add(x)
+    assert index.remove(np.array([3, 5, 3, 1000])) == 2  # 3 is there only once, 1000 never
+    assert index.remove(np.array([5], np.uint64)) == 0
+    assert index.remove(np.array([], np.int64)) == 0
+    assert (len(index), index.removed) == (98, 2)
+    ids, _ = index.search(x, k=98, ef=100)
+    assert not np.isin(ids, [3, 5, vindex.NO_LABEL]).any()
+
+    index.add(x[3:4], ids=np.array([3]))  # the id is free again
+    assert index.search(x[3:4], k=1, ef=100)[0][0, 0] == 3
+    index.add(x[:1])  # ids=None goes on after 100 vectors and the one just added
+    assert index.remove(np.array([101])) == 1
+    with pytest.raises(vindex.InvalidArgument, match="do not fit .102 of 103 used"):
+        index.add(x[:2])
+
+
+@pytest.mark.parametrize(
+    "ids, error, message",
+    [
+        ([1, 2], TypeError, "ids.*np.asarray"),
+        (None, TypeError, "ids"),
+        (np.arange(2.0), TypeError, "got float64"),
+        (np.arange(4).reshape(2, 2), TypeError, "1-D"),
+        (np.array([1, -1]), vindex.InvalidArgument, "negative"),
+    ],
+)
+def test_remove_errors(ids, error, message):
+    index = vindex.Index(DIMS, capacity=4)
+    index.add(random_vectors(4))
+    with pytest.raises(error, match=message):
+        index.remove(ids)
+    assert len(index) == 4
+
+
+def test_compacted(tmp_path):
+    x = random_vectors(300)
+    index = vindex.Index(DIMS, capacity=300)
+    index.add(x)
+    index.remove(np.arange(0, 300, 3))
+    keep = np.flatnonzero(np.arange(300) % 3)
+    fresh = vindex.Index(DIMS, capacity=300)
+    fresh.add(x[keep], ids=keep)
+    compact = index.compacted()
+    assert (len(compact), compact.removed, index.removed) == (200, 0, 100)
+    for got, want in zip(compact.search(x, k=10, ef=20), fresh.search(x, k=10, ef=20), strict=True):
+        np.testing.assert_array_equal(got, want)
+    assert len(index.compacted(threads=3)) == 200
+    with pytest.raises(vindex.InvalidArgument, match="threads"):
+        index.compacted(threads=0)
+
+    index.save(tmp_path / "a.vidx")
+    assert vindex.Index.load(tmp_path / "a.vidx").removed == 100
+    mapped = vindex.Index.load(tmp_path / "a.vidx", mmap=True)
+    np.testing.assert_array_equal(
+        mapped.search(x, k=10, ef=300)[0], index.search(x, k=10, ef=300)[0]
+    )
+    for call in (lambda: mapped.remove(np.array([1])), mapped.compacted):
+        with pytest.raises(vindex.InvalidArgument, match="read-only"):
+            call()
+
+
+def test_compacted_and_remove_release_the_gil():
+    x = random_vectors(20000, dims=32)
+    index = vindex.Index(32, capacity=len(x))
+    index.add(x, threads=4)
+    assert_gil_released(index.compacted)
+    # The same ids over and over, so that the call takes long enough.
+    assert_gil_released(lambda: index.remove(np.tile(np.arange(20000), 200)))
+
+
 def test_save_and_load_release_the_gil(tmp_path):
     x = random_vectors(4000, dims=8192)  # about 130 MB, so that the calls take long enough
     index = vindex.Index(8192, capacity=len(x), M=2, ef_construction=1)
@@ -386,7 +459,7 @@ def test_load_errors_name_the_path(tmp_path, mmap):
     data = bytearray(damaged.read_bytes())
     data[-1] ^= 1
     damaged.write_bytes(data)
-    with pytest.raises(ValueError, match="damaged.vidx: section 'labels'") as error:
+    with pytest.raises(ValueError, match="damaged.vidx: section 'tombstones'") as error:
         vindex.Index.load(damaged, mmap=mmap)
     assert error.type is vindex.FormatError
 

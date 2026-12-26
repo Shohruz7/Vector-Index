@@ -11,8 +11,8 @@
 
 namespace vindex::quant {
 
-ScalarQuantizer ScalarQuantizer::train(Metric metric, const Matrix<float>& rows,
-                                       std::size_t count) {
+ScalarQuantizer ScalarQuantizer::train(Metric metric, const Matrix<float>& rows, std::size_t count,
+                                       const std::function<bool(std::size_t)>& skip) {
   if (count == 0 || count > rows.rows()) {
     throw InvalidArgument(
         std::format("quantizer: need 1 to {} training rows, got {}", rows.rows(), count));
@@ -24,10 +24,16 @@ ScalarQuantizer ScalarQuantizer::train(Metric metric, const Matrix<float>& rows,
   float lo = std::numeric_limits<float>::max();
   float hi = std::numeric_limits<float>::lowest();
   for (std::size_t i = 0; i < count; ++i) {
+    if (skip && skip(i)) {
+      continue;
+    }
     for (const float x : rows.row(i)) {
       lo = std::min(lo, x);
       hi = std::max(hi, x);
     }
+  }
+  if (lo > hi) {  // every row was skipped
+    lo = hi = 0.0F;
   }
   // In double: hi - lo can exceed FLT_MAX.
   float scale = 0.0F;

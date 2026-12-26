@@ -165,6 +165,8 @@ std::string_view to_string(SectionId id) noexcept {
       return "parents";
     case SectionId::labels:
       return "labels";
+    case SectionId::tombstones:
+      return "tombstones";
   }
   return "unknown";
 }
@@ -200,6 +202,11 @@ std::optional<Layout> layout(const Header& h, std::uint64_t level_sum) {
   add(SectionId::levels, count);
   add(SectionId::parents, count * word);
   add(SectionId::labels, count * sizeof(std::uint64_t));
+  if (h.version >= 2) {
+    // Not (count + 63) / 64, which could overflow.
+    add(SectionId::tombstones,
+        Size((h.count / 64) + (h.count % 64 != 0 ? 1U : 0U)) * sizeof(std::uint64_t));
+  }
   if (!fits) {
     return std::nullopt;
   }
@@ -211,7 +218,7 @@ std::array<std::byte, header_bytes> encode_header(const Header& h) {
   assert(h.sections.size() <= max_sections);
   std::array<std::byte, header_bytes> out{};
   put(out, at_magic, magic);
-  put(out, at_version, format_version);
+  put(out, at_version, h.version);
   put(out, at_file_size, h.file_size);
   put(out, at_dims, h.dims);
   put(out, at_m, h.m);
@@ -247,16 +254,18 @@ Header decode_header(std::span<const std::byte> file, std::string_view name) {
     bad_header(name, "not a vindex index file (wrong magic)");
   }
   // Before the checksum: a newer version may have put that somewhere else.
-  if (const auto version = get<std::uint32_t>(bytes, at_version); version != format_version) {
+  const auto version = get<std::uint32_t>(bytes, at_version);
+  if (version == 0 || version > format_version) {
     bad_header(name,
-               std::format("format version {}, but this library reads only version {}{}", version,
-                           format_version, version > format_version ? "; the file is newer" : ""));
+               std::format("format version {}, but this library reads only versions 1 to {}{}",
+                           version, format_version, version == 0 ? "" : "; the file is newer"));
   }
   if (get<std::uint32_t>(bytes, at_crc) != crc32c(bytes.first(at_crc))) {
     bad_header(name, "checksum mismatch: the file is damaged");
   }
 
-  Header h{.file_size = get<std::uint64_t>(bytes, at_file_size),
+  Header h{.version = version,
+           .file_size = get<std::uint64_t>(bytes, at_file_size),
            .dims = get<std::uint64_t>(bytes, at_dims),
            .m = get<std::uint64_t>(bytes, at_m),
            .ef_construction = get<std::uint64_t>(bytes, at_ef_construction),
