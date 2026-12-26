@@ -1,5 +1,6 @@
 #include "persist/posix_file.hpp"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/mman.h>
@@ -11,9 +12,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <format>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "vindex/error.hpp"
 
@@ -133,6 +136,10 @@ Mapping map_file(const std::filesystem::path& path) {
 
 namespace {
 
+struct CloseDirectory {
+  void operator()(DIR* directory) const noexcept { (void)::closedir(directory); }
+};
+
 // A new file every time. Emptying a leftover one would pull the rows from under an index that was
 // opened from it.
 int create_new(const char* path) {
@@ -141,6 +148,30 @@ int create_new(const char* path) {
 }
 
 }  // namespace
+
+std::vector<std::string> list_directory(const std::filesystem::path& path) {
+  const std::unique_ptr<DIR, CloseDirectory> directory(::opendir(path.c_str()));
+  if (directory == nullptr) {
+    detail::fail("open directory", path, errno);
+  }
+  std::vector<std::string> names;
+  while (true) {
+    errno = 0;  // the only way to tell a failure from the end
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): safe, because no other thread uses `directory`
+    const dirent* const entry = ::readdir(directory.get());
+    if (entry == nullptr) {
+      if (errno != 0) {
+        detail::fail("read directory", path, errno);
+      }
+      return names;
+    }
+    // SAFETY: d_name is a null-terminated string, valid until the next readdir().
+    std::string name = entry->d_name;
+    if (name != "." && name != "..") {
+      names.push_back(std::move(name));
+    }
+  }
+}
 
 AtomicFile::AtomicFile(std::filesystem::path path, const FileOps& ops)
     : path_(std::move(path)),

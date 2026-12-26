@@ -47,18 +47,12 @@ std::string snapshot_name(std::uint64_t lsn) {
 
 CollectionFiles list_files(const std::filesystem::path& directory) {
   CollectionFiles files;
-  try {
-    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
-      const std::string name = entry.path().filename().string();
-      if (const auto segment = lsn_in(name, segment_prefix, segment_suffix)) {
-        files.segments.push_back(*segment);
-      } else if (const auto snapshot = lsn_in(name, snapshot_prefix, snapshot_suffix)) {
-        files.snapshots.push_back(*snapshot);
-      }
+  for (const std::string& name : persist::list_directory(directory)) {
+    if (const auto segment = lsn_in(name, segment_prefix, segment_suffix)) {
+      files.segments.push_back(*segment);
+    } else if (const auto snapshot = lsn_in(name, snapshot_prefix, snapshot_suffix)) {
+      files.snapshots.push_back(*snapshot);
     }
-  } catch (const std::filesystem::filesystem_error& e) {
-    throw IoError(
-        std::format("{}: can't list the directory: {}", directory.string(), e.code().message()));
   }
   std::ranges::sort(files.segments);
   std::ranges::sort(files.snapshots);

@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <filesystem>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
@@ -26,6 +28,7 @@ using vindex::persist::AppendFile;
 using vindex::persist::AtomicFile;
 using vindex::persist::FileLock;
 using vindex::persist::FileOps;
+using vindex::persist::list_directory;
 using vindex::persist::map_file;
 using vindex::persist::Mapping;
 using vindex::persist::posix_ops;
@@ -231,6 +234,19 @@ TEST(FileLock, OnlyOneHolderAtATime) {
   }
   EXPECT_NO_THROW(FileLock(dir.file("LOCK")));
   EXPECT_THROW(FileLock(dir.file("missing/LOCK")), IoError);
+}
+
+TEST(ListDirectory, GivesEveryName) {
+  const TempDir dir;
+  EXPECT_TRUE(list_directory(dir.file(".")).empty());
+  std::ofstream(dir.file("b")).flush();
+  std::ofstream(dir.file(".hidden")).flush();
+  fs::create_directory(dir.file("a"));
+  auto names = list_directory(dir.file("."));
+  std::ranges::sort(names);
+  EXPECT_EQ(names, (std::vector<std::string>{".hidden", "a", "b"}));
+  EXPECT_THROW((void)list_directory(dir.file("missing")), IoError);
+  EXPECT_THROW((void)list_directory(dir.file("b")), IoError);
 }
 
 TEST(MapFile, MapsFilesAndRejectsEverythingElse) {

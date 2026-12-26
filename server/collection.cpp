@@ -73,13 +73,10 @@ void check_unused(const fs::path& path) {
 /// Deletes what a kill left behind while a snapshot or segment was written. Their names are rarely
 /// used again, so nothing would replace them, and a snapshot can be large.
 void delete_unfinished(const fs::path& path) {
-  std::error_code ignored;  // it only costs space
-  for (fs::directory_iterator i(path, ignored); !ignored && i != fs::directory_iterator();
-       i.increment(ignored)) {
-    const std::string name = i->path().filename().string();
+  for (const std::string& name : persist::list_directory(path)) {
     if (name.ends_with(".vidx.tmp") || name.ends_with(".log.tmp")) {
-      std::error_code failed;
-      (void)fs::remove(i->path(), failed);
+      std::error_code ignored;  // it only costs space
+      (void)fs::remove(path / name, ignored);
     }
   }
 }

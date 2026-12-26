@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace vindex::persist {
 
@@ -24,6 +26,10 @@ using Mapping = std::unique_ptr<const std::byte, Unmap>;
 
 /// Maps an existing regular file. An empty file gives a null Mapping (it can't be mapped).
 [[nodiscard]] Mapping map_file(const std::filesystem::path& path);
+
+/// The names in a directory, in no particular order, without "." and "..". Not
+/// std::filesystem::directory_iterator, because GCC's ends the process when it runs out of memory.
+[[nodiscard]] std::vector<std::string> list_directory(const std::filesystem::path& path);
 
 namespace detail {
 

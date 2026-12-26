@@ -304,7 +304,7 @@ class CrashTest {
       }
       std::ranges::sort(exact);
       for (const auto& n : c.search(query, k, 40)) {
-        hits += n.distance <= exact[k - 1] ? 1 : 0;
+        hits += n.distance <= exact[k - 1] ? 1U : 0U;
       }
     }
     const double recall = static_cast<double>(hits) / (k * queries);
