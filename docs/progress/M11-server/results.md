@@ -6,6 +6,7 @@ Checks run locally on 2026-12-26. There are no benchmark numbers yet: write spee
 |---|---|---|
 | All C++ tests: ASan + UBSan, Release | Mac | 602 of 602 in each (AVX2 and AVX-512 cases skip on ARM) |
 | All C++ tests: ThreadSanitizer | Mac | 598 of 598, no report. The four out-of-memory tests aren't built there |
+| All C++ tests: ThreadSanitizer, clang 18 with libstdc++ | Linux ARM container | 600 of 600, no report, after the fix below |
 | All C++ tests, GCC 13 Release | Linux containers on the Mac | ARM: 604 of 604. x86, emulated: 605 of 605. The siftsmall recall tests skip there; they pass on the Mac |
 | All C++ tests with `VINDEX_FORCE_SCALAR=1`, Release, without the kill tests | Mac | 597 of 597, before the last test changes |
 | 10 minutes of fuzzing the log reader, clang 18, ASan + UBSan | Linux ARM container | 2,991,506 inputs, no findings |

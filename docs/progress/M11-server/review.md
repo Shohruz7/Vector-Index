@@ -13,6 +13,7 @@
 - One test could hang on a busy machine, and one didn't test what its name said.
 - GCC's `std::filesystem::directory_iterator` ends the process when it runs out of memory. Directories are now listed with system calls (found by running the tests on Linux).
 - The crash test never killed a recovery that had something to repair. It now does.
+- **CI found a data race in the crash test,** not in the collection: the test read its log text while the writing thread could still add to it. It now uses the `Log` helper, which has a lock. The Mac never showed it, probably because ThreadSanitizer can't see into Apple's ready-built `std::string` functions. Run ThreadSanitizer on Linux too before a push that touches threads.
 
 ## Known limits
 - A list with two faults may now be refused for the other one. The message names whichever comes first.
