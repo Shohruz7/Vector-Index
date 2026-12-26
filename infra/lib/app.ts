@@ -14,13 +14,13 @@ export function buildApp(props?: AppProps) {
     },
   });
   // No account: synth works without credentials, and no account id can reach a file.
-  const env = { region: "us-east-1" };
+  const env = { region: "us-east-2" };
 
   const base = new BenchBaseStack(app, "BenchBaseStack", { env });
   const bench = new BenchStack(app, "BenchStack", {
     env,
     bucket: base.bucket,
-    az: app.node.tryGetContext("az") ?? "us-east-1a",
+    az: app.node.tryGetContext("az") ?? "us-east-2a",
     maxHours: Number(app.node.tryGetContext("maxHours") ?? 14),
   });
 

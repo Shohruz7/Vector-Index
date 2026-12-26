@@ -15,7 +15,7 @@ MAX_HOURS=${MAX_HOURS:-14}
 UV_VERSION=0.13.13
 AWSCLI_VERSION=1.46.3
 export HOME="${HOME:-/root}" DEBIAN_FRONTEND=noninteractive
-export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-2}"
 # Appended, so tools already on PATH win (that is how CI puts its fake aws in front).
 export PATH="$PATH:$WORK_DIR/bin"
 

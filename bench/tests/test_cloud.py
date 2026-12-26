@@ -28,8 +28,8 @@ def session(instance_type: str, *, drift: bool = False, dirty: bool = False) -> 
     doc["host"]["cloud"] = {
         "provider": "aws",
         "instance_type": instance_type,
-        "region": "us-east-1",
-        "availability_zone": "us-east-1a",
+        "region": "us-east-2",
+        "availability_zone": "us-east-2a",
         "ami_id": "ami-test",
     }
     doc["session"]["drift"]["flagged"] = drift
@@ -62,7 +62,7 @@ class Fake:
         self.machines = {X86: "ok", ARM: "ok"}
         self.git = {"status": "", "rev-parse": COMMIT, "fetch": "", "branch": "origin/x"}
         self.quota = 32.0
-        self.zones = ["us-east-1b", "us-east-1a"]
+        self.zones = ["us-east-2b", "us-east-2a"]
         self.grid_ok = True
         self.grid_committed = True
         self.digests: dict[str, str] = {}
@@ -270,7 +270,7 @@ def test_success_publishes_both_files_unchanged_and_destroys(h: Harness) -> None
     assert h.destroyed() and h.fake.stack is None
     assert h.fake.ran("s3", "cp", "s3://bucket/datasets/siftsmall.tar.gz")
     deploy = next(c for c in h.fake.calls if "deploy" in c)
-    assert "--exclusively" in deploy and "az=us-east-1a" in deploy and "maxHours=14" in deploy
+    assert "--exclusively" in deploy and "az=us-east-2a" in deploy and "maxHours=14" in deploy
     destroy = next(c for c in h.fake.calls if "destroy" in c)
     assert "--exclusively" in destroy
 
@@ -327,7 +327,7 @@ def test_bad_arguments_are_refused(h: Harness) -> None:
 def test_dry_run_calls_neither_aws_nor_cdk(h: Harness) -> None:
     assert h.run("--dry-run") == 0
     assert not [c for c in h.fake.calls if c[0] in ("aws", "npx")]
-    assert h.said("$9.06")  # (0.357 + 0.290) * 14
+    assert h.said("$9.04")  # (0.357 + 0.289) * 14
 
 
 @pytest.mark.parametrize("answer", ["", "y", "no"])
@@ -445,7 +445,7 @@ def test_the_command_output_is_kept_for_a_failed_machine(h: Harness) -> None:
 
 def test_lost_contact_before_any_command_tears_down(h: Harness) -> None:
     h.fake.poll_errors = ["ExpiredToken: expired"]
-    h.cloud.check_aws = lambda: ("bucket", "us-east-1a")
+    h.cloud.check_aws = lambda: ("bucket", "us-east-2a")
     for name in ("siftsmall.tar.gz",):
         h.fake.s3[f"s3://bucket/datasets/{name}"] = "old"
     assert h.run() == 4

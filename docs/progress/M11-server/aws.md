@@ -12,9 +12,9 @@ A log of everything done on AWS for M11b and M12b. No account ids here.
 | c7g.2xlarge, on-demand (AWS price list) | $0.290/h | $0.289/h |
 
 - The account belongs to an AWS organization, whose policy decides which regions can be used. `us-west-2` is denied as well.
-- **`infra/` and `bench/cloud.py` are set to us-east-1,** so a deployment would have failed. Moving to us-east-2 changes ADR 0014 and needs the human's approval.
+- **`infra/` and `bench/cloud.py` are set to us-east-1,** so a deployment would have failed. **Moved to us-east-2** with the human's approval (ADR 0014, amendment 2).
 - The cost allocation tag can't be read from this account. The `project` tag may have to be activated by the organization's owner, and **until then the $30 budget reads $0**. The time limits on the machines don't depend on it.
-- There are three CloudFormation stacks in us-east-2 already. They aren't ours to touch.
+- us-east-2 already has three CloudFormation stacks: `CDKToolkit`, and two of another project (`H2ProxyStack`, `H2ProxyRegistryStack`), created the same day. Don't touch them. **That project shares the 16 vCPU quota, and our two benchmark machines need all 16,** so check what is running before each session.
 
 ## Expected cost
 Both benchmark machines together cost about $0.67 per hour, with disks and public IP addresses.
