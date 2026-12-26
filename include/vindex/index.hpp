@@ -17,6 +17,7 @@
 #include <span>
 #include <vector>
 
+#include "vindex/filter.hpp"
 #include "vindex/matrix.hpp"
 #include "vindex/metric.hpp"
 
@@ -75,8 +76,8 @@ struct SearchStats {
   std::size_t rerank_distances = 0;
 };
 
-/// Bytes held by an Index's main components (Index::memory). Not included: labels, the label map,
-/// the marks of removed vectors, the graph's tree and level arrays, and search scratch.
+/// Bytes held by an Index's main components (Index::memory). Not included: tags, labels, the label
+/// map, the marks of removed vectors, the graph's tree and level arrays, and search scratch.
 struct IndexMemory {
   std::size_t f32_heap_bytes = 0;  // capacity x padded row; 0 if the vectors are in a file
   std::size_t f32_file_bytes = 0;  // mapped from a file: quantized, or from open_mmap()
@@ -107,6 +108,9 @@ class Index {
   /// unchanged; only if it runs out of memory while other add() calls are running may it use up
   /// one slot of capacity. A label counts as taken while its own add() is still running.
   void add(std::span<const float> vector, std::uint64_t label);
+  /// The same for a vector with tags, which search_filtered() can ask for. They can't be changed or
+  /// read back later: remove the vector and add it again.
+  void add(std::span<const float> vector, std::uint64_t label, std::span<const Tag> tags);
 
   /// Adds every row of `vectors` with labels n, n + 1, ... (in row order), where n is size() +
   /// removed(). After compacted(), those labels can be in use: then this throws. All checks
@@ -119,6 +123,10 @@ class Index {
   /// With threads > 1 the calling thread and threads - 1 others share the work. The graph then
   /// depends on their timing, so it differs from run to run.
   void add_batch(const Matrix<float>& vectors, std::size_t threads = 1);
+  /// The same with tags: tags[i] are those of row i. Throws InvalidArgument, with nothing added, if
+  /// there isn't exactly one list per row.
+  void add_batch(const Matrix<float>& vectors, std::span<const std::vector<Tag>> tags,
+                 std::size_t threads = 1);
 
   /// Removes the vector with this label. Returns false, and changes nothing, if there is none, or
   /// if the add() that inserts it has not got far enough yet. No search that starts afterwards
@@ -146,7 +154,7 @@ class Index {
   /// Searches layer 0 with max(ef, k). Throws InvalidArgument if k == 0, on a dims mismatch, or
   /// on a value add() would reject. While inserts run, a vector still being inserted may
   /// or may not be returned, and a finished one may be missed for a moment; whatever is returned is
-  /// complete and its distance correct. If vectors are removed meanwhile, fewer may be returned.
+  /// complete and its distance correct. If a result is removed meanwhile, the search runs again.
   [[nodiscard]] std::vector<Neighbor> search(std::span<const float> query, std::size_t k,
                                              std::size_t ef) const;
 
@@ -236,6 +244,22 @@ class Index {
 
   /// Waits for add(), add_batch() and remove() calls in progress.
   [[nodiscard]] IndexMemory memory() const;
+
+  /// The k nearest vectors that match `filter`, like search() with the same arguments. If no other
+  /// thread changes the index, it returns k of them, or all if fewer match, whatever ef is.
+  ///
+  /// It either walks the graph or computes the distance to every match, whichever should need fewer
+  /// distances (ADR 0006); the second is exact. Unlike search(), it waits for a moment while an
+  /// add() stores tags, and allocates a bit per vector of capacity. Throws what search() throws.
+  [[nodiscard]] std::vector<Neighbor> search_filtered(std::span<const float> query, std::size_t k,
+                                                      std::size_t ef, const Filter& filter,
+                                                      std::size_t rerank_k = 0) const;
+  /// The same, with the work it did. If it gave up on the graph, both parts are counted.
+  /// `visited` and `hops_per_layer` count the graph only.
+  [[nodiscard]] SearchWithStats search_filtered_with_stats(std::span<const float> query,
+                                                           std::size_t k, std::size_t ef,
+                                                           const Filter& filter,
+                                                           std::size_t rerank_k = 0) const;
 
   /// Vectors that searches can return: not the removed ones.
   [[nodiscard]] std::size_t size() const noexcept;

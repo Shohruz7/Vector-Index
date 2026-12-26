@@ -25,6 +25,7 @@
 
 #include "parallel_for.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 #include "vindex/metric.hpp"
 
@@ -161,6 +162,94 @@ std::vector<std::uint64_t> read_ids(const AnyArray& ids) {
   return out;
 }
 
+std::string type_of(nb::handle object) {
+  return nb::cast<std::string>(object.type().attr("__name__"));
+}
+
+std::string read_string(nb::handle object) {
+  Py_ssize_t size = 0;
+  const char* text = PyUnicode_AsUTF8AndSize(object.ptr(), &size);
+  if (text == nullptr) {  // a lone surrogate
+    nb::raise_python_error();
+  }
+  return {text, static_cast<std::size_t>(size)};
+}
+
+// `where` names the value in errors, e.g. "tags[3]['lang']".
+vindex::TagValue read_tag_value(nb::handle object, const std::string& where) {
+  if (PyUnicode_Check(object.ptr()) != 0) {
+    return read_string(object);
+  }
+  // Also NumPy integers. Not bool, which is an int in Python: True would silently equal 1.
+  if (PyBool_Check(object.ptr()) != 0 || PyIndex_Check(object.ptr()) == 0) {
+    throw nb::type_error(std::format("{}: expected a str, a non-negative int or a list of them, "
+                                     "got {}",
+                                     where, type_of(object))
+                             .c_str());
+  }
+  const nb::object number = nb::steal(PyNumber_Index(object.ptr()));
+  if (!number.is_valid()) {
+    nb::raise_python_error();
+  }
+  std::uint64_t value = 0;
+  if (!nb::try_cast(number, value)) {
+    throw InvalidArgument(std::format("{}: integers must be from 0 to 2**64 - 1", where));
+  }
+  return value;
+}
+
+// {key: value or list of values}. For a vector's tags, each value is a tag of its own.
+vindex::Filter read_dict(nb::handle object, const std::string& name) {
+  if (PyDict_Check(object.ptr()) == 0) {
+    throw nb::type_error(std::format("{}: expected a dict, got {}", name, type_of(object)).c_str());
+  }
+  vindex::Filter out;
+  for (const nb::handle item : nb::borrow<nb::dict>(object).items()) {
+    const nb::handle key = PyTuple_GetItem(item.ptr(), 0);
+    const nb::object value = nb::borrow(PyTuple_GetItem(item.ptr(), 1));
+    if (PyUnicode_Check(key.ptr()) == 0) {
+      throw nb::type_error(std::format("{}: keys must be str, got {}", name, type_of(key)).c_str());
+    }
+    vindex::Condition condition{.key = read_string(key), .any_of = {}};
+    const std::string where = std::format("{}['{}']", name, condition.key);
+    if (PyList_Check(value.ptr()) != 0 || PyTuple_Check(value.ptr()) != 0) {
+      for (const nb::handle one : value) {
+        condition.any_of.push_back(read_tag_value(one, where));
+      }
+    } else {
+      condition.any_of.push_back(read_tag_value(value, where));
+    }
+    out.push_back(std::move(condition));
+  }
+  return out;
+}
+
+std::vector<std::vector<vindex::Tag>> read_tags(const nb::object& object, std::size_t rows) {
+  if (PyList_Check(object.ptr()) == 0 && PyTuple_Check(object.ptr()) == 0) {
+    throw nb::type_error(
+        std::format("tags: expected a list with one dict per vector, got {}", type_of(object))
+            .c_str());
+  }
+  if (nb::len(object) != rows) {
+    throw InvalidArgument(std::format("tags: {} dicts for {} vectors", nb::len(object), rows));
+  }
+  std::vector<std::vector<vindex::Tag>> out;
+  out.reserve(rows);
+  for (const nb::handle row : object) {
+    std::vector<vindex::Tag> tags;
+    for (vindex::Condition& c : read_dict(row, std::format("tags[{}]", out.size()))) {
+      for (vindex::TagValue& value : c.any_of) {
+        tags.push_back({.key = c.key, .value = std::move(value)});
+      }
+    }
+    out.push_back(std::move(tags));
+  }
+  if (out.size() != rows) {  // an int-like value's __index__ can run any code
+    throw InvalidArgument("tags: changed while they were read");
+  }
+  return out;
+}
+
 // Calls work(i) for every row without the GIL, naming the row in an InvalidArgument. `work` must
 // not touch Python objects.
 template <class Work>
@@ -180,7 +269,7 @@ constexpr std::string_view vectors_fix = "np.ascontiguousarray(x, np.float32)";
 constexpr std::string_view ids_fix = "np.asarray(ids, np.int64)";
 
 void add(Index& index, const nb::object& vectors_object, const nb::object& ids_object,
-         std::size_t threads) {
+         std::size_t threads, const nb::object& tags_object) {
   check_threads(threads);
   // Kept until the call returns: they hold the references that keep the memory alive.
   const AnyArray vectors = as_array(vectors_object, "vectors", vectors_fix);
@@ -189,6 +278,9 @@ void add(Index& index, const nb::object& vectors_object, const nb::object& ids_o
     ids = as_array(ids_object, "ids", ids_fix);
   }
   const ArrayView<float> in = matrix_view(vectors, index, "vectors");
+  const std::vector<std::vector<vindex::Tag>> tags =
+      tags_object.is_none() ? std::vector<std::vector<vindex::Tag>>(in.rows)
+                            : read_tags(tags_object, in.rows);
   // Slots in use, removed vectors included. removed() is read first: if another thread removes
   // vectors in between, this is too low, and add() itself reports a full index. The other way
   // round it would be too high, and refuse vectors that fit.
@@ -208,8 +300,9 @@ void add(Index& index, const nb::object& vectors_object, const nb::object& ids_o
     throw InvalidArgument(
         std::format("add: {} vectors do not fit ({} of {} used)", in.rows, used, index.capacity()));
   }
-  for_each_row(in.rows, threads,
-               [&](std::size_t i) { index.add(in.data.subspan(i * in.cols, in.cols), labels[i]); });
+  for_each_row(in.rows, threads, [&](std::size_t i) {
+    index.add(in.data.subspan(i * in.cols, in.cols), labels[i], tags[i]);
+  });
 }
 
 std::size_t remove_ids(Index& index, const nb::object& ids_object) {
@@ -247,13 +340,18 @@ ResultArray<T> to_numpy(std::unique_ptr<std::vector<T>> values, std::size_t rows
 std::pair<ResultArray<std::uint64_t>, ResultArray<float>> search(const Index& index,
                                                                  const nb::object& queries_object,
                                                                  std::size_t k, std::size_t ef,
-                                                                 std::size_t threads) {
+                                                                 std::size_t threads,
+                                                                 const nb::object& filter_object) {
   if (k == 0) {
     throw InvalidArgument("search: k must be >= 1");
   }
   check_threads(threads);
   const AnyArray queries = as_array(queries_object, "queries", vectors_fix);
   const ArrayView<float> in = matrix_view(queries, index, "queries");
+  std::optional<vindex::Filter> filter;
+  if (!filter_object.is_none()) {
+    filter = read_dict(filter_object, "filter");
+  }
   // The larger of the two result arrays must stay within what an allocation can be, also for an
   // empty batch, whose k NumPy still has to accept.
   constexpr auto max_cells =
@@ -268,7 +366,9 @@ std::pair<ResultArray<std::uint64_t>, ResultArray<float>> search(const Index& in
   const std::span<std::uint64_t> id_out(*ids);
   const std::span<float> distance_out(*distances);
   for_each_row(in.rows, threads, [&](std::size_t i) {
-    const auto found = index.search(in.data.subspan(i * in.cols, in.cols), k, ef);
+    const auto query = in.data.subspan(i * in.cols, in.cols);
+    const auto found =
+        filter ? index.search_filtered(query, k, ef, *filter) : index.search(query, k, ef);
     for (std::size_t c = 0; c < found.size(); ++c) {
       id_out[(i * k) + c] = found[c].label;
       distance_out[(i * k) + c] = found[c].distance;
@@ -301,6 +401,10 @@ index.removed + i, read once when the call starts. That raises a duplicate-id er
 taken: by your own ids, by a batch that failed part-way, after compacted(), or by another thread
 adding with ids=None, or removing, at the same time. So pass explicit, separate ids when several threads add.
 
+tags is a list with one dict per row, for search(filter=...). A value is a str, an int from 0 to
+2**64 - 1, or a list of them: {"lang": "en", "topic": ["cats", "dogs"]}. 1 and "1" are different.
+Tags can't be changed or read back; remove the vector and add it again.
+
 Array-level mistakes (dtype, shape, ids length, negative ids, no room left) are raised before
 anything is added. A bad row (NaN or infinity, a vector that is too large, a duplicate or reserved
 id) raises InvalidArgument part-way: rows already added stay, and with threads > 1 they can be any
@@ -332,6 +436,9 @@ constexpr const char* search_doc =
 Returns (ids, distances), new arrays of shape (n, k), uint64 and float32, closest first. Distances
 are smaller-is-closer. A row with fewer than k results is padded with NO_LABEL and inf. ef is the
 size of the search's candidate list (at least k is used): larger is more accurate and slower.
+
+filter keeps only vectors whose tags match every key of a dict. A list means any of its values:
+{"lang": "en", "year": [2025, 2026]}. An empty dict matches every vector, an empty list none.
 
 threads splits the queries over that many threads and doesn't change the results, unless vectors are
 being added at the same time. The queries are read in place with the GIL released: don't write to
@@ -388,12 +495,16 @@ NB_MODULE(_vindex, m) {
            "dims"_a, "metric"_a = "l2", nb::kw_only(), "capacity"_a, "M"_a = 16,
            "ef_construction"_a = 200, "seed"_a = 100)
       // nb::sig: the arguments are taken as objects (see as_array), the stub should say arrays.
-      .def("add", &add, "vectors"_a.none(), "ids"_a = nb::none(), "threads"_a = 1, add_doc,
+      .def("add", &add, "vectors"_a.none(), "ids"_a = nb::none(), "threads"_a = 1, nb::kw_only(),
+           "tags"_a = nb::none(), add_doc,
            nb::sig("def add(self, vectors: numpy.ndarray, ids: numpy.ndarray | None = None, "
-                   "threads: int = 1) -> None"))
-      .def("search", &search, "queries"_a.none(), "k"_a, "ef"_a, "threads"_a = 1, search_doc,
-           nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1) "
-                   "-> tuple[numpy.ndarray, numpy.ndarray]"))
+                   "threads: int = 1, *, tags: collections.abc.Sequence[dict[str, int | str | "
+                   "collections.abc.Sequence[int | str]]] | None = None) -> None"))
+      .def("search", &search, "queries"_a.none(), "k"_a, "ef"_a, "threads"_a = 1, nb::kw_only(),
+           "filter"_a = nb::none(), search_doc,
+           nb::sig("def search(self, queries: numpy.ndarray, k: int, ef: int, threads: int = 1, *, "
+                   "filter: dict[str, int | str | collections.abc.Sequence[int | str]] | None = "
+                   "None) -> tuple[numpy.ndarray, numpy.ndarray]"))
       .def("remove", &remove_ids, "ids"_a.none(), remove_doc,
            nb::sig("def remove(self, ids: numpy.ndarray) -> int"))
       .def("compacted", &compacted, "threads"_a = 1, compacted_doc)

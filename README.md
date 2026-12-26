@@ -51,6 +51,12 @@ index.save("docs.vidx")                            # one file, replaced all at o
 index = vindex.Index.load("docs.vidx")             # reads and checks everything
 index = vindex.Index.load("docs.vidx", mmap=True)  # leaves the vectors on disk; read-only
 ```
+Vectors can have tags, and a search can ask for them. A list means any of its values; all keys must match:
+```python
+index = vindex.Index(128, capacity=10_000)
+index.add(vectors, tags=[{"lang": "en", "year": 2020 + i % 7} for i in range(len(vectors))])
+ids, distances = index.search(vectors[:5], k=10, ef=64, filter={"lang": "en", "year": [2025, 2026]})
+```
 Arrays must be C-contiguous `float32`; nothing is converted or copied behind your back. `help(vindex.Index.add)` explains ids and what happens when a row is rejected.
 
 ### Demo: ask this repo questions

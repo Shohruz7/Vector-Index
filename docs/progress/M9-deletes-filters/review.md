@@ -15,3 +15,16 @@
 ## Later
 - The §12.5 filter benchmark on SIFT1M, with the crossover plot.
 - M11: when to compact (SPEC suggests 20%), and holding or replaying writes during the swap.
+
+# M9b: review notes
+
+## Read closely
+1. `insert_checked()` in `src/index_core.hpp`: tags are taken back before the id is given back, or the next vector would inherit them.
+2. `filtered_impl()` and `live_matches()` in `src/index_core.hpp`: what is read under the tag lock, and why a repeated search builds its bitmap again.
+3. `IndexFile::read_tags()` in `src/persist/index_file.cpp`: it reads untrusted bytes. **Version 2 can't change after this merges.**
+
+## Known limits
+- A filter that matches many vectors far from the query costs up to twice the scan (ADR 0006).
+- A tag that is different for every vector costs one map entry and one list per vector.
+- A filtered search allocates `capacity / 8` bytes.
+- The planner compares distance counts, not times.

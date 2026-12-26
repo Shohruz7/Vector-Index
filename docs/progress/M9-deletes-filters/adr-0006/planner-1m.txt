@@ -1,0 +1,12 @@
+n=1000000 M=16 random 50.0% | ef10  trav trav=    480 over  0% x1.00 | ef32  trav trav=   1212 over  0% x1.00 | ef64  trav trav=   2191 over  0% x1.00 | ef200 trav trav=   5688 over  0% x1.00
+n=1000000 M=16 random 20.0% | ef10  trav trav=    992 over  0% x1.00 | ef32  trav trav=   2656 over  0% x1.00 | ef64  trav trav=   4760 over  0% x1.00 | ef200 trav trav=  11981 over  0% x1.00
+n=1000000 M=16 random 10.0% | ef10  trav trav=   1830 over  0% x1.00 | ef32  trav trav=   4935 over  0% x1.00 | ef64  trav trav=   8441 over  0% x1.00 | ef200 trav trav=  20185 over  0% x1.00
+n=1000000 M=16 random  5.0% | ef10  trav trav=   3268 over  0% x1.00 | ef32  trav trav=   8444 over  0% x1.00 | ef64  trav trav=  14272 over  0% x1.00 | ef200 trav trav=  33185 over  0% x1.00
+n=1000000 M=16 random  2.0% | ef10  trav trav=   6706 over  0% x1.00 | ef32  trav trav>  16300 over 22% x1.27 | ef64  scan trav>  19597 over 90% x1.02 | ef200 scan trav>  20000 over100% x1.00
+n=1000000 M=16 random  0.5% | ef10  scan trav>   5000 over100% x1.00 | ef32  scan trav>   5000 over100% x1.00 | ef64  scan trav>   5000 over100% x1.00 | ef200 scan trav>   5000 over100% x1.00
+n=1000000 M=16 region 50.0% | ef10  trav trav=  36686 over  0% x1.00 | ef32  trav trav=  53487 over  0% x1.00 | ef64  trav trav=  66247 over  0% x1.00 | ef200 trav trav=  95731 over  0% x1.00
+n=1000000 M=16 region 20.0% | ef10  trav trav> 121558 over 60% x1.99 | ef32  trav trav> 122564 over 60% x1.98 | ef64  trav trav> 123430 over 60% x1.97 | ef200 trav trav> 125567 over 60% x1.96
+n=1000000 M=16 region 10.0% | ef10  trav trav>  63905 over 60% x1.94 | ef32  trav trav>  65460 over 60% x1.92 | ef64  trav trav>  66643 over 64% x1.96 | ef200 trav trav>  68776 over 64% x1.93
+n=1000000 M=16 region  5.0% | ef10  trav trav>  33916 over 66% x1.97 | ef32  trav trav>  34841 over 66% x1.95 | ef64  trav trav>  35710 over 66% x1.92 | ef200 trav trav>  38241 over 68% x1.89
+n=1000000 M=16 region  2.0% | ef10  trav trav>  15200 over 68% x1.89 | ef32  trav trav>  16534 over 72% x1.87 | ef64  scan trav>  17343 over 78% x1.15 | ef200 scan trav>  18819 over 86% x1.06
+n=1000000 M=16 region  0.5% | ef10  scan trav>   4861 over 96% x1.03 | ef32  scan trav>   4972 over 96% x1.01 | ef64  scan trav>   5000 over100% x1.00 | ef200 scan trav>   5000 over100% x1.00

@@ -30,7 +30,7 @@ using vindex::persist::put;
 using vindex::persist::Section;
 using vindex::persist::SectionId;
 
-/// 5 vectors of 20 dims, M = 3, levels summing to 2.
+/// 5 vectors of 20 dims, M = 3, levels summing to 2, 16 bytes of tags.
 Header example(bool int8, std::uint32_t version = 2) {
   Header h{.version = version,
            .dims = 20,
@@ -46,7 +46,7 @@ Header example(bool int8, std::uint32_t version = 2) {
            .scale = int8 ? 0.5F : 0.0F,
            .offset = int8 ? -2.25 : 0.0,
            .sections = {}};
-  const auto l = layout(h, 2).value_or(vindex::persist::Layout{});
+  const auto l = layout(h, 2, 16).value_or(vindex::persist::Layout{});
   h.sections = l.sections;
   h.file_size = l.file_size;
   for (Section& s : h.sections) {
@@ -82,11 +82,12 @@ TEST(IndexFormat, SectionsAreAlignedAndInOrder) {
       {.id = SectionId::levels, .crc = 5000, .offset = 5312, .length = 5},
       {.id = SectionId::parents, .crc = 6000, .offset = 5376, .length = 20},
       {.id = SectionId::labels, .crc = 7000, .offset = 5440, .length = 40},
-      {.id = SectionId::tombstones, .crc = 8000, .offset = 5504, .length = 8}};
+      {.id = SectionId::tombstones, .crc = 8000, .offset = 5504, .length = 8},
+      {.id = SectionId::tags, .crc = 9000, .offset = 5568, .length = 16}};
   EXPECT_EQ(h.sections, want);
-  EXPECT_EQ(h.file_size, 5512U);
-  EXPECT_EQ(example(false).sections.size(), 7U);  // no codes
-  EXPECT_EQ(example(true, 1).sections, std::vector<Section>(want.begin(), want.end() - 1));
+  EXPECT_EQ(h.file_size, 5584U);
+  EXPECT_EQ(example(false).sections.size(), 8U);  // no codes
+  EXPECT_EQ(example(true, 1).sections, std::vector<Section>(want.begin(), want.end() - 2));
   EXPECT_EQ(example(true, 1).file_size, 5480U);
 }
 
@@ -98,7 +99,7 @@ TEST(IndexFormat, EveryFieldIsWhereTheAdrSaysItIs) {
   EXPECT_EQ(get<char>(bytes, 2), 'D');
   EXPECT_EQ(get<char>(bytes, 3), 'X');
   EXPECT_EQ(get<std::uint32_t>(bytes, 4), 2U);
-  EXPECT_EQ(get<std::uint64_t>(bytes, 8), 5512U);
+  EXPECT_EQ(get<std::uint64_t>(bytes, 8), 5584U);
   EXPECT_EQ(get<std::uint64_t>(bytes, 16), 20U);
   EXPECT_EQ(get<std::uint64_t>(bytes, 24), 3U);
   EXPECT_EQ(get<std::uint64_t>(bytes, 32), 40U);
@@ -110,7 +111,7 @@ TEST(IndexFormat, EveryFieldIsWhereTheAdrSaysItIs) {
   EXPECT_EQ(get<std::uint8_t>(bytes, 76), 1U);
   EXPECT_EQ(get<std::uint8_t>(bytes, 77), 1U);
   EXPECT_EQ(get<float>(bytes, 80), 0.5F);
-  EXPECT_EQ(get<std::uint32_t>(bytes, 84), 8U);
+  EXPECT_EQ(get<std::uint32_t>(bytes, 84), 9U);
   EXPECT_EQ(get<double>(bytes, 88), -2.25);
   EXPECT_EQ(get<std::uint32_t>(bytes, 96 + 24), 2U);  // second table entry: the codes
   EXPECT_EQ(get<std::uint32_t>(bytes, 96 + 28), 2000U);
@@ -128,7 +129,7 @@ TEST(IndexFormat, HeaderRoundTrip) {
   }
 }
 
-TEST(IndexFormat, TheVersionDecidesWhetherThereAreTombstones) {
+TEST(IndexFormat, TheVersionDecidesWhichSectionsThereAre) {
   for (const std::uint32_t version : {1U, 2U}) {
     auto file = file_with(example(false, version));
     put(std::span(file), 4, 3 - version);
@@ -140,9 +141,10 @@ TEST(IndexFormat, TheVersionDecidesWhetherThereAreTombstones) {
 TEST(IndexFormat, OverflowingSizesAreRejected) {
   Header h = example(false);
   h.dims = std::numeric_limits<std::uint64_t>::max() / 8;
-  EXPECT_FALSE(layout(h, 0));
+  EXPECT_FALSE(layout(h, 0, 0));
   h = example(false);
-  EXPECT_FALSE(layout(h, std::numeric_limits<std::uint64_t>::max() / 4));
+  EXPECT_FALSE(layout(h, std::numeric_limits<std::uint64_t>::max() / 4, 0));
+  EXPECT_FALSE(layout(h, 0, std::numeric_limits<std::uint64_t>::max()));
 }
 
 TEST(IndexFormat, OldAndNewVersionsAreNamedBeforeTheChecksum) {
@@ -203,7 +205,7 @@ INSTANTIATE_TEST_SUITE_P(
                   "offset"},
         BadHeader{"SectionCount", false, set(84, std::uint32_t{5}), "sections"},
         BadHeader{"SectionCountHuge", false, set(84, ~std::uint32_t{0}), "fit"},
-        BadHeader{"UnknownSection", false, set(96, std::uint32_t{9}), "unknown section id 9"},
+        BadHeader{"UnknownSection", false, set(96, std::uint32_t{10}), "unknown section id 10"},
         BadHeader{"SectionOffset", false, set(96 + 8, std::uint64_t{4160}), "'vectors'"},
         BadHeader{"UpperNotWholeBlocks", false, set(96 + (2 * 24) + 16, std::uint64_t{33}),
                   "'upper layers'"},

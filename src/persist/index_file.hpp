@@ -8,8 +8,10 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "filter/tag_index.hpp"
 #include "graph/hnsw.hpp"
 #include "persist/format.hpp"
 #include "persist/mapped_rows.hpp"
@@ -38,6 +40,7 @@ struct IndexImage {
   double offset = 0.0;                              // 0 for an f32 index
   std::span<const std::uint64_t> labels;            // at least count; a gap's label is ignored
   std::vector<std::uint64_t> tombstones;            // bit id % 64 of word id / 64; may be shorter
+  const filter::TagIndex* tags = nullptr;           // null: no tags
   std::optional<RowsOrigin> origin = std::nullopt;  // if `rows` are mapped from an index file
 };
 
@@ -87,6 +90,8 @@ class IndexFile {
   /// Replaces `out` with id's neighbours on `layer` (at most level(id)).
   void neighbors(std::uint32_t id, std::size_t layer, std::vector<std::uint32_t>& out) const;
 
+  /// Empty for a version 1 file. Only once.
+  [[nodiscard]] filter::TagIndex take_tags() noexcept { return std::move(tags_); }
   /// The f32 rows, left in the mapping. The IndexFile can't be used afterwards.
   [[nodiscard]] MappedRows take_rows() &&;
 
@@ -103,6 +108,7 @@ class IndexFile {
   void check_links() const;
   void check_rows() const;
   void check_tombstones() const;
+  void read_tags();
 
   std::string name_;
   RowCheck row_check_;
@@ -114,7 +120,8 @@ class IndexFile {
   std::span<const std::byte> levels_;
   std::span<const std::byte> parents_;
   std::span<const std::byte> labels_;
-  std::span<const std::byte> tombstones_;   // empty in a version 1 file
+  std::span<const std::byte> tombstones_;  // empty in a version 1 file
+  filter::TagIndex tags_;
   std::vector<std::uint64_t> upper_start_;  // id -> its first block in the upper section
 };
 

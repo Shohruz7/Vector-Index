@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -28,6 +29,8 @@
 #include <vector>
 
 #include "distance/distance.hpp"
+#include "filter/planner.hpp"
+#include "filter/tag_index.hpp"
 #include "graph/hnsw.hpp"
 #include "persist/index_file.hpp"
 #include "persist/mapped_rows.hpp"
@@ -35,6 +38,7 @@
 #include "quant/scalar_quantizer.hpp"
 #include "scratch_pool.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 #include "vindex/matrix.hpp"
 
@@ -62,6 +66,7 @@ class IndexCore {
         labels_(p.capacity, no_label),
         dead_(dead_words(p.capacity)),
         graph_(graph_params(p)),
+        tags_(p.capacity),
         query_pool_(p.dims) {}
 
   /// See Index::load and, for a file opened with RowCheck::skip, Index::open_mmap.
@@ -75,6 +80,7 @@ class IndexCore {
         dead_(dead_words(params_.capacity)),
         next_id_(file.count()),
         graph_(graph_params(params_)),
+        tags_(file.take_tags()),
         query_pool_(params_.dims) {
     label_to_id_.reserve(next_id_);
     for (std::uint32_t id = 0; id < file.count(); ++id) {
@@ -107,16 +113,23 @@ class IndexCore {
     quantized_ = std::move(q);
   }
 
-  // Lock order (ADR 0003): writer_gate_, then at most one of admission_ and the graph's link locks.
+  // Lock order (ADR 0003): writer_gate_, then at most one of admission_, tags_lock_ and the graph's
+  // link locks. The one exception: the first vector's tags are stored under admission_. Nothing
+  // waits for another lock while it holds tags_lock_.
 
-  void add(std::span<const float> vector, std::uint64_t label) {
+  void add(std::span<const float> vector, std::uint64_t label, std::span<const Tag> tags = {}) {
     check_vector(vector, params_.dims, "Index::add");
     const std::shared_lock gate(writer_gate_);
     check_writable("Index::add");
-    insert_checked(vector, label);
+    insert_checked(vector, label, tags);
   }
 
   void add_batch(const Matrix<float>& vectors, std::size_t threads) {
+    add_batch(vectors, {}, threads);
+  }
+  /// `tags`: one list per row, or none at all (checked by Index::add_batch).
+  void add_batch(const Matrix<float>& vectors, std::span<const std::vector<Tag>> tags,
+                 std::size_t threads) {
     if (threads == 0) {
       throw InvalidArgument("Index::add_batch: threads must be >= 1");
     }
@@ -149,7 +162,10 @@ class IndexCore {
             std::format("Index::add_batch: label {} (row {}) is already used", first + i, i));
       }
     }
-    for_each(n, threads, [&](std::size_t i) { insert_checked(vectors.row(i), first + i); });
+    for_each(n, threads, [&](std::size_t i) {
+      insert_checked(vectors.row(i), first + i,
+                     tags.empty() ? std::span<const Tag>() : std::span<const Tag>(tags[i]));
+    });
   }
 
   /// See Index::remove. Only marks the vector (ADR 0005): the graph doesn't change.
@@ -184,7 +200,18 @@ class IndexCore {
     }
     // The rows are normalised already (cosine): doing it again would change their last bits.
     for_each(live.size(), threads, [&](std::size_t i) {
-      fresh.insert_checked(vectors_.row(live[i]), labels_[live[i]], /*normalized=*/true);
+      fresh.insert_checked(vectors_.row(live[i]), labels_[live[i]], {}, /*normalized=*/true);
+    });
+    // By label: with several threads, the new ids are in no particular order.
+    std::vector<std::uint32_t> ids;
+    tags_.for_each([&](const std::string& key, const TagValue& value, const filter::IdSet& old) {
+      ids.clear();
+      for (const std::uint32_t id : old.sorted()) {
+        if (!is_removed(id)) {
+          ids.push_back(fresh.label_to_id_.at(labels_[id]));
+        }
+      }
+      fresh.tags_.add(key, value, ids);
     });
   }
 
@@ -200,10 +227,26 @@ class IndexCore {
     graph::SearchCounters c;
     SearchWithStats out;
     out.neighbors = search_impl(query, k, ef, rerank_k, c, "Index::search_with_stats");
-    out.stats.distance_computations = c.distance_computations;
-    out.stats.visited = c.visited;
-    out.stats.hops_per_layer = std::move(c.hops_per_layer);
-    out.stats.rerank_distances = c.rerank_distances;
+    out.stats = to_stats(std::move(c));
+    return out;
+  }
+
+  /// See Index::search_filtered. Only tests choose a strategy.
+  [[nodiscard]] std::vector<Neighbor> search_filtered(
+      std::span<const float> query, std::size_t k, std::size_t ef, const Filter& filter,
+      std::size_t rerank_k = 0, filter::Strategy strategy = filter::Strategy::automatic) const {
+    graph::NoStats none;
+    return filtered_impl(query, k, ef, filter, rerank_k, strategy, none, "Index::search_filtered");
+  }
+
+  [[nodiscard]] SearchWithStats search_filtered_with_stats(
+      std::span<const float> query, std::size_t k, std::size_t ef, const Filter& filter,
+      std::size_t rerank_k = 0, filter::Strategy strategy = filter::Strategy::automatic) const {
+    graph::SearchCounters c;
+    SearchWithStats out;
+    out.neighbors = filtered_impl(query, k, ef, filter, rerank_k, strategy, c,
+                                  "Index::search_filtered_with_stats");
+    out.stats = to_stats(std::move(c));
     return out;
   }
 
@@ -275,6 +318,7 @@ class IndexCore {
                               .codes = {},
                               .labels = labels_,
                               .tombstones = {},
+                              .tags = &tags_,
                               .origin = rows_origin_};
     image.tombstones.reserve(dead_words(next_id_));
     for (std::size_t w = 0; w < dead_words(next_id_); ++w) {
@@ -443,28 +487,40 @@ class IndexCore {
     }
   }
 
-  // The graph over the codes, then either a conversion of its distances or an exact re-rank.
-  // `query` is checked and, for cosine, normalised.
-  template <class Stats>
+  [[nodiscard]] static SearchStats to_stats(graph::SearchCounters c) {
+    return {.distance_computations = c.distance_computations,
+            .visited = c.visited,
+            .hops_per_layer = std::move(c.hops_per_layer),
+            .rerank_distances = c.rerank_distances};
+  }
+
+  // Calls find(query, rows, wanted), which returns the `wanted` best nodes, with the rows this
+  // index searches. `query` is checked and, for cosine, normalised.
+  template <class Stats, class Find>
+  [[nodiscard]] std::vector<graph::Candidate> search_rows(std::span<const float> query,
+                                                          std::size_t k, std::size_t rerank_k,
+                                                          Stats& stats, const Find& find) const {
+    if (quantized_) {
+      return search_codes(query, k, rerank_k, stats, find);
+    }
+    if constexpr (std::same_as<Graph, persist::SavedGraph>) {
+      if (mapped_) {
+        return find(query, mapped_->view(), k);
+      }
+    }
+    return find(query, vectors_, k);
+  }
+
+  // find() over the codes, then either a conversion of its distances or an exact re-rank.
+  template <class Stats, class Find>
   [[nodiscard]] std::vector<graph::Candidate> search_codes(std::span<const float> query,
-                                                           std::size_t k, std::size_t ef,
-                                                           std::size_t rerank_k,
-                                                           Stats& stats) const {
+                                                           std::size_t k, std::size_t rerank_k,
+                                                           Stats& stats, const Find& find) const {
     const Quantized& q = *quantized_;
     const auto code = q.query_pool.borrow();
     q.quantizer.encode(query, *code);
-    const std::span<const std::int8_t> encoded(*code);
-    const std::size_t wanted = std::max(k, rerank_k);
-    std::vector<graph::Candidate> found = [&] {
-      if (removed() != 0) {
-        return graph_.search(encoded, wanted, ef, q.codes, stats, NotRemoved{this});
-      }
-      if constexpr (std::same_as<Stats, graph::NoStats>) {
-        return graph_.search(encoded, wanted, ef, q.codes);
-      } else {
-        return graph_.search(encoded, wanted, ef, q.codes, stats);
-      }
-    }();
+    std::vector<graph::Candidate> found =
+        find(std::span<const std::int8_t>(*code), q.codes, std::max(k, rerank_k));
     if (rerank_k == 0) {
       for (auto& [d, id] : found) {
         d = q.quantizer.to_metric(d);
@@ -489,6 +545,89 @@ class IndexCore {
   [[nodiscard]] std::vector<Neighbor> search_impl(std::span<const float> query, std::size_t k,
                                                   std::size_t ef, std::size_t rerank_k,
                                                   Stats& stats, const char* what) const {
+    const auto find = [&](auto q, const auto& rows, std::size_t wanted) {
+      if (removed() != 0) {
+        return graph_.search(q, wanted, ef, rows, stats, NotRemoved{this});
+      }
+      if constexpr (std::same_as<Stats, graph::NoStats> &&
+                    requires { graph_.search(q, wanted, ef, rows); }) {
+        return graph_.search(q, wanted, ef, rows);  // the plain path
+      } else {
+        return graph_.search(q, wanted, ef, rows, stats);
+      }
+    };
+    return repeat_search(query, k, rerank_k, what, [&](std::span<const float> q) {
+      return search_rows(q, k, rerank_k, stats, find);
+    });
+  }
+
+  // ADR 0006: scan the matches if there are few of them; else walk the graph, but for no more
+  // distances than that scan would take, and scan after all if they run out.
+  template <class Stats>
+  [[nodiscard]] std::vector<Neighbor> filtered_impl(std::span<const float> query, std::size_t k,
+                                                    std::size_t ef, const Filter& filter,
+                                                    std::size_t rerank_k, filter::Strategy strategy,
+                                                    Stats& stats, const char* what) const {
+    const auto search_matches = [&](std::span<const float> checked) {
+      const std::size_t n = graph_.ids_end();
+      const std::vector<std::uint64_t> bits = live_matches(filter);
+      std::size_t matches = 0;
+      for (const std::uint64_t word : bits) {
+        matches += static_cast<std::size_t>(std::popcount(word));
+      }
+      const auto find = [&](auto q, const auto& rows,
+                            std::size_t wanted) -> std::vector<graph::Candidate> {
+        const bool scan = strategy == filter::Strategy::scan || matches == 0 ||
+                          (strategy == filter::Strategy::automatic &&
+                           filter::scan_first(matches, std::max(ef, wanted), n));
+        if (scan) {
+          stats.begin(graph_.top_level() + 1);
+        } else {
+          std::size_t used = 0;
+          const filter::MatchesWithin accept{.bits = bits,
+                                             .limit = strategy == filter::Strategy::automatic
+                                                          ? matches
+                                                          : std::numeric_limits<std::size_t>::max(),
+                                             .used = &used};
+          std::vector<graph::Candidate> found = graph_.search(q, wanted, ef, rows, stats, accept);
+          if (used <= accept.limit) {
+            return found;
+          }
+        }
+        return graph_.scan(q, wanted, rows, stats, bits);
+      };
+      return search_rows(checked, k, rerank_k, stats, find);
+    };
+    return repeat_search(query, k, rerank_k, what, [&](std::span<const float> checked) {
+      for (;;) {
+        const std::size_t before = reused_ids_.load(std::memory_order_relaxed);
+        std::vector<graph::Candidate> found = search_matches(checked);
+        // Else an id in the bitmap may have passed to a vector with other tags.
+        if (reused_ids_.load(std::memory_order_relaxed) == before) {
+          return found;
+        }
+      }
+    });
+  }
+
+  // A bit per id that matches and isn't removed. Some may not be linked yet.
+  [[nodiscard]] std::vector<std::uint64_t> live_matches(const Filter& filter) const {
+    std::vector<std::uint64_t> bits = [&] {
+      const std::shared_lock lock(tags_lock_);
+      // Read under the lock: an id gets its tags after it is counted here.
+      return tags_.matching(filter, graph_.ids_end());
+    }();
+    for (std::size_t w = 0; w < bits.size(); ++w) {
+      bits[w] &= ~dead_[w].load(std::memory_order_relaxed);
+    }
+    return bits;
+  }
+
+  // Checks and normalises the query, and turns the nodes that search_once(query) finds into labels.
+  template <class SearchOnce>
+  [[nodiscard]] std::vector<Neighbor> repeat_search(std::span<const float> query, std::size_t k,
+                                                    std::size_t rerank_k, const char* what,
+                                                    const SearchOnce& search_once) const {
     check_search(k, rerank_k, what);
     check_vector(query, params_.dims, what);
     typename ScratchPool<std::vector<float>>::Lease normalized;  // cosine only
@@ -498,31 +637,11 @@ class IndexCore {
       distance::normalize(*normalized);
       query = *normalized;
     }
-    const auto search_once = [&]() -> std::vector<graph::Candidate> {
-      if (quantized_) {
-        return search_codes(query, k, ef, rerank_k, stats);
-      }
-      if constexpr (std::same_as<Graph, persist::SavedGraph>) {
-        if (mapped_) {
-          return removed() != 0
-                     ? graph_.search(query, k, ef, mapped_->view(), stats, NotRemoved{this})
-                     : graph_.search(query, k, ef, mapped_->view(), stats);
-        }
-      }
-      if (removed() != 0) {
-        return graph_.search(query, k, ef, vectors_, stats, NotRemoved{this});
-      }
-      if constexpr (std::same_as<Stats, graph::NoStats>) {
-        return graph_.search(query, k, ef, vectors_);  // the plain path
-      } else {
-        return graph_.search(query, k, ef, vectors_, stats);
-      }
-    };
     // Checked again: a vector removed and added back meanwhile could be here under both ids. If any
     // result is gone, search again, or a slow search could come back short or empty. This ends:
     // every repeat takes a removal, and a removed id is never used again. Stats count the last try.
     for (;;) {
-      const std::vector<graph::Candidate> found = search_once();
+      const std::vector<graph::Candidate> found = search_once(query);
       const bool recheck = removed() != 0;
       std::vector<Neighbor> out;
       out.reserve(found.size());
@@ -540,7 +659,8 @@ class IndexCore {
   // Strong guarantee: if this throws, the index is unchanged, except that a failed insert which
   // ran alongside others may leave its id (one slot of capacity) unused. Safe to call from
   // several threads. The caller has checked `v` and holds writer_gate_, or is the only user.
-  void insert_checked(std::span<const float> v, std::uint64_t label, bool normalized = false) {
+  void insert_checked(std::span<const float> v, std::uint64_t label, std::span<const Tag> tags,
+                      bool normalized = false) {
     std::uint32_t id = 0;
     {
       const std::scoped_lock lock(admission_);
@@ -557,16 +677,20 @@ class IndexCore {
       if (!label_to_id_.emplace(label, id).second) {
         throw InvalidArgument(std::format("Index::add: duplicate label {}", label));
       }
+      // Everyone else needs an entry point, so the first node links in here. Not size(), which is
+      // also 0 when every vector was removed.
+      const bool first = graph_.size() == 0;
       try {
         graph_.admit(id);
+        if (first) {
+          store_tags(id, tags);
+        }
       } catch (...) {
         label_to_id_.erase(label);
         throw;
       }
       ++next_id_;
-      // Everyone else needs an entry point, so the first node links in here. Not size(), which is
-      // also 0 when every vector was removed.
-      if (graph_.size() == 0) {
+      if (first) {
         store(id, v, label, normalized);
         graph_.link(id, vectors_);  // the first node: cannot throw
         return;
@@ -574,14 +698,31 @@ class IndexCore {
     }
     store(id, v, label, normalized);
     try {
+      store_tags(id, tags);
       graph_.link(id, vectors_);
     } catch (...) {
+      undo_tags(id, tags);  // before the id is given back: the next vector could get it
       const std::scoped_lock lock(admission_);
       label_to_id_.erase(label);
       if (next_id_ == id + std::size_t{1}) {
+        // Relaxed: whoever sees the id's next node linked also sees this, through admission_.
+        reused_ids_.fetch_add(tags.empty() ? 0 : 1, std::memory_order_relaxed);
         --next_id_;
       }
       throw;
+    }
+  }
+
+  void store_tags(std::uint32_t id, std::span<const Tag> tags) {
+    if (!tags.empty()) {
+      const std::scoped_lock lock(tags_lock_);
+      tags_.add(id, tags);
+    }
+  }
+  void undo_tags(std::uint32_t id, std::span<const Tag> tags) {
+    if (!tags.empty()) {
+      const std::scoped_lock lock(tags_lock_);
+      tags_.undo(id, tags);
     }
   }
 
@@ -607,6 +748,9 @@ class IndexCore {
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;
   std::size_t next_id_ = 0;  // ids handed out; size() counts the completed ones
   Graph graph_;
+  mutable std::shared_mutex tags_lock_;         // guards tags_; plain searches don't take it
+  std::atomic<std::size_t> reused_ids_ = 0;     // ids given back by a failed add() with tags
+  filter::TagIndex tags_;                       // removed vectors keep their tags until compacted()
   ScratchPool<std::vector<float>> query_pool_;  // normalised queries (cosine)
   std::unique_ptr<Quantized> quantized_;        // set once, by quantize() or from an int8 file
   std::optional<persist::MappedRows> mapped_;   // open_mmap() of an f32 file: instead of vectors_

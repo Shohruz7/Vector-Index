@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <concepts>
@@ -306,6 +307,36 @@ class HnswGraph {
     return w;
   }
 
+  /// The k nearest nodes to q among the ids set in `bits`, by computing every distance. Adds to
+  /// `stats` without calling begin(). Ids that aren't linked yet are skipped.
+  template <RowSource Rows, SearchStatsPolicy Stats>
+  [[nodiscard]] std::vector<Candidate> scan(RowOf<Rows> q, std::size_t k, const Rows& vectors,
+                                            Stats& stats,
+                                            std::span<const std::uint64_t> bits) const {
+    std::vector<Candidate> best;  // a max-heap
+    for (std::size_t w = 0; w < bits.size(); ++w) {
+      for (std::uint64_t left = bits[w]; left != 0; left &= left - 1) {
+        const auto id =
+            static_cast<std::uint32_t>((w * 64) + static_cast<std::size_t>(std::countr_zero(left)));
+        if (!linked(id)) {
+          continue;
+        }
+        stats.distance();
+        const Candidate c{dist_to(q, id, vectors), id};
+        if (best.size() < k) {
+          best.push_back(c);
+          std::ranges::push_heap(best);
+        } else if (c < best.front()) {
+          std::ranges::pop_heap(best);
+          best.back() = c;
+          std::ranges::push_heap(best);
+        }
+      }
+    }
+    std::ranges::sort_heap(best);
+    return best;
+  }
+
   // ---- read-only inspection (tests, stats) ----
   /// Completed inserts. Ids run from 0 to size() - 1, unless a link() that ran alongside others
   /// failed and left a gap: then up to ids_end() - 1, skipping ids that are not linked().
@@ -471,6 +502,11 @@ class HnswGraph {
         const std::uint32_t e = id_at(list, i);
         if (!visited.insert(e)) {
           continue;
+        }
+        if constexpr (BudgetPolicy<Accept>) {
+          if (!accept.spend()) {
+            return {};
+          }
         }
         stats.visit();
         stats.distance();

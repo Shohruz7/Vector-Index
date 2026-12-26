@@ -152,13 +152,28 @@ Saving an index whose f32 rows are mapped from an index file compares their CRC 
   A: It can't, so there are two calls. `load()` reads and checks the whole file. `open_mmap()` checks everything except the f32 rows, which are most of the file, and maps those; damaged rows can then cost accuracy but not memory safety.
 
 ## Amendment 1 (M9, 2026-12-25): version 2
-Version 2 is version 1 with one more section after the labels, always present:
+Version 2 is version 1 with two more sections after the labels, always present:
 
 | Id | Content | Length in bytes |
 |---|---|---|
 | 8 | tombstones: bit `id % 64` of the u64 at index `id / 64` is set if the vector was removed (ADR 0005) | ⌈count / 64⌉ × 8 |
+| 9 | tags (ADR 0006), described below | what they need |
 
 - **Extra checks:** a tombstone is only on an id in use and not a gap, and bits past the last id are zero. Labels must be unique among vectors that are not removed; a removed one keeps its old label, which may be in use again.
-- **`open_mmap()`** reads and checks this section like the others.
-- **Version 1 files still load,** as an index without removals. The writer always writes version 2.
+- **`open_mmap()`** reads and checks both sections like the others.
+- **Version 1 files still load,** as an index without removals or tags. The writer always writes version 2.
 - **Version 2 is frozen when M9b merges,** not M9a: M9b adds the tags to it. This is an exception to the rule above. There has been no release, so no version 2 file from in between needs to stay readable. Tags are stored as plain sorted id lists, not in CRoaring's own format, so that the loader can check them like everything else.
+
+**The tags section** has no alignment inside it. It starts with the number of different tags (u64). Then, for each tag:
+
+| Field | Type |
+|---|---|
+| key | u64 length, then that many bytes |
+| kind | u8: 0 for a number, 1 for a string |
+| value | u64, or a u64 length and that many bytes |
+| number of ids | u64 |
+| ids | u32 each |
+
+- Tags are in strictly ascending order: by key, then numbers before strings, then by value. Strings compare byte by byte. A tag's ids are strictly ascending, so an index always gives the same bytes.
+- The loader rejects a length that goes past the section, an unknown kind, tags or ids out of order or repeated, an id that is a gap or not in use, a tag without ids, and bytes left over. It checks each length before it allocates.
+- A removed vector keeps its tags in the file, as in memory, until `compacted()`.

@@ -20,6 +20,7 @@
 #include "persist/format.hpp"
 #include "restamp.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 #include "vindex/index.hpp"
 
 namespace {
@@ -46,6 +47,8 @@ void search(const Index& index) {
   constexpr std::size_t k = 3;
   for (const std::size_t ef : {std::size_t{1}, std::size_t{1000}}) {
     (void)index.search(v, k, ef, index.quantized() ? 2 * k : 0);
+    // The seeds' tags (tests/save_robustness_test.cpp).
+    (void)index.search_filtered(v, k, ef, {{"third", {std::uint64_t{1}, "seven"}}});
   }
 }
 
@@ -59,7 +62,7 @@ void use(Index& index) {
   for (std::uint64_t label = 0; label < 20 && index.size() < index.capacity(); ++label) {
     v[label % v.size()] += static_cast<float>(label);
     try {
-      index.add(v, label);
+      index.add(v, label, std::vector<vindex::Tag>{{.key = "third", .value = label % 3}});
     } catch (const vindex::InvalidArgument&) {  // label in use, or unused ids fill the capacity
       continue;
     }
@@ -69,7 +72,9 @@ void use(Index& index) {
     (void)index.remove(label);
   }
   (void)index.search(v, k, 1000);
-  (void)index.compacted().search(v, k, 1000);
+  const Index compact = index.compacted();
+  (void)compact.search(v, k, 1000);
+  (void)compact.search_filtered(v, k, 1, {{"third", {std::uint64_t{1}}}});
 }
 
 }  // namespace

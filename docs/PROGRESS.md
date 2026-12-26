@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M9** (Tier 3) | `../Vector-Index-M9` | `task/M9-deletes-filters` | M9a (remove, compaction, file version 2) is done and waits for its PR; then M9b, tags and filters ([task](tasks/M9.md)) |
+| **M9** (Tier 3) | `../Vector-Index-M9b` | `task/M9b-filters` | M9a is merged (PR #23). M9b (tags, filters, planner, file version 2) is done and in PR #24 ([task](tasks/M9.md)) |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -22,9 +22,10 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M10** (2026-12-24, PR #17 merged): Python bindings (NumPy in and out, no copy of the input, GIL released), wheels for Linux x86_64 and aarch64 and macOS arm64, a harness adapter, and a demo that finds passages in this repo's docs. The package is `vindex-hnsw`, imported as `vindex`. Nothing is published yet: that takes a `v*` tag. See [`progress/M10-python-bindings/`](progress/M10-python-bindings/summary.md).
 - **M7** (2026-12-24, PR #15 merged): int8 kernels (scalar, NEON, AVX2), a global-scale quantizer, `Index::quantize(path)` and exact re-ranking from a mapped f32 file. SIFT1M: 4× smaller vector storage, 2.40× smaller vectors + links; at recall@10 0.95 on the Mac, 27,942 QPS against 13,822 for f32, indicative. Resident memory did not fall with a warm page cache (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
 - **M8** (2026-12-25, PRs #21 and #22 merged): `save`, `load` and read-only `open_mmap` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, loader fuzzing in CI, Python `save`/`load`. SIFT1M cold start to the first result: 0.578 s mapped against 1.160 s loaded; Mac, indicative (`bench/results/startup-sift1m-20261225-1ebbf82.json`). See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
+- **M9a** (2026-12-26, PR #23 merged): `remove()`, `compacted()` and tombstones in file version 2. On siftsmall removals cost work, not recall: 1.20 times the distances of a compacted index with 20% removed, at ef 64. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
 
 ## Next
-1. **M9b** (tags, filters, planner), after M9a's PR. It needs ADR 0006 and finishes file format version 2. Then M11, which also maps the links.
+1. **Merge M9b** (PR #24), which freezes file format version 2. Then M11, which also maps the links.
 2. **M12b**, the paid cloud runs: siftsmall smoke runs first, then the SIFT1M sessions, the citable ablation, the int8 and build-scaling extras, and the ADR 0001 default decision. Each run needs approval; see the [runbook](runbooks/cloud-bench.md) and [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.

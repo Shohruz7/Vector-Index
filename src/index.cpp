@@ -15,6 +15,7 @@
 #include "index_internal.hpp"
 #include "persist/index_file.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
 
 namespace vindex {
 
@@ -31,8 +32,21 @@ Index& Index::operator=(Index&&) noexcept = default;
 
 void Index::add(std::span<const float> vector, std::uint64_t label) { impl_->add(vector, label); }
 
+void Index::add(std::span<const float> vector, std::uint64_t label, std::span<const Tag> tags) {
+  impl_->add(vector, label, tags);
+}
+
 void Index::add_batch(const Matrix<float>& vectors, std::size_t threads) {
   impl_->add_batch(vectors, threads);
+}
+
+void Index::add_batch(const Matrix<float>& vectors, std::span<const std::vector<Tag>> tags,
+                      std::size_t threads) {
+  if (tags.size() != vectors.rows()) {
+    throw InvalidArgument(std::format("Index::add_batch: {} lists of tags for {} vectors",
+                                      tags.size(), vectors.rows()));
+  }
+  impl_->add_batch(vectors, tags, threads);
 }
 
 std::vector<Neighbor> Index::search(std::span<const float> query, std::size_t k,
@@ -51,6 +65,18 @@ Index Index::compacted(std::size_t threads) const {
 SearchWithStats Index::search_with_stats(std::span<const float> query, std::size_t k,
                                          std::size_t ef) const {
   return impl_->search_with_stats(query, k, ef);
+}
+
+std::vector<Neighbor> Index::search_filtered(std::span<const float> query, std::size_t k,
+                                             std::size_t ef, const Filter& filter,
+                                             std::size_t rerank_k) const {
+  return impl_->search_filtered(query, k, ef, filter, rerank_k);
+}
+
+SearchWithStats Index::search_filtered_with_stats(std::span<const float> query, std::size_t k,
+                                                  std::size_t ef, const Filter& filter,
+                                                  std::size_t rerank_k) const {
+  return impl_->search_filtered_with_stats(query, k, ef, filter, rerank_k);
 }
 
 SearchResult Index::search(const Matrix<float>& queries, std::size_t k, std::size_t ef) const {
