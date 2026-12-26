@@ -1,0 +1,43 @@
+# AWS: checks, costs and what was done
+
+A log of everything done on AWS for M11b and M12b. No account ids here.
+
+## Checks before the deployment (2026-12-26, read-only, no cost)
+
+| Check | us-east-1 | us-east-2 |
+|---|---|---|
+| Allowed by the organization's service control policy | **No:** EC2, CloudFormation and SSM are denied | yes |
+| On-demand vCPU quota (16 needed) | 5 | 16 |
+| c7i.2xlarge, on-demand (AWS price list) | $0.357/h | $0.357/h |
+| c7g.2xlarge, on-demand (AWS price list) | $0.290/h | $0.289/h |
+
+- The account belongs to an AWS organization, whose policy decides which regions can be used. `us-west-2` is denied as well.
+- **`infra/` and `bench/cloud.py` are set to us-east-1,** so a deployment would have failed. Moving to us-east-2 changes ADR 0014 and needs the human's approval.
+- The cost allocation tag can't be read from this account. The `project` tag may have to be activated by the organization's owner, and **until then the $30 budget reads $0**. The time limits on the machines don't depend on it.
+- There are three CloudFormation stacks in us-east-2 already. They aren't ours to touch.
+
+## Expected cost
+Both benchmark machines together cost about $0.67 per hour, with disks and public IP addresses.
+
+| Part | Machines | Likely | At most |
+|---|---|---|---|
+| Small trial run | both | $0.35 | $1.35 (2 h limit) |
+| Check that the machines shut themselves down | both | $0.65 | $0.65 |
+| Full SIFT1M comparison | both | $5 to $7.50 | $9.30 (14 h limit) |
+| Ablation | both | $1 to $1.70 | $2.65 (4 h limit) |
+| int8 and build scaling | both | $1.35 to $2.65 | $4 (6 h limit) |
+| Server: benchmark, S3 upload and restore | c7g | $1.20 | $1.80 (6 h limit) |
+| **Total** | | **$10 to $14** | **about $20** |
+
+The likely times are guesses, partly from the Mac sessions. A session that fails its drift check has to be repeated, which costs extra.
+
+## Order, cheapest first
+Each step must pass before the next one starts:
+1. Everything works locally: tests, containers, a fake `aws`.
+2. The small trial run and the shutdown check.
+3. The server: siftsmall first, then the benchmark, a real upload and restore.
+4. The long benchmark sessions.
+5. Destroy the temporary stacks, and check that nothing is left running.
+
+## Log
+Nothing has been deployed yet.

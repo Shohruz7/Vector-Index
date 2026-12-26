@@ -24,7 +24,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M8** (2026-12-25, PRs #21 and #22 merged): `save`, `load` and read-only `open_mmap` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, loader fuzzing in CI, Python `save`/`load`. SIFT1M cold start to the first result: 0.578 s mapped against 1.160 s loaded; Mac, indicative (`bench/results/startup-sift1m-20261225-1ebbf82.json`). See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
 - **M9a** (2026-12-26, PR #23 merged): `remove()`, `compacted()` and tombstones in file version 2. On siftsmall removals cost work, not recall: 1.20 times the distances of a compacted index with 20% removed, at ef 64. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
 - **M9b** (2026-12-26, PR #24 merged): tags, `search_filtered()` with a planner that walks the graph or scans the matches, and tags in file version 2, which is now frozen. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
-- **M11a** (2026-12-26, PR #25 merged): a durable `Collection` with a group-commit log, snapshots, recovery and compaction (ADR 0015). 200 `SIGKILL` runs lost no acknowledged write; that covers a killed process, not a power cut. Saved indexes also open faster, through cheaper link checks and CRC-32C with the CPU's instructions, which replaced the planned mapped links. The SIFT1M start-up time is still to be measured. See [`progress/M11-server/`](progress/M11-server/summary.md).
+- **M11a** (2026-12-26, PR #25 merged): a durable `Collection` with a group-commit log, snapshots, recovery and compaction (ADR 0015). 200 `SIGKILL` runs lost no acknowledged write; that covers a killed process, not a power cut. Saved indexes also open faster, through cheaper link checks and CRC-32C with the CPU's instructions, which replaced the planned mapped links. SIFT1M cold start to the first result: 0.408 s mapped, before 0.578 s; Mac, indicative (`bench/results/startup-sift1m-20261226-23db630.json`). See [`progress/M11-server/`](progress/M11-server/summary.md).
 
 ## Next
 1. **M11b** (HTTP server, S3, image, benchmark): write ADR 0016 and get it accepted, then the plan and the code.
@@ -68,7 +68,6 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-26 | Faster checks replace the mapped links planned for M11a: a profile showed that checking the links, not reading them, takes most of a cached open, and the server opens with `load()`, which mapping would not help | [0007](adr/0007-on-disk-format.md) (Amendment 2, accepted) |
 
 ## Open questions for the human
-- **M11a:** repeat the SIFT1M start-up run on a quiet machine (`cd bench && uv run python startup.py --dataset sift1m`; asks for a `sudo` password). The run of 2026-12-26 was not kept, because other programs were compiling.
 - **M7:** re-ranking 20 matched f32 on SIFT1M. ADR 0004's suggestion stays 50 as margin; lower it after more datasets? (Assumed: keep 50.)
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
@@ -95,4 +94,4 @@ Placeholders on the resume until measured. Fill from results files only. (M1 mea
 | within 15% of hnswlib | §12.1 | | | |
 | 4× less memory | §12.3 | **4× smaller vector storage** (vectors + links: 2.40×). Say it that way, not "4× less memory" | `bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json` | 2026-12-24 |
 | (Tier 2) 200 SIGKILL crash tests, 0 lost writes | §6.8 | | | |
-| (Tier 2) 1M-vector mmap cold start X ms | §12.6 | | | |
+| (Tier 2) 1M-vector mmap cold start X ms | §12.6 | 408 ms, Mac, indicative | `bench/results/startup-sift1m-20261226-23db630.json` | 2026-12-26 |

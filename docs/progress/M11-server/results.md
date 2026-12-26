@@ -1,6 +1,6 @@
 # M11a: results
 
-Checks run locally on 2026-12-26. There are no benchmark numbers yet: write speed and recovery time belong to M11b, the start-up time to the faster opening.
+Checks run locally on 2026-12-26. The start-up times are under "Faster opening"; write speed and recovery time belong to M11b.
 
 | Check | Where | Result |
 |---|---|---|
@@ -30,7 +30,24 @@ Checks run locally on 2026-12-26. There are no benchmark numbers yet: write spee
 Nine rules of ADR 0015 were broken one at a time in a copy of the code, such as acknowledging without a sync, or keeping the log only back to the newest snapshot. The tests caught eight. The ninth, repeating a failed sync, got through until `AFailedSyncStopsWritesUntilReopened` was extended to check for it.
 
 ## Faster opening
-- **No citable time yet.** A SIFT1M run of `bench/startup.py` on 2026-12-26 was not kept: other programs were compiling, and the build and the f32 search, whose code had not changed, were slower than in the earlier run too. It has to be repeated on a quiet machine and compared with 0.578 s to the first result (`bench/results/startup-sift1m-20261225-1ebbf82.json`).
+**SIFT1M, seconds until the first result** (Mac, median of 3 [fastest to slowest]; indicative, like all Mac numbers):
+
+| File | Opened with | File cached? | Before | After |
+|---|---|---|---|---|
+| f32 | `open_mmap()` | no | 0.578 [0.569 to 0.592] | **0.408** [0.394 to 0.452] |
+| f32 | `load()` | no | 1.160 [1.157 to 1.280] | **0.974** [0.963 to 1.057] |
+| f32 | `open_mmap()` | yes | 0.321 [0.320 to 0.364] | **0.143** [0.137 to 0.149] |
+| f32 | `load()` | yes | 0.635 [0.634 to 0.646] | **0.302** [0.295 to 0.310] |
+| int8 | `open_mmap()` | no | 0.606 [0.602 to 0.613] | **0.442** [0.431 to 0.460] |
+| int8 | `load()` | no | 1.468 [1.421 to 1.507] | **1.081** [1.080 to 1.439] |
+| int8 | `open_mmap()` | yes | 0.390 [0.382 to 0.402] | **0.163** [0.162 to 0.164] |
+| int8 | `load()` | yes | 0.665 [0.664 to 0.671] | **0.296** [0.294 to 0.297] |
+
+Before: `bench/results/startup-sift1m-20261225-1ebbf82.json`. After: `bench/results/startup-sift1m-20261226-23db630.json`.
+
+- **The two runs are comparable:** same machine, on mains power, same recall, and nearly the same build time (194.7 and 193.5 s) and f32 search speed (11,743 and 12,063 queries per second). The int8 search speed in the build step differs a lot (15,154 and 24,646), so don't use it from either file.
+- **Not perfectly quiet:** a browser, an editor and a few short AWS queries ran at the same time. They could only make the new times slower.
+- **Three earlier attempts were not kept:** one while other programs compiled, one on battery, and one that wrote no result, most likely because a commit was made in the same checkout during the run. Benchmarks now run from a separate checkout.
 - **Faster in a direct comparison.** The old and the new code opened the same SIFT1M files in turn, six times each: f32 and int8, `load()` and `open_mmap()`, cached and not. In all eight cases the slowest new sample beat the fastest old one, and the page faults were the same. The times are not given here, because they are not in a results file.
 - **Same verdicts as before.** The review ran the old and the new loader on 60,000 generated files, most of them damaged: 18,421 accepted and 41,579 refused by both. `LinkChecks` compares the loader with a plain checker in every test run.
 - **Broken on purpose:** 17 changes, such as skipping the last link or always using the tables. The tests caught all of them. Two of them (which checksum version is chosen) needed a test that the review asked for.

@@ -1,6 +1,6 @@
 # M11a: what was built (durable collections)
 
-Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-plan.md` · ADR 0015 · status: **merged** (2026-12-26, PR #25), except the SIFT1M start-up run. Faster opening of a saved index replaces the mapped links (ADR 0007, amendment 2).
+Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-plan.md` · ADR 0015 · status: **merged** (2026-12-26, PR #25). Faster opening of a saved index replaces the mapped links (ADR 0007, amendment 2).
 
 ## The pieces
 | Piece | Where | What it does |
@@ -33,6 +33,6 @@ Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-pl
 | Links: the same files are refused | `BadStructure.*`, `LinkChecks.AgreeWithAPlainCheckerOnRandomDamage` |
 | Every CRC version gives the same result | `Crc32cKernels.*` |
 | 10 minutes of fuzzing the index file | [results](results.md) |
-| SIFT1M start-up run | **open**: needs a quiet machine and a `sudo` password |
+| SIFT1M start-up run | 0.578 s before, 0.408 s after; [results](results.md) |
 | Callgrind gate | passes in CI (PR #25); the search code is unchanged |
 | `make lint` and `make test` in CI | pass (PR #25) |
