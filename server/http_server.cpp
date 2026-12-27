@@ -146,13 +146,16 @@ struct HttpServer::Impl {
         send_error(response, library_error(response.status));
       }
     });
-    http.set_logger([this](const httplib::Request& request, const httplib::Response& response) {
-      on_request({.id = response.get_header_value(id_header),
-                  .route = route_name(find_route(request.method, request.target).route),
-                  .method = known_method(request.method),
-                  .status = response.status,
-                  .duration = std::chrono::steady_clock::now() - request.start_time_});
-    });
+    // Not set_logger(): the library holds one lock while it runs, so all answers would wait for
+    // each other's log lines.
+    http.set_post_routing_handler(
+        [this](const httplib::Request& request, httplib::Response& response) {
+          on_request({.id = response.get_header_value(id_header),
+                      .route = route_name(find_route(request.method, request.target).route),
+                      .method = known_method(request.method),
+                      .status = response.status,
+                      .duration = std::chrono::steady_clock::now() - request.start_time_});
+        });
   }
 
   void answer(const httplib::Request& request, httplib::Response& response, std::string_view body) {
