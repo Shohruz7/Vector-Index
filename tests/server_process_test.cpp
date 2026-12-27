@@ -259,9 +259,9 @@ TEST_F(ServerProcessTest, UploadsASnapshotThatWasThereAtTheStart) {
     ASSERT_EQ(c.Post("/collections/docs/snapshot")->status, 200);
     EXPECT_EQ(server.stop(SIGTERM), 0);
   }
-  ServerProcess server(data(), file("log"), {},
-                       {"VINDEX_S3_URL=s3://bucket/p", "FAKE_S3=" + file("s3").string(),
-                        "PATH=" + file("bin").string() + ":/usr/bin:/bin"});
+  const ServerProcess server(data(), file("log"), {},
+                             {"VINDEX_S3_URL=s3://bucket/p", "FAKE_S3=" + file("s3").string(),
+                              "PATH=" + file("bin").string() + ":/usr/bin:/bin"});
   for (int i = 0; i < 1000 && !has(server.log(), "00001.vidx uploaded"); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }

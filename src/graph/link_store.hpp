@@ -97,7 +97,7 @@ class FlatLinkStore {
   using Word = std::atomic<std::uint32_t>;
 
   static std::size_t bytes_of(const std::vector<Word>* block) noexcept {
-    return block == nullptr ? 0 : sizeof(*block) + (block->capacity() * sizeof(Word));
+    return block == nullptr ? 0 : sizeof(std::vector<Word>) + (block->capacity() * sizeof(Word));
   }
 
   // [count][max_degree x id]
