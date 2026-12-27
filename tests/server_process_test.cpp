@@ -152,7 +152,12 @@ httplib::Client client(int port) {
 
 class ServerProcessTest : public testing::Test {
  protected:
-  ServerProcessTest() { fs::create_directory(data()); }
+  ServerProcessTest() {
+    // Writing to a server that was just killed would end this program without a word: the library
+    // ignores the signal for servers, not for clients.
+    (void)std::signal(SIGPIPE, SIG_IGN);
+    fs::create_directory(data());
+  }
   [[nodiscard]] fs::path data() const { return dir_.file("data"); }
   [[nodiscard]] fs::path file(const char* name) const { return dir_.file(name); }
 
@@ -174,6 +179,37 @@ TEST_F(ServerProcessTest, StopsCleanlyAndKeepsItsData) {
   const ServerProcess server(data(), file("log"));
   auto c = client(server.port());
   EXPECT_EQ(json::parse(c.Get("/collections/docs/stats")->body)["size"], 2);
+}
+
+TEST_F(ServerProcessTest, FinishesARunningRequestBeforeItStops) {
+  {
+    ServerProcess server(data(), file("log"));
+    auto c = client(server.port());
+    ASSERT_TRUE(c.Put("/collections/docs", R"({"dims":2,"capacity":100})", ""));
+    // Over 1 KB, so the client sends the body only once the server has asked for it.
+    const std::string body = R"({"points":[{"id":1,"vector":[1,2]}]})" + std::string(2000, ' ');
+    const auto r = c.Post(
+        "/collections/docs/points", body.size(),
+        [&](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+          if (offset == 0) {
+            server.signal(SIGTERM);
+            for (int i = 0; i < 1000 && !has(server.log(), "stopping"); ++i) {
+              std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+          }
+          const std::string_view part = std::string_view(body).substr(offset, length);
+          return sink.write(part.data(), part.size());
+        },
+        "application/json");
+    ASSERT_TRUE(r) << httplib::to_string(r.error());
+    EXPECT_EQ(r->status, 200) << r->body;
+    EXPECT_TRUE(has(server.log(), "stopping"));
+    EXPECT_EQ(server.wait(), 0) << server.log();
+  }
+  const ServerProcess server(data(), file("log"));
+  auto c = client(server.port());
+  EXPECT_EQ(json::parse(c.Get("/collections/docs/stats")->body)["size"], 1);
 }
 
 TEST_F(ServerProcessTest, RefusesToStartWithBadSettings) {

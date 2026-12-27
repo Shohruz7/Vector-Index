@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -30,6 +31,8 @@
 #include "settings.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
+#include "vindex/filter.hpp"
+#include "vindex/index.hpp"
 #include "wal.hpp"
 
 namespace {
@@ -207,6 +210,49 @@ TEST_F(HttpServerTest, EveryEndpointWorks) {
   EXPECT_EQ(stats["params"]["metric"], "l2");
   EXPECT_EQ(stats["params"]["capacity"], 100);
   EXPECT_GT(stats["memory_bytes"]["links"], 0);
+}
+
+TEST_F(HttpServerTest, FilteredSearchesMatchTheLibrary) {
+  create();
+  vindex::Index index({.dims = 2, .capacity = 100});
+  json points = json::array();
+  for (std::uint64_t id = 0; id < 90; ++id) {
+    const std::vector<float> v{static_cast<float>(id * 37 % 101), static_cast<float>(id * 53 % 97)};
+    const std::string color = id % 7 == 0 ? "red" : "blue";
+    const std::string size = id % 2 == 0 ? "small" : "large";
+    index.add(
+        v, id,
+        std::vector<vindex::Tag>{{.key = "color", .value = color}, {.key = "size", .value = size}});
+    points.push_back({{"id", id}, {"vector", v}, {"tags", {{"color", color}, {"size", size}}}});
+  }
+  auto c = client();
+  ASSERT_EQ(outcome(c.Post("/collections/docs/points", json{{"points", points}}.dump(), "")),
+            "200");
+  const std::vector<std::pair<json, vindex::Filter>> filters{
+      {{{"color", "red"}}, {{"color", {"red"}}}},
+      {{{"color", {"red", "blue"}}, {"size", "large"}},
+       {{"color", {"red", "blue"}}, {"size", {"large"}}}},
+      {{{"color", "green"}}, {{"color", {"green"}}}}};
+  for (const auto& [sent, filter] : filters) {
+    for (const float x : {0.0F, 50.0F, 90.0F}) {
+      const std::vector<float> query{x, 40};
+      const auto r =
+          c.Post("/collections/docs/search",
+                 json{{"vector", query}, {"k", 10}, {"ef", 20}, {"filter", sent}}.dump(), "");
+      ASSERT_EQ(outcome(r), "200") << r->body;
+      std::vector<std::uint64_t> found;
+      const json body = json::parse(r->body);  // must outlive the loop
+      for (const json& hit : body["results"]) {
+        found.push_back(hit["id"]);
+      }
+      std::vector<std::uint64_t> expected;
+      for (const auto& n : index.search_filtered(query, 10, 20, filter)) {
+        expected.push_back(n.label);
+      }
+      EXPECT_EQ(found, expected) << sent;
+      EXPECT_EQ(found.empty(), sent["color"] == "green");
+    }
+  }
 }
 
 // curl sends this type unless told otherwise, and the library limits such bodies to 8 KB.
