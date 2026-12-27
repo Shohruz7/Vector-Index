@@ -345,6 +345,7 @@ def _server_problems(c: _Checker, doc: dict) -> None:
     load = c.need(doc, "load", _obj, "$")
     if isinstance(load, dict):
         c.need(load, "points_per_second", positive, "$.load")
+        c.need(load, "snapshot_points", positive, "$.load")
         c.latency(load, "$.load")
 
     def rows(key: str) -> list[tuple[str, dict]]:

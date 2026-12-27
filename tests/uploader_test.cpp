@@ -110,6 +110,10 @@ class UploaderTest : public testing::Test {
             [this](std::string_view line, const std::string& collection) {
               log_.add(collection + ": " + std::string(line));
             },
+        .warn =
+            [this](std::string_view line, const std::string& collection) {
+              log_.add(collection + ": " + std::string(line));
+            },
         .on_failure = [this](const std::string&) { ++failures_; }});
   }
   void stop() { uploader_.reset(); }

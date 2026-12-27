@@ -13,6 +13,8 @@ Each token needs at least 16 characters (`openssl rand -hex 32`). There is no TL
 A copy holds the state at its snapshot. Later writes are not in it.
 
 1. Download it **under its own name**: `aws s3 cp s3://<bucket>/<prefix>/<collection>/snapshot-<lsn>.vidx .`
+   - Choose by **upload time** (`aws s3 ls`), not by the highest LSN. LSNs start again if a collection is deleted and created anew, or restored from an older copy, so the highest one can be from the old collection.
+   - When you reuse a name on purpose, first move the old copies to another prefix.
 2. Stop the server. Only one process can use the data directory.
 3. Run `VINDEX_DATA=<data directory> vindex-server restore snapshot-<lsn>.vidx <new name>` as the user the server runs as. The name must not exist yet.
 4. Start the server, and compare `size` in `GET /collections/<new name>/stats` with what you expect.

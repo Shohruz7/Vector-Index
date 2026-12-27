@@ -154,7 +154,7 @@ std::size_t Collections::unavailable() const {
   std::size_t n = 0;
   const std::shared_lock lock(mutex_);
   for (const auto& [name, collection] : collections_) {
-    n += collection == nullptr ? 1 : 0;
+    n += collection == nullptr ? 1U : 0U;
   }
   return n;
 }

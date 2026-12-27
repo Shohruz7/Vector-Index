@@ -21,6 +21,7 @@
 #include <map>
 #include <nlohmann/json.hpp>
 #include <random>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -243,6 +244,55 @@ TEST_F(ServerProcessTest, UploadsSnapshotsThatCanBeRestored) {
   ASSERT_EQ(restore.wait(), 0) << restore.log();
   const ServerProcess server(data(), file("log"));
   EXPECT_EQ(json::parse(client(server.port()).Get("/collections/docs/stats")->body)["size"], 1);
+}
+
+TEST_F(ServerProcessTest, UploadsASnapshotThatWasThereAtTheStart) {
+  fs::create_directories(file("bin"));
+  fs::create_directory(file("s3"));
+  fs::copy_file(VINDEX_SOURCE_DIR "/tests/fake_aws_s3.sh", file("bin") / "aws");
+  {
+    ServerProcess server(data(), file("log"));
+    auto c = client(server.port());
+    ASSERT_TRUE(c.Put("/collections/docs", R"({"dims":2,"capacity":100})", ""));
+    ASSERT_TRUE(c.Put("/collections/empty", R"({"dims":2,"capacity":100})", ""));
+    ASSERT_TRUE(c.Post("/collections/docs/points", R"({"points":[{"id":7,"vector":[1,2]}]})", ""));
+    ASSERT_EQ(c.Post("/collections/docs/snapshot")->status, 200);
+    EXPECT_EQ(server.stop(SIGTERM), 0);
+  }
+  ServerProcess server(data(), file("log"), {},
+                       {"VINDEX_S3_URL=s3://bucket/p", "FAKE_S3=" + file("s3").string(),
+                        "PATH=" + file("bin").string() + ":/usr/bin:/bin"});
+  for (int i = 0; i < 1000 && !has(server.log(), "00001.vidx uploaded"); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_TRUE(fs::exists(file("s3") / "bucket/p/docs/snapshot-00000000000000000001.vidx"));
+  EXPECT_FALSE(fs::exists(file("s3") / "bucket/p/empty"));
+}
+
+TEST_F(ServerProcessTest, ADamagedCollectionDoesNotStopTheOthers) {
+  {
+    ServerProcess server(data(), file("log"));
+    auto c = client(server.port());
+    for (const char* name : {"good", "bad"}) {
+      ASSERT_TRUE(c.Put(std::string("/collections/") + name, R"({"dims":2,"capacity":100})", ""));
+    }
+    EXPECT_EQ(server.stop(SIGTERM), 0);
+  }
+  fs::resize_file(data() / "bad/snapshot-00000000000000000000.vidx", 100);
+  const ServerProcess server(data(), file("log"));
+  auto c = client(server.port());
+  const std::string search = R"({"vector":[1,2]})";
+  EXPECT_EQ(c.Post("/collections/good/search", search, "")->status, 200);
+  const auto r = c.Post("/collections/bad/search", search, "");
+  EXPECT_EQ(r->status, 503);
+  EXPECT_EQ(json::parse(r->body)["error"]["code"], "collection_unavailable");
+  EXPECT_TRUE(has(c.Get("/metrics")->body, "vindex_collections_unavailable 1\n"));
+  std::istringstream lines(server.log());
+  std::string damaged;
+  for (std::string line; std::getline(lines, line);) {
+    damaged = has(line, "damaged snapshot") ? line : damaged;
+  }
+  EXPECT_TRUE(has(damaged, R"("level":"warning")")) << server.log();
 }
 
 // ---- kills ----

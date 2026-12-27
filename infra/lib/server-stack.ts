@@ -124,7 +124,8 @@ function checkDocument(bucketName: string, region: string) {
           timeoutSeconds: "1800",
           runCommand: [
             "set -eu",
-            "cloud-init status --wait >/dev/null || { tail -n 50 /var/log/cloud-init-output.log; exit 1; }",
+            // 2: done, with warnings.
+            "cloud-init status --wait >/dev/null || [ $? -eq 2 ] || { tail -n 50 /var/log/cloud-init-output.log; exit 1; }",
             "mkdir -p /opt/check && cd /opt/check",
             "cat > check_server.py <<'CHECK_SERVER_EOF'",
             read("check_server.py"),

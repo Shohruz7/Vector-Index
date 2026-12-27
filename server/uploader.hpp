@@ -24,6 +24,7 @@ struct UploaderOptions {
   std::chrono::milliseconds longest_retry{300'000};
   // Called from the uploading thread. Must not throw.
   std::function<void(std::string_view line, const std::string& collection)> log;
+  std::function<void(std::string_view line, const std::string& collection)> warn;
   std::function<void(const std::string& collection)> on_failure;
 };
 

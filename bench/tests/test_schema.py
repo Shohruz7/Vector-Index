@@ -256,7 +256,7 @@ def server() -> dict:
         "drift": copy.deepcopy(VALID_SESSION["session"]["drift"]),
         "config": {"samples": 1},
         "ceiling": {"64": 9.0},
-        "load": {"points_per_second": 5.0, "latency_us": latency},
+        "load": {"points_per_second": 5.0, "snapshot_points": 100, "latency_us": latency},
         "writes": [
             {
                 "durability": "durable",

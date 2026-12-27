@@ -16,6 +16,7 @@
 #include <future>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -436,9 +437,11 @@ TEST_F(CollectionTest, ReportsSyncsAndSnapshots) {
     EXPECT_GE(took.count(), 0);
     ++reported_syncs;
   };
-  o.on_snapshot = [&](const fs::path& file, std::chrono::nanoseconds took) {
+  int without_time = 0;
+  o.on_snapshot = [&](const fs::path& file, std::optional<std::chrono::nanoseconds> took) {
     const std::scoped_lock lock(mutex);
-    EXPECT_GT(took.count(), 0);
+    EXPECT_GT(took.value_or(std::chrono::nanoseconds(1)).count(), 0);
+    without_time += took ? 0 : 1;
     EXPECT_TRUE(fs::exists(file));
     snapshots.push_back(file);
   };
@@ -450,7 +453,14 @@ TEST_F(CollectionTest, ReportsSyncsAndSnapshots) {
     c.remove({1});
   }
   EXPECT_EQ(reported_syncs, 2);
-  EXPECT_EQ(snapshots, std::vector{fs::absolute(path()) / snapshot_name(1)});
+  const fs::path snapshot = fs::absolute(path()) / snapshot_name(1);
+  EXPECT_EQ(snapshots, std::vector{snapshot});
+  EXPECT_EQ(without_time, 0);
+  {
+    const Collection again = Collection::open(path(), o);
+  }
+  EXPECT_EQ(snapshots, (std::vector{snapshot, snapshot}));  // perhaps nobody copied it yet
+  EXPECT_EQ(without_time, 1);
 }
 
 TEST_F(CollectionTest, SearchWithStatsMatchesSearch) {

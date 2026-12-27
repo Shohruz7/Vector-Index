@@ -24,6 +24,9 @@ def run(*command):
     return done.stdout
 
 
+BOOT_ID = Path("boot_id")  # in the directory this runs in
+
+
 class Machine:
     """The server as infra/scripts/setup-server.sh installs it."""
 
@@ -35,6 +38,10 @@ class Machine:
 
     def port(self):
         return 8080
+
+    def boot_id(self):
+        """Different after each start of the machine."""
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 
     def kill(self):
         run("docker", "kill", "vindex")  # systemd starts it again
@@ -139,6 +146,7 @@ def check_writes(machine, data):
     queries = read_vecs(data / "siftsmall_query.fvecs", "f")
     truth = read_vecs(data / "siftsmall_groundtruth.ivecs", "i")
     wait_until_up(machine)
+    BOOT_ID.write_text(machine.boot_id())
     shape = {"dims": len(base[0]), "capacity": 20000}
     call(machine, "PUT", "/collections/docs", shape)
     for at in range(0, len(base), 500):
@@ -180,6 +188,8 @@ def check_writes(machine, data):
 
 
 def check_after_reboot(machine, data):
+    if machine.boot_id() == BOOT_ID.read_text():
+        check("reboot", False, reason="the machine has not restarted")
     queries = read_vecs(data / "siftsmall_query.fvecs", "f")
     truth = read_vecs(data / "siftsmall_groundtruth.ivecs", "i")
     wait_until_up(machine)

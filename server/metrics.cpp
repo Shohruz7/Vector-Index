@@ -47,7 +47,7 @@ const std::array<double, Metrics::buckets> Metrics::node_bounds{
 
 void Metrics::Histogram::add(double value, const std::array<double, buckets>& bounds) {
   for (std::size_t i = 0; i < buckets; ++i) {
-    counts.at(i) += value <= bounds.at(i) ? 1 : 0;
+    counts.at(i) += value <= bounds.at(i) ? 1U : 0U;
   }
   ++count;
   sum += value;

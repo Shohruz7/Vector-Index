@@ -80,6 +80,7 @@ struct HttpServer::Impl {
   std::string prefix = id_prefix();
   std::atomic<std::uint64_t> requests = 0;
   std::uint16_t port = 0;
+  std::atomic<bool> stopped = false;
 
   Impl(const Settings& settings, Service& s, std::function<void(const RequestRecord&)> f)
       : service(s), on_request(std::move(f)) {
@@ -189,8 +190,14 @@ HttpServer::~HttpServer() = default;
 
 std::uint16_t HttpServer::port() const noexcept { return impl_->port; }
 
-bool HttpServer::serve() { return impl_->http.listen_after_bind(); }
+bool HttpServer::serve() {
+  // The library also returns false if it was stopped before it began.
+  return impl_->http.listen_after_bind() || impl_->stopped;
+}
 
-void HttpServer::stop() noexcept { impl_->http.stop(); }
+void HttpServer::stop() noexcept {
+  impl_->stopped = true;
+  impl_->http.stop();
+}
 
 }  // namespace vindex::server

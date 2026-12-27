@@ -62,6 +62,10 @@ int serve() {
         .environment = without_settings(vindex::persist::environment()),
         .log = [](std::string_view line,
                   const std::string& collection) { print(event_line("info", line, collection)); },
+        .warn =
+            [](std::string_view line, const std::string& collection) {
+              print(event_line("warning", line, collection));
+            },
         .on_failure =
             [&metrics](const std::string& collection) { metrics.upload_failed(collection); }});
   }
@@ -70,12 +74,17 @@ int serve() {
     options.log = [name = std::string(collection)](std::string_view line) {
       print(event_line("info", line, name));
     };
+    options.warn = [name = std::string(collection)](std::string_view line) {
+      print(event_line("warning", line, name));
+    };
     options.on_sync = [&metrics, name = std::string(collection)](auto duration) {
       metrics.synced(name, duration);
     };
     options.on_snapshot = [&metrics, &uploader, name = std::string(collection)](
                               const std::filesystem::path& snapshot, auto duration) {
-      metrics.took_snapshot(name, duration);
+      if (duration) {
+        metrics.took_snapshot(name, *duration);
+      }
       if (uploader) {
         uploader->add(name, snapshot);
       }

@@ -52,10 +52,14 @@ struct CollectionOptions {
   /// Called with one line per event worth knowing, from the thread that opens the collection and
   /// later from the writing thread. Must not throw. Default: standard error.
   std::function<void(std::string_view)> log;
+  /// The same for events an operator should look at, such as writes that stopped. Default: `log`.
+  std::function<void(std::string_view)> warn;
   /// Called from the writing thread, for metrics and uploads: after each sync of the log, and after
-  /// each new snapshot (its file, and how long it took). Must not throw or call the collection.
+  /// each new snapshot (its file, and how long it took). Once more after opening a collection, for
+  /// the snapshot it was read from, without a time. Must not throw or call the collection.
   std::function<void(std::chrono::nanoseconds)> on_sync;
-  std::function<void(const std::filesystem::path&, std::chrono::nanoseconds)> on_snapshot;
+  std::function<void(const std::filesystem::path&, std::optional<std::chrono::nanoseconds>)>
+      on_snapshot;
 };
 
 struct CollectionStats {
@@ -129,8 +133,9 @@ class Collection {
 
   [[nodiscard]] CollectionStats stats() const;
   [[nodiscard]] IndexParams params() const;
-  /// See Index::stats and Index::memory. O(size).
+  /// See Index::stats. O(size).
   [[nodiscard]] IndexStats index_stats() const;
+  /// See Index::memory.
   [[nodiscard]] IndexMemory memory() const;
 
  private:
@@ -159,6 +164,7 @@ class Collection {
   void delete_old_files();
   void compact();
   void log(const std::string& line) const;
+  void warn(const std::string& line) const;
 
   std::filesystem::path directory_;
   CollectionOptions options_;

@@ -113,6 +113,15 @@ void write_log(const CollectionOptions& options, const fs::path& directory, std:
   }
 }
 
+void write_warning(const CollectionOptions& options, const fs::path& directory,
+                   std::string_view line) {
+  if (options.warn) {
+    options.warn(std::format("{}: {}", directory.string(), line));
+  } else {
+    write_log(options, directory, line);
+  }
+}
+
 }  // namespace
 
 struct Collection::Pending {
@@ -208,7 +217,7 @@ Collection Collection::open(const fs::path& directory, CollectionOptions options
       opened.index = std::make_shared<Index>(Index::load(file));
       opened.snapshot_lsn = *lsn;
     } catch (const FormatError& e) {  // anything else says nothing about the file
-      log(std::format("damaged snapshot: {}", e.what()));
+      write_warning(options, path, std::format("damaged snapshot: {}", e.what()));
       problems += std::format("; {}", e.what());
       damaged.push_back(file);
     }
@@ -276,7 +285,7 @@ Collection Collection::open(const fs::path& directory, CollectionOptions options
     }
   } catch (const IoError& e) {
     opened.stopped = e.what();
-    log(std::format("opened for searches only: {}", e.what()));
+    write_warning(options, path, std::format("opened for searches only: {}", e.what()));
   }
   return {std::move(opened), std::move(options), ops};
 }
@@ -304,6 +313,8 @@ Collection::~Collection() {
 }
 
 void Collection::log(const std::string& line) const { write_log(options_, directory_, line); }
+
+void Collection::warn(const std::string& line) const { write_warning(options_, directory_, line); }
 
 // ---- callers ----
 
@@ -426,6 +437,10 @@ void Collection::run() noexcept {
     Group group;
     try {
       if (std::exchange(first, false)) {
+        // The program may have ended before the snapshot was copied elsewhere. LSN 0 is empty.
+        if (options_.on_snapshot && snapshot_lsn_ > 0) {
+          options_.on_snapshot(directory_ / snapshot_name(snapshot_lsn_), std::nullopt);
+        }
         maintain();  // a long log was repeated, perhaps: don't wait for the next write
       }
       group = next_group();
@@ -585,7 +600,7 @@ void Collection::stop(const std::string& reason) {
   for (const auto& pending : waiting) {
     pending->refuse(std::make_exception_ptr(WritesStopped(reason)));
   }
-  log(std::format("writes stopped: {}", reason));
+  warn(std::format("writes stopped: {}", reason));
 }
 
 void Collection::check_not_stopped() const {
@@ -604,7 +619,7 @@ void Collection::maintain() {
       take_snapshot();
     } catch (const std::exception& e) {
       points_since_snapshot_ = 0;  // don't try again on every write
-      log(std::format("no snapshot: {}", e.what()));
+      warn(std::format("no snapshot: {}", e.what()));
       return;
     }
   }
@@ -635,7 +650,7 @@ void Collection::take_snapshot() {
   try {
     delete_old_files();
   } catch (const IoError& e) {  // the snapshot is good, and the next one tries again
-    log(std::format("old files are still there: {}", e.what()));
+    warn(std::format("old files are still there: {}", e.what()));
   }
   log(std::format("snapshot {}: done", lsn));
   if (options_.on_snapshot) {
@@ -672,7 +687,7 @@ void Collection::delete_old_files() {
   const auto remove_file = [&](const std::string& name) {
     std::error_code error;
     if (!fs::remove(directory_ / name, error) && error) {
-      log(std::format("can't delete {}: {}", name, error.message()));
+      warn(std::format("can't delete {}: {}", name, error.message()));
     }
   };
   // Snapshots first, so that none is ever without its log.
@@ -728,7 +743,7 @@ void Collection::compact() {
     log("compaction: done");
   } catch (const std::exception& e) {
     compact_after_ = Clock::now() + compact_retry;
-    log(std::format("compaction failed: {}", e.what()));
+    warn(std::format("compaction failed: {}", e.what()));
   }
 }
 

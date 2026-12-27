@@ -244,7 +244,7 @@ class Index {
   /// Throws what load() throws.
   [[nodiscard]] static Index open_mmap(const std::filesystem::path& path);
 
-  /// Waits for add(), add_batch() and remove() calls in progress.
+  /// Can run beside every other call but quantize(), and doesn't wait for any.
   [[nodiscard]] IndexMemory memory() const;
 
   /// The k nearest vectors that match `filter`, like search() with the same arguments. If no other

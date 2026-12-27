@@ -42,6 +42,7 @@ cat >/etc/systemd/system/vindex-server.service <<EOF
 Requires=docker.service
 After=docker.service network-online.target
 RequiresMountsFor=/data
+StartLimitIntervalSec=0
 [Service]
 ExecStartPre=-/usr/bin/docker rm -f vindex
 ExecStart=/usr/bin/docker run --rm --name vindex --network host --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --env-file /etc/vindex/env -v /data:/data $IMAGE

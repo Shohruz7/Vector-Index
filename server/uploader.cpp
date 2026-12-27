@@ -50,9 +50,9 @@ void Uploader::run(const std::stop_token& stop) {
     lock.lock();
   }
   for (const auto& [collection, waiting] : waiting_) {
-    options_.log(std::format("{} was not uploaded before the server stopped",
-                             waiting.snapshot.filename().string()),
-                 collection);
+    options_.warn(std::format("{} was not uploaded before the server stopped",
+                              waiting.snapshot.filename().string()),
+                  collection);
   }
 }
 
@@ -90,9 +90,9 @@ void Uploader::upload(const std::string& collection, const fs::path& snapshot,
   const auto wait = waiting.next_wait;
   lock.unlock();
   options_.on_failure(collection);
-  options_.log(std::format("uploading {} failed ({}), next try in {} ms: {}", name,
-                           result.exit_code, wait.count(), result.output),
-               collection);
+  options_.warn(std::format("uploading {} failed ({}), next try in {} ms: {}", name,
+                            result.exit_code, wait.count(), result.output),
+                collection);
 }
 
 std::map<std::string, std::string> without_settings(

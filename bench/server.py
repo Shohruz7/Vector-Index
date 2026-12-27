@@ -50,6 +50,7 @@ CLIENT_PROCESSES = 2
 LOAD_BATCH = 100
 DRIFT_THRESHOLD = 0.10  # ADR 0010
 NO_SNAPSHOTS = str(2**62)
+SNAPSHOT_POINTS = 100_000  # the server's default, for the load
 # (durability, group wait in ms, points per request)
 WRITES = [
     ("durable", 0, 1), ("durable", 1, 1), ("durable", 2, 1), ("durable", 5, 1), ("fast", 0, 1),
@@ -402,11 +403,12 @@ def measure(a: argparse.Namespace, server_binary: Path, bench_binary: Path, work
     print("  run  load", flush=True)
     data = work / "loaded"
     capacity = n + sum(size["wal"])
-    with serving(server_binary, data, server_cpus) as server:
+    with serving(server_binary, data, server_cpus,
+                 VINDEX_SNAPSHOT_POINTS=str(SNAPSHOT_POINTS)) as server:  # fmt: skip
         server.create(dims, capacity)
         run = drive(server.port, upserts(server, ds.base, 0, LOAD_BATCH), CLIENTS, cpus=client_cpus)
         load = {"durability": "durable", "points": n, "points_per_request": LOAD_BATCH,
-                "clients": CLIENTS, "seconds": run["seconds"],
+                "clients": CLIENTS, "snapshot_points": SNAPSHOT_POINTS, "seconds": run["seconds"],
                 "points_per_second": n / run["seconds"], "latency_us": run["latency_us"]}  # fmt: skip
         print("  run  searches", flush=True)
         health = [request("GET", "/health", server.token)] * 1000

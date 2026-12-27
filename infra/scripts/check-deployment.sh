@@ -48,7 +48,12 @@ check() { # check <phase>
 wait_online
 check write
 aws ec2 reboot-instances --instance-ids "$instance"
-sleep 45 # until SSM notices that the machine is gone
-wait_online
-check after-reboot
+# The server may take 90 s to stop, and SSM shows the machine as online for a while after it is gone.
+# The check itself refuses a machine that has not restarted.
+for try in 1 2 3; do
+  sleep 120
+  wait_online
+  if (check after-reboot); then break; fi
+  if [[ "$try" == 3 ]]; then exit 1; fi
+done
 echo "all checks passed" >&2

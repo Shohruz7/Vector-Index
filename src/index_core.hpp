@@ -342,8 +342,8 @@ class IndexCore {
     persist::write_index(path, image, ops);
   }
 
+  /// Without the gate, which save() and copy_live_to() hold for as long as they run.
   [[nodiscard]] IndexMemory memory() const {
-    const std::scoped_lock gate(writer_gate_);  // the lists must not grow while they are counted
     IndexMemory m;
     m.f32_heap_bytes = vectors_.data().size_bytes();
     m.link_bytes = graph_.links_bytes();
@@ -751,8 +751,8 @@ class IndexCore {
   std::vector<std::uint64_t> labels_;  // node id -> label; a removed vector keeps its old one
   std::vector<std::atomic<std::uint64_t>> dead_;  // one bit per node id: removed (ADR 0005)
   std::atomic<std::size_t> removed_ = 0;          // bits set in dead_
-  // Shared by add() and remove(); exclusive for the rest: add_batch(), quantize(), save(),
-  // copy_live_to() and memory().
+  // Shared by add() and remove(); exclusive for the rest: add_batch(), quantize(), save()
+  // and copy_live_to().
   mutable std::shared_mutex writer_gate_;
   std::mutex admission_;  // guards the next two, graph_.admit() and writes to dead_
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;

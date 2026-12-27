@@ -335,8 +335,9 @@ jobs:
           done
       - name: Log
         if: always()
-        run: sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" \
-          "$RUNNER_TEMP/bench-server/run.log" || true
+        run: |
+          sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" \
+            "$RUNNER_TEMP/bench-server/run.log" || true
 
   infra:
     runs-on: ubuntu-latest

@@ -30,6 +30,7 @@
 #include "settings.hpp"
 #include "temp_dir.hpp"
 #include "vindex/error.hpp"
+#include "wal.hpp"
 
 namespace {
 
@@ -65,6 +66,7 @@ class HttpServerTest : public testing::Test {
   HttpServerTest(HttpServerTest&&) = delete;
   HttpServerTest& operator=(HttpServerTest&&) = delete;
   ~HttpServerTest() override {
+    release_compaction();
     server_.stop();
     serving_.join();
     EXPECT_TRUE(served_);
@@ -78,6 +80,9 @@ class HttpServerTest : public testing::Test {
                                             CollectionOptions o;
                                             o.log = [this](std::string_view line) {
                                               log_.add(line);
+                                              if (line.ends_with("compaction: started")) {
+                                                hold_compaction_.wait(true);
+                                              }
                                             };
                                             o.on_sync = [this, name = std::string(name)](auto d) {
                                               metrics_.synced(name, d);
@@ -110,6 +115,18 @@ class HttpServerTest : public testing::Test {
     ASSERT_TRUE(r);
     ASSERT_EQ(r->status, 201) << r->body;
   }
+  /// The next compaction waits, after it has started, until release_compaction().
+  void hold_compaction() { hold_compaction_ = true; }
+  void release_compaction() {
+    hold_compaction_ = false;
+    hold_compaction_.notify_all();
+  }
+  void wait_for_log(std::string_view part) const {
+    for (int i = 0; i < 1000 && !log_.has(part); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(log_.has(part)) << part;
+  }
   [[nodiscard]] const Settings& settings() const { return settings_; }
   [[nodiscard]] Service& service() { return service_; }
   [[nodiscard]] const Log& log() const { return log_; }
@@ -130,6 +147,7 @@ class HttpServerTest : public testing::Test {
 
   TempDir dir_;
   Log log_;
+  std::atomic<bool> hold_compaction_ = false;
   Settings settings_;
   Metrics metrics_;
   Collections collections_;
@@ -246,6 +264,54 @@ TEST_F(HttpServerTest, ErrorsHaveTheirStatusAndCode) {
   EXPECT_EQ(outcome(client().Post("/collections/docs/search", chunked, "")), "411 length_required");
   // Still in order after all that.
   EXPECT_EQ(search(R"({"vector":[1,2]})"), "200");
+}
+
+TEST_F(HttpServerTest, DuringACompactionOnlyWritesAreRefused) {
+  create();
+  auto c = client();
+  ASSERT_EQ(outcome(c.Post("/collections/docs/points", two_points, "")), "200");
+  hold_compaction();
+  ASSERT_EQ(outcome(c.Delete("/collections/docs/points", R"({"ids":[1]})", "")), "200");
+  wait_for_log("compaction: started");
+
+  const auto refused = c.Post("/collections/docs/points", two_points, "");
+  EXPECT_EQ(outcome(refused), "503 compacting");
+  EXPECT_EQ(refused->get_header_value("Retry-After"), "1");
+  EXPECT_EQ(outcome(c.Post("/collections/docs/search", R"({"vector":[1,2]})", "")), "200");
+  EXPECT_EQ(json::parse(c.Get("/collections/docs/stats")->body)["compacting"], true);
+  EXPECT_EQ(outcome(c.Get("/metrics")), "200");
+
+  release_compaction();
+  wait_for_log("compaction: done");
+}
+
+TEST_F(HttpServerTest, StorageErrorsSayWhetherWritesGoOn) {
+  create();
+  auto c = client();
+  ASSERT_EQ(outcome(c.Post("/collections/docs/points", two_points, "")), "200");
+  const std::filesystem::path docs = settings().data / "docs";
+  // Something is in the way of the snapshot's file: that request fails, and nothing else.
+  std::filesystem::create_directories(docs / vindex::server::snapshot_name(1) / "x");
+  EXPECT_EQ(outcome(c.Post("/collections/docs/snapshot")), "507 storage_failed");
+  EXPECT_EQ(outcome(c.Post("/collections/docs/points", two_points, "")), "200");
+  // In the way of the next part of the log: the collection can't tell what is on the disk.
+  std::filesystem::create_directory(docs / vindex::server::segment_name(3));
+  EXPECT_EQ(outcome(c.Post("/collections/docs/snapshot")), "503 writes_stopped");
+  const auto refused = c.Post("/collections/docs/points", two_points, "");
+  EXPECT_EQ(outcome(refused), "503 writes_stopped");
+  EXPECT_FALSE(refused->has_header("Retry-After"));
+  EXPECT_EQ(outcome(c.Post("/collections/docs/search", R"({"vector":[1,2]})", "")), "200");
+  EXPECT_FALSE(
+      json::parse(c.Get("/collections/docs/stats")->body)["stopped"].get<std::string>().empty());
+  EXPECT_TRUE(has(c.Get("/metrics")->body, "vindex_writes_stopped{collection=\"docs\"} 1\n"));
+}
+
+TEST_F(HttpServerTest, AStopBeforeServingIsNoFailure) {
+  Settings other = settings();
+  other.port = 0;
+  HttpServer server(other, service(), [](const RequestRecord&) {});
+  server.stop();
+  EXPECT_TRUE(server.serve());
 }
 
 TEST_F(HttpServerTest, TokensAreCheckedFirst) {

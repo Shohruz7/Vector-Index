@@ -45,6 +45,9 @@ class Local(check.Machine):
         )  # fmt: skip
         self.token = self.server.token
 
+    def boot_id(self) -> str:
+        return str(self.server.process.pid)
+
     def port(self) -> int:
         return self.server.port
 
@@ -70,7 +73,8 @@ class Local(check.Machine):
 
 
 @pytest.fixture
-def machine(tmp_path: Path, request):
+def machine(tmp_path: Path, request, monkeypatch):
+    monkeypatch.setattr(check, "BOOT_ID", tmp_path / "boot_id")
     m = getattr(request, "param", Local)(tmp_path)
     yield m
     if m.server.process.poll() is None:
@@ -87,6 +91,13 @@ def test_a_good_server_passes_every_check(machine, capsys) -> None:
         "reboot",
     ]  # fmt: skip
     assert all(line["passed"] for line in lines) and lines[1]["acknowledged"] > 0
+
+
+def test_a_machine_that_did_not_restart_is_found(machine, capsys) -> None:
+    check.BOOT_ID.write_text(machine.boot_id())
+    with pytest.raises(SystemExit):
+        check.check_after_reboot(machine, DATA)
+    assert "not restarted" in capsys.readouterr().out
 
 
 class LosesItsLog(Local):
