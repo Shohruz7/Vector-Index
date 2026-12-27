@@ -5,6 +5,7 @@ import { ManagedPolicy, PolicyStatement, Role, ServicePrincipal } from "aws-cdk-
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
+import { closedNetwork } from "./closed-network.ts";
 
 export const MACHINES = [
   { id: "X86", instanceType: "c7i.2xlarge", amiArch: "amd64" },
@@ -31,25 +32,7 @@ export class BenchStack extends Stack {
       throw new Error(`maxHours must be a whole number from 1 to 47, got ${maxHours}`);
     }
 
-    const vpc = new ec2.Vpc(this, "Vpc", {
-      availabilityZones: [az],
-      natGateways: 0,
-      subnetConfiguration: [{ name: "public", subnetType: ec2.SubnetType.PUBLIC }],
-      gatewayEndpoints: { S3: { service: ec2.GatewayVpcEndpointAwsService.S3 } },
-    });
-    Validations.of(vpc).acknowledge({
-      id: "AwsSolutions-VPC7",
-      reason: "No flow logs: the network exists for hours and accepts no inbound traffic.",
-    });
-
-    const securityGroup = new ec2.SecurityGroup(this, "SecurityGroup", {
-      vpc,
-      description: "Benchmark machines: no inbound, outbound HTTPS and HTTP",
-      allowAllOutbound: false,
-    });
-    securityGroup.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), "HTTPS");
-    // Ubuntu's default package mirrors; apt checks signatures.
-    securityGroup.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), "HTTP");
+    const { vpc, securityGroup } = closedNetwork(this, az, "Benchmark machines");
 
     const role = new Role(this, "Role", {
       assumedBy: new ServicePrincipal("ec2.amazonaws.com"),
@@ -81,7 +64,7 @@ export class BenchStack extends Stack {
     for (const { id, instanceType, amiArch } of MACHINES) {
       const userData = ec2.UserData.forLinux();
       // First, so the machine ends even if nothing else ever runs on it.
-      userData.addCommands(`shutdown -P +${maxHours * 60}`, ...capSurvivesReboot(maxHours));
+      userData.addCommands(...timeCap(maxHours));
       const instance = new ec2.Instance(this, id, {
         vpc,
         vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
@@ -125,10 +108,12 @@ export class BenchStack extends Stack {
   }
 }
 
-/** `shutdown` is forgotten on reboot, and user data runs once: re-arm it on every boot. */
-function capSurvivesReboot(maxHours: number): string[] {
+/** Ends the machine after so many hours. `shutdown` is forgotten on reboot, and user data runs once:
+ * the per-boot script re-arms it. */
+export function timeCap(maxHours: number): string[] {
   const script = "/var/lib/cloud/scripts/per-boot/bench-deadline.sh";
   return [
+    `shutdown -P +${maxHours * 60}`,
     `echo $(( $(date +%s) + ${maxHours * 3600} )) > /var/lib/bench-deadline`,
     `cat > ${script} <<'EOF'
 #!/bin/sh

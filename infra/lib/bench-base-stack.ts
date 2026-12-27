@@ -29,6 +29,8 @@ export class BenchBaseStack extends Stack {
       lifecycleRules: [
         // The committed copy in bench/results/ is the record.
         { prefix: "results/", expiration: Duration.days(90) },
+        // Snapshots of the deployed server (ADR 0017).
+        { prefix: "server/", expiration: Duration.days(7) },
         { abortIncompleteMultipartUploadAfter: Duration.days(1) },
       ],
     });
