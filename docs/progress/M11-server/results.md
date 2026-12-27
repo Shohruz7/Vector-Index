@@ -91,7 +91,17 @@ The 200 kills without HTTP were repeated too: 641 (sanitizers) and 3,054 (Releas
 | 64 | 256 | 0.9975 | 14,258 | 0.96 | 123.39 |
 
 - **HTTP is the limit at low `ef`:** `/health`, which does nothing, reaches 37,379 requests/s with 64 clients.
-- **The p99 at high `ef` is too long for this rate.** 64 clients at 21,341 queries/s wait 3.0 ms on average (calculated), but p99 is 57 ms. Likely cause, not tested yet: `Service::search` takes its slot from a `std::counting_semaphore`, which has no order, so a thread that just finished can overtake those that wait.
+- **The p99 at high `ef` is long, and the cause is not the queue for search slots.** That was the first guess, and waiting searches now get their turn in order of arrival. The run after that change, `bench/results/server-sift1m-20261227-b5f9011.json`, gives:
+
+| ef | Queries/s before | after | p99 ms before | after |
+|---|---|---|---|---|
+| 64 | 28,986 | 28,582 | 11.66 | 9.58 |
+| 128 | 21,341 | 21,012 | 57.23 | 41.05 |
+| 256 | 14,258 | 14,041 | 123.39 | 117.71 |
+
+  With one run each, the small differences prove nothing.
+- **The cause is busy cores.** A short experiment on 100,000 vectors compared the time in the server's own log with the time the clients saw. Inside the server p99 was short; the wait came before the request was read or after it was answered. Ten searches at once use all ten cores, so the threads that read requests, and the clients on the same Mac, wait for a core. With 8 searches at once (`VINDEX_SEARCHES`) the long p99 was gone, for a few percent fewer queries per second. The figures are not given here, because they are not in a results file.
+- **Whether Linux does the same is open.** Its scheduler is different, and on AWS the clients get a core of their own. The default (one search per core, ADR 0016) stays until it is measured there.
 
 **Writes, 64 clients, into a new collection of 20,000 points**
 

@@ -42,11 +42,13 @@
 - A `SIGTERM` during start-up could end with exit code 1 instead of 0.
 - The check after the AWS reboot could pass on a machine that had not restarted. It now compares boot ids.
 - GCC 14 in the image refused two conversions that GCC 13 and Clang accept.
+- Log lines went through `std::cerr`, which has a data race in Apple's library. Found by ThreadSanitizer on the Mac; the Linux runs didn't show it.
+- Waiting searches were served in no fixed order. They now go in order of arrival (`FairSemaphore`).
 - **The HTTP kill test ended twice without a result** on the Mac. A client that writes to a killed server gets `SIGPIPE`, and the library ignores that signal only for servers. A small program showed the same silent end, and the test now ignores the signal. The two lost runs themselves left no exit code. `vindex-server` was never affected.
 
 ## Known limits
 - Every start uploads the newest snapshot of each collection again, even if S3 already has it.
 - S3 may hold copies from an older collection with the same name. The runbook says to choose by upload time.
-- Waiting searches get their turn in no fixed order, which probably causes the long p99 at high `ef` ([results](results.md)).
+- With one search per core, the default, the slowest requests at high `ef` wait long for a free core on the Mac. `VINDEX_SEARCHES` below the number of cores avoids it ([results](results.md)). To be measured on Linux.
 - `load` in the server benchmark includes automatic snapshots, `writes` doesn't. The results file records it.
 - Not run yet: the x86 image, its CI job, and everything on AWS. The real `aws` command has only been asked for its version.
