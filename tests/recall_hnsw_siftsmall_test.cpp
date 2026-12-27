@@ -416,7 +416,9 @@ TEST(RecallHnswSiftsmall, ParallelBuildsMatchSingleThreadRecall) {
   vindex::Index single(params);
   single.add_batch(base);
   constexpr std::array<std::size_t, 5> efs{10, 16, 32, 64, 128};
-  constexpr int builds = 5;
+  // With more threads than cores, one build's recall at ef 10 has a standard deviation of about
+  // 0.005: the mean of 5 once missed the limit below by chance.
+  constexpr int builds = 20;
   std::array<double, efs.size()> mean{};
   for (int build = 0; build < builds; ++build) {
     vindex::Index parallel(params);
@@ -424,7 +426,9 @@ TEST(RecallHnswSiftsmall, ParallelBuildsMatchSingleThreadRecall) {
     EXPECT_EQ(vindex::test::check_invariants(vindex::IndexInternals::graph(parallel), true), "");
     for (std::size_t e = 0; e < efs.size(); ++e) {
       const double recall = recall_at(parallel, queries, gt, efs[e]);
-      EXPECT_GE(recall, recall_at(single, queries, gt, efs[e]) - 0.02) << "ef " << efs[e];
+      if (build < 5) {  // the more single builds, the likelier an outlier
+        EXPECT_GE(recall, recall_at(single, queries, gt, efs[e]) - 0.02) << "ef " << efs[e];
+      }
       mean[e] += recall / builds;
     }
   }
