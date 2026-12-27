@@ -134,7 +134,7 @@ v2 rules (in addition to the v1 rules above):
 - **Start-up files (M8).** `bench/startup.py` writes `"kind": "startup"`: `name`, `env`, `host`, `build` (the run that built and saved the index) and `runs`, one `--open-index` run per sample, each in its own process, with `open.cache` (`cold`: after `purge`; `warm`: the file was read just before). Not citable: a Mac measurement without a drift check.
 - **The HTTP server (M11b).** `bench/server.py` writes `"kind": "server"`: `name`, `env`, `host`, `drift` (top level) and `dataset`, then:
   - `writes`: per durability, group wait and points per request, `points_per_second` into a new, small collection, request latency and `requests_per_sync`. `load`: the whole dataset, durable. Unlike `writes`, it includes a full snapshot every `snapshot_points` points.
-  - `searches`: per number of clients and `ef`, the recall of the ids that came back over HTTP, `qps`, latency, and `index_us_mean`, the time in the index without HTTP and JSON (from `/metrics`).
+  - `searches`: per number of clients, `ef` and `searches_at_once` (`VINDEX_SEARCHES`; the default is one per core), the recall of the ids that came back over HTTP, `qps`, latency, and `index_us_mean`, the time in the index without HTTP and JSON (from `/metrics`).
   - `ceiling`: requests per second of the same clients on `GET /health`. A search rate near it shows the limit of HTTP, not of the index. `client_cpu` near 1 means that the clients were the limit.
   - `recovery`: seconds from the start of the process, after `kill -9`, to the first answer, with `wal_points` points in the log. The page cache is warm.
   - Clients and server share the machine: no network is included. Never compare these with the library's QPS as if they were the same measurement.

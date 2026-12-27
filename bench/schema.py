@@ -377,6 +377,8 @@ def _server_problems(c: _Checker, doc: dict) -> None:
     for where, row in rows("searches"):
         for key in ("clients", "ef", "k"):
             c.need(row, key, lambda x: _int(x) and x > 0, where)
+        if "searches_at_once" in row:  # not in the first two files
+            c.need(row, "searches_at_once", lambda x: _int(x) and x > 0, where)
         c.need(row, "recall_at_k", _fraction, where)
         for key in ("index_us_mean", "client_cpu"):
             c.need(row, key, positive, where)

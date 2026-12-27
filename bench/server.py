@@ -61,6 +61,7 @@ SIZES = {
     "sift1m": {"write_points": 20_000, "seconds": 5.0, "wal": (0, 10_000, 50_000, 100_000)},
 }
 EF = {1: (64,), CLIENTS: (16, 32, 64, 128, 256)}
+EF_FEWER = {CLIENTS: (64, 128, 256)}  # with fewer searches at once than cores
 
 
 # ---- clients ----
@@ -330,10 +331,16 @@ def summarise_writes(samples: list[list[dict]]) -> list[dict]:
     return out
 
 
-def measure_searches(server: Server, ds, seconds: float, samples: int,
-                     cpus: list[int]) -> list[dict]:  # fmt: skip
+def search_limits(cores: int) -> list[int]:
+    """Searches at once: the default, one per core, and one and two fewer. With all cores searching,
+    the threads that read requests may wait long for one."""
+    return [n for n in (cores, cores - 1, cores - 2) if n >= 1]
+
+
+def measure_searches(server: Server, ds, seconds: float, samples: int, cpus: list[int],
+                     at_once: int, points: dict[int, tuple[int, ...]]) -> list[dict]:  # fmt: skip
     out = []
-    for clients, efs in EF.items():
+    for clients, efs in points.items():
         for ef in efs:
             requests = [
                 request("POST", "/collections/bench/search", server.token,
@@ -353,7 +360,7 @@ def measure_searches(server: Server, ds, seconds: float, samples: int,
             rates = [r["rate"] for r in runs]
             median = statistics.median(rates)
             out.append({
-                "clients": clients, "ef": ef, "k": K,
+                "clients": clients, "ef": ef, "k": K, "searches_at_once": at_once,
                 "recall_at_k": datasets.recall_at_k(ids, ds.groundtruth, K),
                 "qps": {"median": median, "samples": rates,
                         "spread": (max(rates) - min(rates)) / median},
@@ -410,12 +417,18 @@ def measure(a: argparse.Namespace, server_binary: Path, bench_binary: Path, work
         load = {"durability": "durable", "points": n, "points_per_request": LOAD_BATCH,
                 "clients": CLIENTS, "snapshot_points": SNAPSHOT_POINTS, "seconds": run["seconds"],
                 "points_per_second": n / run["seconds"], "latency_us": run["latency_us"]}  # fmt: skip
-        print("  run  searches", flush=True)
         health = [request("GET", "/health", server.token)] * 1000
         ceiling = {str(c): drive(server.port, health, c, seconds=size["seconds"],
                                  cpus=client_cpus)["rate"] for c in EF}  # fmt: skip
-        searches = measure_searches(server, ds, size["seconds"], a.samples, client_cpus)
         server.call("POST", "/collections/bench/snapshot")
+
+    searches = []
+    for i, at_once in enumerate(search_limits(len(server_cpus) or os.cpu_count())):
+        print(f"  run  searches, {at_once} at once", flush=True)
+        with serving(server_binary, data, server_cpus, VINDEX_SEARCHES=str(at_once),
+                     VINDEX_SNAPSHOT_POINTS=NO_SNAPSHOTS) as server:  # fmt: skip
+            searches += measure_searches(server, ds, size["seconds"], a.samples, client_cpus,
+                                         at_once, EF if i == 0 else EF_FEWER)  # fmt: skip
 
     recovery, stored = [], n
     for wal in size["wal"]:
@@ -471,10 +484,10 @@ def table(doc: dict) -> str:
                     f"{w['points_per_second']['median']:9.0f} {w['latency_us']['p99'] / 1e3:7.2f} "
                     f"{w['requests_per_sync']:8.1f}")  # fmt: skip
     rows.append(f"load: {doc['load']['points_per_second']:.0f} points/s")
-    rows.append(f"{'clients':>7} {'ef':>4} {'recall':>7} {'QPS':>7} {'p50 ms':>7} {'p99 ms':>7} "
+    rows.append(f"{'clients':>7} {'at once':>7} {'ef':>4} {'recall':>7} {'QPS':>7} {'p50 ms':>7} {'p99 ms':>7} "
                 f"{'index us':>8} {'ceiling':>8}")  # fmt: skip
     for s in doc["searches"]:
-        rows.append(f"{s['clients']:7} {s['ef']:4} {s['recall_at_k']:7.4f} "
+        rows.append(f"{s['clients']:7} {s['searches_at_once']:7} {s['ef']:4} {s['recall_at_k']:7.4f} "
                     f"{s['qps']['median']:7.0f} {s['latency_us']['p50'] / 1e3:7.2f} "
                     f"{s['latency_us']['p99'] / 1e3:7.2f} {s['index_us_mean']:8.0f} "
                     f"{doc['ceiling'][str(s['clients'])]:8.0f}")  # fmt: skip

@@ -289,6 +289,7 @@ def server() -> dict:
         (lambda d: d.update(writes=[]), "$.writes"),
         (lambda d: d.update(searches=[7]), "$.searches"),
         (lambda d: d["searches"][0].update(recall_at_k=1.5), "$.searches[0].recall_at_k"),
+        (lambda d: d["searches"][0].update(searches_at_once=0), "$.searches[0].searches_at_once"),
         (lambda d: d["searches"][0].pop("client_cpu"), "$.searches[0].client_cpu: missing"),
         (lambda d: d["writes"][0].update(durability="maybe"), "$.writes[0].durability"),
         (lambda d: d["recovery"][0]["seconds"].update(median=0), "$.recovery[0].seconds.median"),

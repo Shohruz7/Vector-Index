@@ -98,6 +98,8 @@ def run(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(server, "LOAD_BATCH", 5)
     monkeypatch.setattr(server, "WRITES", [("durable", 0, 1), ("fast", 0, 5)])
     monkeypatch.setattr(server, "EF", {1: (64,), 64: (16, 64)})
+    monkeypatch.setattr(server, "EF_FEWER", {64: (64,)})
+    monkeypatch.setattr(server, "search_limits", lambda cores: [3, 2])
 
     def main(*extra: str) -> int:
         return server.main([
@@ -119,8 +121,10 @@ def test_writes_a_valid_file_and_leaves_nothing_else(run, tmp_path, capsys) -> N
     schema.validate(doc)
     assert path.name.startswith("server-siftsmall-")
     # The ids came back over HTTP, each beside its own query: an exact search finds them all.
-    assert [s["recall_at_k"] for s in doc["searches"]] == [1.0, 1.0, 1.0]
-    assert [s["clients"] for s in doc["searches"]] == [1, 64, 64]
+    assert [s["recall_at_k"] for s in doc["searches"]] == [1.0] * 4
+    assert [(s["clients"], s["ef"], s["searches_at_once"]) for s in doc["searches"]] == [
+        (1, 64, 3), (64, 16, 3), (64, 64, 3), (64, 64, 2),
+    ]  # fmt: skip
     assert doc["searches"][0]["index_us_mean"] == pytest.approx(2000, rel=0.01)
     assert [w["durability"] for w in doc["writes"]] == ["durable", "fast"]
     assert [(r["wal_points"], r["points"]) for r in doc["recovery"]] == [(0, 40), (10, 50)]
@@ -155,6 +159,12 @@ def test_a_server_that_does_not_start_is_reported(run, tmp_path, capsys) -> None
 
 def test_bad_arguments(run) -> None:
     assert run("--samples", "0") == 2
+
+
+def test_search_limits_never_reach_zero() -> None:
+    assert server.search_limits(6) == [6, 5, 4]
+    assert server.search_limits(2) == [2, 1]
+    assert server.search_limits(1) == [1]
 
 
 def test_clients_get_a_whole_core(monkeypatch) -> None:
