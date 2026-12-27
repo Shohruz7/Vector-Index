@@ -83,13 +83,15 @@ TEST(RunProcess, ReportsAProgramThatIsMissingOrKilled) {
 }
 
 TEST(RunProcess, StopsAProgramEvenIfItIgnoresTheFirstSignal) {
-  std::stop_source stop;
-  stop.request_stop();
+  // On the heap: request_stop() is const in libstdc++ but not in libc++, so no plain variable
+  // satisfies both the compiler and clang-tidy.
+  const auto stop = std::make_unique<std::stop_source>();
+  stop->request_stop();
   const auto start = Clock::now();
-  EXPECT_EQ(run_process({"sleep", "60"}, path_only(), stop.get_token()).exit_code, -1);
+  EXPECT_EQ(run_process({"sleep", "60"}, path_only(), stop->get_token()).exit_code, -1);
   EXPECT_LT(Clock::now() - start, milliseconds(1900));
   (void)run_process({"sh", "-c", "trap '' TERM; while :; do sleep 0.1; done"}, path_only(),
-                    stop.get_token());
+                    stop->get_token());
   EXPECT_LT(Clock::now() - start, std::chrono::seconds(20));
 }
 
