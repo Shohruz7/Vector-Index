@@ -26,8 +26,8 @@ Both benchmark machines together cost about $0.67 per hour, with disks and publi
 | Full SIFT1M comparison | both | $5 to $7.50 | $9.30 (14 h limit) |
 | Ablation | both | $1 to $1.70 | $2.65 (4 h limit) |
 | int8 and build scaling | both | $1.35 to $2.65 | $4 (6 h limit) |
-| Server benchmark (ADR 0017, proposed) | both | $1.35 | $2.70 (4 h limit) |
-| Deployed server, S3 upload and restore (ADR 0017, proposed) | t4g.small | $0.10 | $0.60 (24 h limit) |
+| Server benchmark (ADR 0017) | both | $1.35 | $2.70 (4 h limit) |
+| Deployed server, S3 upload and restore (ADR 0017) | t4g.small | $0.10 | $0.60 (24 h limit) |
 | **Total** | | **$10 to $14** | **about $21** |
 
 The likely times are guesses, partly from the Mac sessions. A session that fails its drift check has to be repeated, which costs extra.

@@ -1,6 +1,6 @@
 # 0017. Deploying and measuring the server on AWS
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 
 ## Context
