@@ -129,6 +129,9 @@ class Collection {
 
   [[nodiscard]] CollectionStats stats() const;
   [[nodiscard]] IndexParams params() const;
+  /// See Index::stats and Index::memory. O(size).
+  [[nodiscard]] IndexStats index_stats() const;
+  [[nodiscard]] IndexMemory memory() const;
 
  private:
   using Clock = std::chrono::steady_clock;

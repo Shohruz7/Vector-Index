@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(VINDEX_SANITIZE "" CACHE STRING "Sanitizers to enable: empty, address,undefined or thread")
 option(VINDEX_WERROR "Treat warnings as errors" ON)
 option(VINDEX_BUILD_TESTS "Build tests" ON)
+option(VINDEX_BUILD_SERVER "Build the HTTP server; the tests need it" ON)
 option(VINDEX_FUZZ "Build the libFuzzer target (clang on Linux; preset fuzz)" OFF)
 option(VINDEX_HDF5 "Build the C++ HDF5 dataset reader" OFF)
 if(VINDEX_HDF5)
@@ -45,6 +46,7 @@ add_library(vindex
   src/persist/format.cpp
   src/persist/index_file.cpp
   src/persist/mapped_rows.cpp
+  src/persist/environment.cpp
   src/persist/posix_file.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
@@ -86,6 +88,17 @@ add_library(vindex_server_lib STATIC
 target_include_directories(vindex_server_lib
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/server ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(vindex_server_lib PUBLIC vindex PRIVATE nlohmann_json::nlohmann_json vindex_options)
+
+if(VINDEX_BUILD_SERVER)
+  # The HTTP server (ADR 0016). Only http_server.cpp includes httplib.h.
+  find_package(Threads REQUIRED)
+  target_sources(vindex_server_lib PRIVATE server/http_server.cpp server/metrics.cpp
+    server/service.cpp)
+  target_include_directories(vindex_server_lib SYSTEM PRIVATE ${httplib_SOURCE_DIR})
+  target_link_libraries(vindex_server_lib PUBLIC Threads::Threads)
+  add_executable(vindex-server server/main.cpp)
+  target_link_libraries(vindex-server PRIVATE vindex_server_lib vindex_options)
+endif()
 
 # ---- tools ---------------------------------------------------------------
 # vindex_bench_lib: argument parsing, environment metadata and the brute-force run, as a library
@@ -169,6 +182,7 @@ if(VINDEX_BUILD_TESTS)
     tests/bench_hnsw_test.cpp
     tests/graph_parts_test.cpp
     tests/hnsw_unit_test.cpp
+    tests/http_server_test.cpp
     tests/index_test.cpp
     tests/hnsw_property_test.cpp
     tests/hnsw_exception_test.cpp
@@ -182,6 +196,7 @@ if(VINDEX_BUILD_TESTS)
     tests/api_test.cpp
     tests/collection_test.cpp
     tests/collections_test.cpp
+    tests/server_process_test.cpp
     tests/settings_test.cpp
     tests/wal_format_test.cpp
     tests/wal_test.cpp
@@ -193,9 +208,11 @@ if(VINDEX_BUILD_TESTS)
   # The process that the crash test kills.
   add_executable(vindex-crash-writer tests/crash_writer.cpp)
   target_link_libraries(vindex-crash-writer PRIVATE vindex_server_lib vindex_options)
-  add_dependencies(vindex_tests vindex-crash-writer)
+  add_dependencies(vindex_tests vindex-crash-writer vindex-server)
   target_compile_definitions(vindex_tests PRIVATE VINDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-    VINDEX_CRASH_WRITER="$<TARGET_FILE:vindex-crash-writer>")
+    VINDEX_CRASH_WRITER="$<TARGET_FILE:vindex-crash-writer>"
+    VINDEX_SERVER="$<TARGET_FILE:vindex-server>")
+  target_include_directories(vindex_tests SYSTEM PRIVATE ${httplib_SOURCE_DIR})  # as a client
   # vindex comes in through vindex_bench_lib (PUBLIC); listing it twice makes Apple ld warn.
   target_link_libraries(vindex_tests PRIVATE vindex_bench_lib vindex_server_lib vindex_options GTest::gtest_main
     rapidcheck_gtest)

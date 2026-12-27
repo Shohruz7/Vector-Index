@@ -383,6 +383,10 @@ SearchWithStats Collection::search_with_stats(std::span<const float> query, std:
 
 IndexParams Collection::params() const { return index()->params(); }
 
+IndexStats Collection::index_stats() const { return index()->stats(); }
+
+IndexMemory Collection::memory() const { return index()->memory(); }
+
 CollectionStats Collection::stats() const {
   const std::shared_ptr<const Index> current = index();
   CollectionStats s{.size = current->size(),

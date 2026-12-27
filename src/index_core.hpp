@@ -370,14 +370,19 @@ class IndexCore {
   [[nodiscard]] IndexStats stats() const {
     IndexStats out;
     out.parent_fallbacks = graph_.parent_fallbacks();
+    std::size_t vectors = 0;
+    std::size_t links = 0;
     for (std::uint32_t id = 0; id < graph_.ids_end(); ++id) {
       if (graph_.linked(id)) {
         out.level_counts.resize(std::max(out.level_counts.size(), graph_.level(id) + 1), 0);
         ++out.level_counts[graph_.level(id)];
         out.size += is_removed(id) ? 0U : 1U;
+        ++vectors;
+        links += graph_.neighbors(id, 0).size();
       }
     }
     out.top_level = out.level_counts.empty() ? 0 : out.level_counts.size() - 1;
+    out.mean_degree = vectors == 0 ? 0 : static_cast<double>(links) / static_cast<double>(vectors);
     return out;
   }
 

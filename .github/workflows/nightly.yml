@@ -33,6 +33,11 @@ jobs:
         run: |
           build/dev/vindex_tests --gtest_filter='CollectionCrash.*' | tee crash.log
           grep -F '[crash] 200 kills' crash.log   # an empty filter passes too
+      - name: Kill the HTTP server 200 times and look for lost writes (ADR 0016)
+        shell: bash
+        run: |
+          build/dev/vindex_tests --gtest_filter='ServerProcessTest.AKill*' | tee server-crash.log
+          grep -F '[crash] 200 kills over HTTP' server-crash.log
 
   fuzz:
     runs-on: ubuntu-latest

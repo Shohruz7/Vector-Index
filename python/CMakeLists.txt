@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)  # the static library goes into a shared module
 set(VINDEX_BUILD_TESTS OFF)
+set(VINDEX_BUILD_SERVER OFF)
 
 # EXCLUDE_FROM_ALL: only what the module links is built, not vindex-bench and friends.
 add_subdirectory(.. vindex-root EXCLUDE_FROM_ALL)
