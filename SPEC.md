@@ -233,8 +233,9 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 - **Host hygiene:** a dedicated instance type (no burstable t-class), CPU model and governor recorded, `taskset` pinning for single-thread runs, and an idle system otherwise. Disable turbo where possible, or report that it's on.
 
 ### 8.2 Server deployment (demo, optional)
-- A single t4g.small running the server container, with an EBS gp3 volume for WAL and snapshots and nightly snapshot upload to S3 (lifecycle: keep 7).
-- CDK `ServerStack`; SSM-only access; CloudWatch alarms on disk, memory and 5xx.
+- A single t4g.small running the server container, with an EBS gp3 volume for WAL and snapshots. Each snapshot is uploaded to S3 and expires there after 7 days.
+- CDK `ServerStack`; SSM-only access, no inbound rule; it ends itself after 24 hours at the latest. No CloudWatch alarms: it lives for hours (ADR 0017).
+- Speed is measured on `BenchStack`'s machines, not here (ADR 0017).
 
 ### 8.3 CI/CD
 - `ci.yml` (PR): clang-format check, clang-tidy (warnings as errors), build with `-Wall -Wextra -Wpedantic -Werror`, tests under **ASan + UBSan** on **ubuntu x86 and ubuntu arm64 runners** (exercises both SIMD paths), a Release build + tests (catches optimiser-only bugs), recall regression on siftsmall (min recall@10 at fixed ef).

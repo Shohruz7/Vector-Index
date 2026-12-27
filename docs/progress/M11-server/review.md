@@ -25,3 +25,8 @@
 ## Later
 - `Collection` can't be moved, so a map of collections (M11b) needs `std::unique_ptr` and a way to build one in place.
 - Logged lines are plain text for now. M11b turns them into JSON.
+
+# M11b (so far)
+- The drift check of `bench/server.py` compared a value with itself, because `vindex-bench` writes to a new name instead of overwriting. Found because both values were equal to the last digit.
+- The deployment check renamed a snapshot before restoring it, which `restore` refuses. Found by running the check against a local server before any AWS run.
+- Not run yet: the image itself (not enough disk space on the Mac), its CI job, and everything on AWS.
