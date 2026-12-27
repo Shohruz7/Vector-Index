@@ -1,0 +1,515 @@
+exports[`template snapshot 1`] = `
+{
+  "Resources": {
+    "Vpc8378EB38": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.0.0.0/16",
+        "EnableDnsHostnames": true,
+        "EnableDnsSupport": true,
+        "InstanceTenancy": "default",
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "ServerStack/Vpc"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "VpcpublicSubnet1Subnet2BB74ED7": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "AvailabilityZone": "us-east-2a",
+        "CidrBlock": "10.0.0.0/16",
+        "MapPublicIpOnLaunch": true,
+        "Tags": [
+          {
+            "Key": "aws-cdk:subnet-name",
+            "Value": "public"
+          },
+          {
+            "Key": "aws-cdk:subnet-type",
+            "Value": "Public"
+          },
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "ServerStack/Vpc/publicSubnet1"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "VpcpublicSubnet1RouteTable15C15F8E": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "ServerStack/Vpc/publicSubnet1"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "VpcpublicSubnet1RouteTableAssociation4E83B6E4": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "VpcpublicSubnet1RouteTable15C15F8E"
+        },
+        "SubnetId": {
+          "Ref": "VpcpublicSubnet1Subnet2BB74ED7"
+        }
+      }
+    },
+    "VpcpublicSubnet1DefaultRouteB88F9E93": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {
+          "Ref": "VpcIGWD7BA715C"
+        },
+        "RouteTableId": {
+          "Ref": "VpcpublicSubnet1RouteTable15C15F8E"
+        }
+      },
+      "DependsOn": [
+        "VpcVPCGWBF912B6E"
+      ]
+    },
+    "VpcIGWD7BA715C": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "ServerStack/Vpc"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "VpcVPCGWBF912B6E": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "InternetGatewayId": {
+          "Ref": "VpcIGWD7BA715C"
+        },
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "VpcS3A5408339": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Properties": {
+        "RouteTableIds": [
+          {
+            "Ref": "VpcpublicSubnet1RouteTable15C15F8E"
+          }
+        ],
+        "ServiceName": {
+          "Fn::Join": [
+            "",
+            [
+              "com.amazonaws.",
+              {
+                "Ref": "AWS::Region"
+              },
+              ".s3"
+            ]
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "ServerStack/Vpc"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcEndpointType": "Gateway",
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "SecurityGroupDD263621": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "vindex-server: no inbound, outbound HTTPS and HTTP",
+        "SecurityGroupEgress": [
+          {
+            "CidrIp": "0.0.0.0/0",
+            "Description": "HTTPS",
+            "FromPort": 443,
+            "IpProtocol": "tcp",
+            "ToPort": 443
+          },
+          {
+            "CidrIp": "0.0.0.0/0",
+            "Description": "HTTP",
+            "FromPort": 80,
+            "IpProtocol": "tcp",
+            "ToPort": 80
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "VpcId": {
+          "Ref": "Vpc8378EB38"
+        }
+      }
+    },
+    "Role1ABCC5F0": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition"
+                },
+                ":iam::aws:policy/AmazonSSMManagedInstanceCore"
+              ]
+            ]
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "RoleDefaultPolicy5FFB7DAB": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:GetObject",
+                "s3:PutObject",
+                "s3:AbortMultipartUpload"
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::ImportValue": "BenchBaseStack:ExportsOutputFnGetAttBucket83908E77Arn063C8555"
+                    },
+                    "/server/*"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": "s3:GetObject",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::ImportValue": "BenchBaseStack:ExportsOutputFnGetAttBucket83908E77Arn063C8555"
+                    },
+                    "/datasets/siftsmall.tar.gz"
+                  ]
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "PolicyName": "RoleDefaultPolicy5FFB7DAB",
+        "Roles": [
+          {
+            "Ref": "Role1ABCC5F0"
+          }
+        ]
+      }
+    },
+    "ServerInstanceProfileB511E411": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "Role1ABCC5F0"
+          }
+        ]
+      }
+    },
+    "Server7E7D21FA": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "AvailabilityZone": "us-east-2a",
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/sda1",
+            "Ebs": {
+              "Encrypted": true,
+              "VolumeSize": 12,
+              "VolumeType": "gp3"
+            }
+          },
+          {
+            "DeviceName": "/dev/sdf",
+            "Ebs": {
+              "Encrypted": true,
+              "VolumeSize": 20,
+              "VolumeType": "gp3"
+            }
+          }
+        ],
+        "IamInstanceProfile": {
+          "Ref": "ServerInstanceProfileB511E411"
+        },
+        "ImageId": {
+          "Ref": "SsmParameterValueawsservicecanonicalubuntuserver2404stablecurrentarm64hvmebsgp3amiidC96584B6F00A464EAD1953AFF4B05118Parameter"
+        },
+        "InstanceInitiatedShutdownBehavior": "terminate",
+        "InstanceType": "t4g.small",
+        "MetadataOptions": {
+          "HttpTokens": "required"
+        },
+        "NetworkInterfaces": [
+          {
+            "AssociatePublicIpAddress": true,
+            "DeviceIndex": "0",
+            "GroupSet": [
+              {
+                "Fn::GetAtt": [
+                  "SecurityGroupDD263621",
+                  "GroupId"
+                ]
+              }
+            ],
+            "SubnetId": {
+              "Ref": "VpcpublicSubnet1Subnet2BB74ED7"
+            }
+          }
+        ],
+        "PropagateTagsToVolumeOnCreation": true,
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "Name",
+            "Value": "ServerStack/Server"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ],
+        "UserData": {
+          "Fn::Base64": {
+            "Fn::Join": [
+              "",
+              [
+                "#!/bin/bash\\nshutdown -P +1440\\necho $(( $(date +%s) + 86400 )) > /var/lib/bench-deadline\\ncat > /var/lib/cloud/scripts/per-boot/bench-deadline.sh <<'EOF'\\n#!/bin/sh\\nleft=$(( ($(cat /var/lib/bench-deadline) - $(date +%s)) / 60 ))\\nif [ \\"$left\\" -lt 0 ]; then left=0; fi\\nshutdown -P \\"+$left\\"\\nEOF\\nchmod +x /var/lib/cloud/scripts/per-boot/bench-deadline.sh\\nexport IMAGE='ghcr.io/shohruz7/vector-index-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' BUCKET='",
+                {
+                  "Fn::ImportValue": "BenchBaseStack:ExportsOutputRefBucket83908E7781C90AC0"
+                },
+                "' REGION='us-east-2'\\n# Runs once on the server's machine, as root (ADR 0017). Embedded in user data by\\n# infra/lib/server-stack.ts, which sets IMAGE, BUCKET and REGION.\\nset -euo pipefail\\nexport DEBIAN_FRONTEND=noninteractive\\napt-get -o DPkg::Lock::Timeout=600 update\\napt-get -o DPkg::Lock::Timeout=600 install -y docker.io\\n\\n# The data volume is the only disk without partitions.\\ndisk=\\"\\"\\nfor _ in $(seq 60); do\\n  for d in $(lsblk -dnpo NAME,TYPE | awk '$2 == \\"disk\\" {print $1}'); do\\n    if [ \\"$(lsblk -no NAME \\"$d\\" | wc -l)\\" -eq 1 ]; then disk=$d; fi\\n  done\\n  if [ -n \\"$disk\\" ]; then break; fi\\n  sleep 2\\ndone\\n# Never format a disk that already holds something.\\nblkid \\"$disk\\" || mkfs.ext4 -q -L vindex-data \\"$disk\\"\\nmkdir -p /data\\necho 'LABEL=vindex-data /data ext4 defaults,nofail 0 2' >>/etc/fstab\\nmount /data\\nchown 10001:10001 /data\\n\\n# Made here, readable by root only: never in the template, in user data or in a log.\\ninstall -d -m 700 /etc/vindex\\n(\\n  umask 077\\n  cat >/etc/vindex/env <<EOF\\nVINDEX_READ_TOKEN=$(openssl rand -hex 32)\\nVINDEX_WRITE_TOKEN=$(openssl rand -hex 32)\\nVINDEX_LISTEN=127.0.0.1:8080\\nVINDEX_MAX_MEMORY=1073741824\\nVINDEX_S3_URL=s3://$BUCKET/server\\nAWS_REGION=$REGION\\nEOF\\n)\\n\\n# On the host's network: the machine's role is out of reach from a container network, because the\\n# metadata service allows one hop only. The server itself listens on localhost.\\ncat >/etc/systemd/system/vindex-server.service <<EOF\\n[Unit]\\nRequires=docker.service\\nAfter=docker.service network-online.target\\nRequiresMountsFor=/data\\nStartLimitIntervalSec=0\\n[Service]\\nExecStartPre=-/usr/bin/docker rm -f vindex\\nExecStart=/usr/bin/docker run --rm --name vindex --network host --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --env-file /etc/vindex/env -v /data:/data $IMAGE\\nExecStop=/usr/bin/docker stop -t 60 vindex\\nTimeoutStopSec=90\\nRestart=always\\nRestartSec=1\\n[Install]\\nWantedBy=multi-user.target\\nEOF\\necho \\"$IMAGE\\" >/etc/vindex/image\\ndocker pull \\"$IMAGE\\"\\nsystemctl daemon-reload\\nsystemctl enable --now vindex-server\\n"
+              ]
+            ]
+          }
+        }
+      },
+      "DependsOn": [
+        "RoleDefaultPolicy5FFB7DAB",
+        "Role1ABCC5F0",
+        "VpcpublicSubnet1DefaultRouteB88F9E93",
+        "VpcpublicSubnet1RouteTableAssociation4E83B6E4"
+      ]
+    },
+    "CheckServer": {
+      "Type": "AWS::SSM::Document",
+      "Properties": {
+        "Content": {
+          "schemaVersion": "2.2",
+          "description": "Check the deployed vindex-server (ADR 0017)",
+          "parameters": {
+            "phase": {
+              "type": "String",
+              "allowedValues": [
+                "write",
+                "after-reboot"
+              ]
+            }
+          },
+          "mainSteps": [
+            {
+              "action": "aws:runShellScript",
+              "name": "checkServer",
+              "inputs": {
+                "timeoutSeconds": "1800",
+                "runCommand": [
+                  "set -eu",
+                  "cloud-init status --wait >/dev/null || [ $? -eq 2 ] || { tail -n 50 /var/log/cloud-init-output.log; exit 1; }",
+                  "mkdir -p /opt/check && cd /opt/check",
+                  "cat > check_server.py <<'CHECK_SERVER_EOF'",
+                  "\\"\\"\\"Checks the deployed server, on its machine, as root (ADR 0017). Standard library only.\\n\\n    check_server.py write <siftsmall directory>   everything up to the reboot\\n    check_server.py after-reboot <siftsmall directory>\\n\\nPrints one JSON line per check and stops at the first that fails. Embedded in an SSM document, which\\ntreats double braces as its own parameters: never write them here.\\n\\"\\"\\"\\n\\nimport http.client\\nimport json\\nimport struct\\nimport subprocess\\nimport sys\\nimport threading\\nimport time\\nfrom pathlib import Path\\n\\n\\ndef run(*command):\\n    done = subprocess.run(command, capture_output=True, text=True, check=False)\\n    if done.returncode != 0:\\n        raise RuntimeError(f\\"{command[0]} failed: {done.stderr.strip()[-500:]}\\")\\n    return done.stdout\\n\\n\\nBOOT_ID = Path(\\"boot_id\\")  # in the directory this runs in\\n\\n\\nclass Machine:\\n    \\"\\"\\"The server as infra/scripts/setup-server.sh installs it.\\"\\"\\"\\n\\n    def __init__(self):\\n        lines = Path(\\"/etc/vindex/env\\").read_text().splitlines()\\n        self.settings = dict(line.split(\\"=\\", 1) for line in lines)\\n        self.image = Path(\\"/etc/vindex/image\\").read_text().strip()\\n        self.token = self.settings[\\"VINDEX_WRITE_TOKEN\\"]\\n\\n    def port(self):\\n        return 8080\\n\\n    def boot_id(self):\\n        \\"\\"\\"Different after each start of the machine.\\"\\"\\"\\n        return Path(\\"/proc/sys/kernel/random/boot_id\\").read_text().strip()\\n\\n    def kill(self):\\n        run(\\"docker\\", \\"kill\\", \\"vindex\\")  # systemd starts it again\\n\\n    def in_image(self, program, *arguments):\\n        run(\\"docker\\", \\"run\\", \\"--rm\\", \\"--network\\", \\"host\\", \\"--env-file\\", \\"/etc/vindex/env\\",\\n            \\"-v\\", \\"/data:/data\\", \\"--entrypoint\\", program, self.image, *arguments)  # fmt: skip\\n\\n    def fetch_copy(self, collection, file):\\n        \\"\\"\\"Downloads a snapshot from S3 and returns where it is.\\"\\"\\"\\n        self.in_image(\\"aws\\", \\"s3\\", \\"cp\\", \\"--only-show-errors\\",\\n                      f\\"{self.settings['VINDEX_S3_URL']}/{collection}/{file}\\", f\\"/data/{file}\\")  # fmt: skip\\n        return Path(\\"/data\\") / file  # \`restore\` wants the name as it was\\n\\n    def restore(self, copy, name):\\n        run(\\"systemctl\\", \\"stop\\", \\"vindex-server\\")\\n        try:\\n            self.in_image(\\"vindex-server\\", \\"restore\\", str(copy), name)\\n        finally:\\n            run(\\"systemctl\\", \\"start\\", \\"vindex-server\\")\\n\\n\\ndef call(machine, method, path, body=None):\\n    connection = http.client.HTTPConnection(\\"127.0.0.1\\", machine.port(), timeout=120)\\n    try:\\n        data = None if body is None else json.dumps(body)\\n        connection.request(method, path, data, {\\"Authorization\\": f\\"Bearer {machine.token}\\"})\\n        answer = connection.getresponse()\\n        text = answer.read().decode()\\n    finally:\\n        connection.close()\\n    if answer.status not in (200, 201):\\n        raise RuntimeError(f\\"{method} {path}: {answer.status} {text[:300]}\\")\\n    return json.loads(text)\\n\\n\\ndef wait_until_up(machine, seconds=300):\\n    end = time.monotonic() + seconds\\n    while True:\\n        try:\\n            return call(machine, \\"GET\\", \\"/health\\")\\n        except (OSError, http.client.HTTPException, RuntimeError):\\n            if time.monotonic() > end:\\n                raise\\n            time.sleep(0.2)\\n\\n\\ndef read_vecs(path, kind):\\n    data = path.read_bytes()\\n    (dims,) = struct.unpack_from(\\"<i\\", data)\\n    row = 4 * (dims + 1)\\n    return [list(struct.unpack_from(f\\"<{dims}{kind}\\", data, at + 4))\\n            for at in range(0, len(data), row)]  # fmt: skip\\n\\n\\ndef search_all(machine, collection, queries):\\n    path = f\\"/collections/{collection}/search\\"\\n    return [[r[\\"id\\"] for r in call(machine, \\"POST\\", path, {\\"vector\\": q, \\"k\\": 10, \\"ef\\": 64})[\\"results\\"]]\\n            for q in queries]  # fmt: skip\\n\\n\\ndef recall(found, truth):\\n    return sum(len(set(f) & set(t[:10])) for f, t in zip(found, truth)) / (10 * len(found))\\n\\n\\ndef check(name, good, **details):\\n    print(json.dumps(dict(check=name, passed=bool(good), **details)), flush=True)\\n    if not good:\\n        raise SystemExit(1)\\n\\n\\ndef size(machine, collection):\\n    return call(machine, \\"GET\\", f\\"/collections/{collection}/stats\\")[\\"size\\"]\\n\\n\\ndef kill_while_writing(machine, first_id, dims, seconds):\\n    \\"\\"\\"One client writes one point at a time, and is always sure of every point but the last.\\"\\"\\"\\n    acknowledged, stop = [], threading.Event()\\n\\n    def write():\\n        point = first_id\\n        while not stop.is_set():\\n            points = [{\\"id\\": point, \\"vector\\": [float(point % 1000)] * dims}]\\n            try:\\n                call(machine, \\"POST\\", \\"/collections/killed/points\\", {\\"points\\": points})\\n            except (OSError, http.client.HTTPException):\\n                return\\n            acknowledged.append(point)\\n            point += 1\\n\\n    writer = threading.Thread(target=write)\\n    writer.start()\\n    time.sleep(seconds)\\n    machine.kill()\\n    stop.set()\\n    writer.join()\\n    return len(acknowledged)\\n\\n\\ndef check_writes(machine, data):\\n    base = read_vecs(data / \\"siftsmall_base.fvecs\\", \\"f\\")\\n    queries = read_vecs(data / \\"siftsmall_query.fvecs\\", \\"f\\")\\n    truth = read_vecs(data / \\"siftsmall_groundtruth.ivecs\\", \\"i\\")\\n    wait_until_up(machine)\\n    BOOT_ID.write_text(machine.boot_id())\\n    shape = {\\"dims\\": len(base[0]), \\"capacity\\": 20000}\\n    call(machine, \\"PUT\\", \\"/collections/docs\\", shape)\\n    for at in range(0, len(base), 500):\\n        points = [{\\"id\\": at + i, \\"vector\\": v} for i, v in enumerate(base[at : at + 500])]\\n        call(machine, \\"POST\\", \\"/collections/docs/points\\", {\\"points\\": points})\\n    before = search_all(machine, \\"docs\\", queries)\\n    found = recall(before, truth)\\n    check(\\"write and search\\", size(machine, \\"docs\\") == len(base) and found > 0.98,\\n          points=len(base), recall_at_10=found)  # fmt: skip\\n\\n    call(machine, \\"PUT\\", \\"/collections/killed\\", {\\"dims\\": 4, \\"capacity\\": 100000})\\n    total = 0\\n    for kills in range(1, 6):\\n        expected = size(machine, \\"killed\\")\\n        count = kill_while_writing(machine, kills * 1000000, 4, 1.0)\\n        wait_until_up(machine)\\n        stored = size(machine, \\"killed\\") - expected\\n        total += count\\n        # The one write without an answer may be stored or not.\\n        if count == 0 or stored not in (count, count + 1):\\n            check(\\"kill during writes\\", False, kills=kills, acknowledged=count, stored=stored)\\n    check(\\"kill during writes\\", True, kills=5, acknowledged=total, lost=0)\\n\\n    lsn = call(machine, \\"POST\\", \\"/collections/docs/snapshot\\")[\\"lsn\\"]\\n    file, end, copy = f\\"snapshot-{lsn:020d}.vidx\\", time.monotonic() + 60, None\\n    while copy is None:\\n        try:\\n            copy = machine.fetch_copy(\\"docs\\", file)\\n        except RuntimeError:\\n            if time.monotonic() > end:\\n                raise\\n            time.sleep(1)\\n    check(\\"snapshot arrives in S3\\", True, file=file, bytes=copy.stat().st_size)\\n    machine.restore(copy, \\"restored\\")\\n    copy.unlink()\\n    wait_until_up(machine)\\n    same = search_all(machine, \\"restored\\", queries) == before\\n    check(\\"restore from S3\\", same and size(machine, \\"restored\\") == len(base))\\n\\n\\ndef check_after_reboot(machine, data):\\n    if machine.boot_id() == BOOT_ID.read_text():\\n        check(\\"reboot\\", False, reason=\\"the machine has not restarted\\")\\n    queries = read_vecs(data / \\"siftsmall_query.fvecs\\", \\"f\\")\\n    truth = read_vecs(data / \\"siftsmall_groundtruth.ivecs\\", \\"i\\")\\n    wait_until_up(machine)\\n    found = recall(search_all(machine, \\"docs\\", queries), truth)\\n    check(\\"reboot\\", size(machine, \\"docs\\") == 10000 and found > 0.98, recall_at_10=found)\\n\\n\\nif __name__ == \\"__main__\\":\\n    steps = {\\"write\\": check_writes, \\"after-reboot\\": check_after_reboot}\\n    steps[sys.argv[1]](Machine(), Path(sys.argv[2]))\\n",
+                  "CHECK_SERVER_EOF",
+                  "if [ ! -d siftsmall ]; then",
+                  {
+                    "Fn::Join": [
+                      "",
+                      [
+                        "  docker run --rm --network host --user 0 -e AWS_REGION=us-east-2 -v /opt/check:/out --entrypoint aws \\"$(cat /etc/vindex/image)\\" s3 cp --only-show-errors s3://",
+                        {
+                          "Fn::ImportValue": "BenchBaseStack:ExportsOutputRefBucket83908E7781C90AC0"
+                        },
+                        "/datasets/siftsmall.tar.gz /out/"
+                      ]
+                    ]
+                  },
+                  "  tar -xzf siftsmall.tar.gz",
+                  "fi",
+                  "python3 check_server.py '{{ phase }}' siftsmall"
+                ]
+              }
+            }
+          ]
+        },
+        "DocumentType": "Command",
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    }
+  },
+  "Parameters": {
+    "SsmParameterValueawsservicecanonicalubuntuserver2404stablecurrentarm64hvmebsgp3amiidC96584B6F00A464EAD1953AFF4B05118Parameter": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
+    },
+    "BootstrapVersion": {
+      "Type": "AWS::SSM::Parameter::Value<String>",
+      "Default": "/cdk-bootstrap/hnb659fds/version",
+      "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+    }
+  },
+  "Outputs": {
+    "InstanceId": {
+      "Value": {
+        "Ref": "Server7E7D21FA"
+      }
+    },
+    "CheckDocument": {
+      "Value": {
+        "Ref": "CheckServer"
+      }
+    }
+  },
+  "Rules": {
+    "CheckBootstrapVersion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  [
+                    "1",
+                    "2",
+                    "3",
+                    "4",
+                    "5"
+                  ],
+                  {
+                    "Ref": "BootstrapVersion"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+        }
+      ]
+    }
+  }
+}
+`;

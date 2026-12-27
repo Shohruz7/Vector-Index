@@ -5,7 +5,6 @@
 #include <cerrno>
 #include <format>
 #include <future>
-#include <iostream>
 #include <limits>
 #include <system_error>
 #include <utility>
@@ -52,14 +51,14 @@ fs::path normal_path(const fs::path& directory) {
   return path.has_filename() ? path : path.parent_path();
 }
 
-/// Throws InvalidArgument if `path` holds more than an unfinished create() leaves behind.
-void check_unused(const fs::path& path) {
+/// Throws InvalidArgument if `path` holds more than an unfinished write_new() leaves behind.
+void check_unused(const fs::path& path, std::uint64_t first_lsn) {
   try {
     for (const auto& entry : fs::directory_iterator(path)) {
       const std::string name = entry.path().filename().string();
-      // create() writes the snapshot last, so without one there is at most an empty log.
+      // write_new() writes the snapshot last, so without one there is at most an empty log.
       if (name != "LOCK" && !name.ends_with(".tmp") &&
-          (name != segment_name(1) || entry.file_size() != segment_header_bytes)) {
+          (name != segment_name(first_lsn) || entry.file_size() != segment_header_bytes)) {
         throw InvalidArgument(std::format("{}: there is already a collection or another file ({})",
                                           path.string(), name));
       }
@@ -68,6 +67,25 @@ void check_unused(const fs::path& path) {
     throw IoError(
         std::format("{}: can't list the directory: {}", path.string(), e.code().message()));
   }
+}
+
+/// Writes the files of a new collection with the contents of `index`, as of `lsn`.
+persist::FileLock write_new(const fs::path& path, const Index& index, std::uint64_t lsn,
+                            const persist::FileOps& ops) {
+  std::error_code error;
+  fs::create_directory(path, error);
+  if (error) {
+    throw IoError(
+        std::format("{}: can't create the directory: {}", path.string(), error.message()));
+  }
+  persist::FileLock lock(path / "LOCK");
+  check_unused(path, lsn + 1);
+  write_segment(path, lsn + 1, {}, ops);
+  if (ops.sync_dir(path.parent_path().c_str()) != 0) {
+    persist::detail::fail("directory sync", path.parent_path(), errno);
+  }
+  index.save(path / snapshot_name(lsn));  // last: with it, the collection exists
+  return lock;
 }
 
 /// Deletes what a kill left behind while a snapshot or segment was written. Their names are rarely
@@ -90,7 +108,16 @@ void write_log(const CollectionOptions& options, const fs::path& directory, std:
   if (options.log) {
     options.log(text);
   } else {
-    std::cerr << text + "\n";
+    (void)std::fputs((text + "\n").c_str(), stderr);
+  }
+}
+
+void write_warning(const CollectionOptions& options, const fs::path& directory,
+                   std::string_view line) {
+  if (options.warn) {
+    options.warn(std::format("{}: {}", directory.string(), line));
+  } else {
+    write_log(options, directory, line);
   }
 }
 
@@ -129,19 +156,7 @@ Collection Collection::create(const fs::path& directory, const IndexParams& para
                               CollectionOptions options, const persist::FileOps& ops) {
   auto index = std::make_shared<Index>(params);  // first: it checks the parameters
   const fs::path path = normal_path(directory);
-  std::error_code error;
-  fs::create_directory(path, error);
-  if (error) {
-    throw IoError(
-        std::format("{}: can't create the directory: {}", path.string(), error.message()));
-  }
-  persist::FileLock lock(path / "LOCK");
-  check_unused(path);
-  write_segment(path, 1, {}, ops);
-  if (ops.sync_dir(path.parent_path().c_str()) != 0) {
-    persist::detail::fail("directory sync", path.parent_path(), errno);
-  }
-  index->save(path / snapshot_name(0));  // last: with it, the collection exists
+  persist::FileLock lock = write_new(path, *index, 0, ops);
   auto wal = std::make_unique<WalWriter>(path, 1, ops);
   return {Opened{.directory = path,
                  .lock = std::move(lock),
@@ -149,6 +164,33 @@ Collection Collection::create(const fs::path& directory, const IndexParams& para
                  .wal = std::move(wal),
                  .stopped = {}},
           std::move(options), ops};
+}
+
+bool Collection::unfinished(const fs::path& directory) {
+  for (const std::string& name : persist::list_directory(directory)) {
+    std::error_code error;
+    const bool empty_segment = name.starts_with("wal-") && name.ends_with(".log") &&
+                               fs::file_size(directory / name, error) == segment_header_bytes;
+    if (name != "LOCK" && !name.ends_with(".tmp") && !empty_segment) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void Collection::restore(const fs::path& snapshot, const fs::path& directory,
+                         const persist::FileOps& ops) {
+  const auto lsn = snapshot_lsn(snapshot.filename().string());
+  if (!lsn || *lsn == std::numeric_limits<std::uint64_t>::max()) {
+    throw InvalidArgument(
+        std::format("{}: the name must be snapshot-<lsn>.vidx, as it was", snapshot.string()));
+  }
+  const Index index = Index::load(snapshot);
+  if (index.quantized()) {
+    throw InvalidArgument(
+        std::format("{}: a quantized index can't take writes", snapshot.string()));
+  }
+  (void)write_new(normal_path(directory), index, *lsn, ops);
 }
 
 Collection Collection::open(const fs::path& directory, CollectionOptions options,
@@ -174,7 +216,7 @@ Collection Collection::open(const fs::path& directory, CollectionOptions options
       opened.index = std::make_shared<Index>(Index::load(file));
       opened.snapshot_lsn = *lsn;
     } catch (const FormatError& e) {  // anything else says nothing about the file
-      log(std::format("damaged snapshot: {}", e.what()));
+      write_warning(options, path, std::format("damaged snapshot: {}", e.what()));
       problems += std::format("; {}", e.what());
       damaged.push_back(file);
     }
@@ -242,7 +284,7 @@ Collection Collection::open(const fs::path& directory, CollectionOptions options
     }
   } catch (const IoError& e) {
     opened.stopped = e.what();
-    log(std::format("opened for searches only: {}", e.what()));
+    write_warning(options, path, std::format("opened for searches only: {}", e.what()));
   }
   return {std::move(opened), std::move(options), ops};
 }
@@ -270,6 +312,8 @@ Collection::~Collection() {
 }
 
 void Collection::log(const std::string& line) const { write_log(options_, directory_, line); }
+
+void Collection::warn(const std::string& line) const { write_warning(options_, directory_, line); }
 
 // ---- callers ----
 
@@ -313,7 +357,8 @@ void Collection::submit(std::unique_ptr<Pending> pending) {
   if (pending->payload.size() > std::numeric_limits<std::uint32_t>::max()) {
     throw InvalidArgument("Collection: the request is larger than 4 GiB");
   }
-  std::future<void> done = pending->done.get_future();
+  // Shared, so that it is held until this function returns: see below.
+  const std::shared_future<void> done = pending->done.get_future().share();
   {
     const std::scoped_lock lock(mutex_);
     if (stopped_) {
@@ -325,7 +370,22 @@ void Collection::submit(std::unique_ptr<Pending> pending) {
     queue_.push_back(std::move(pending));
   }
   wake_.notify_all();
-  done.get();
+  // Throws a copy of the writing thread's exception. The original is counted inside the C++
+  // library, where ThreadSanitizer can't see that the last reader comes before the end of the
+  // object. `done` makes that order visible, but only for what happens in here.
+  try {
+    done.get();
+  } catch (const WritesStopped& e) {
+    throw WritesStopped(std::string(e.what()));
+  } catch (const Unavailable& e) {
+    throw Unavailable(std::string(e.what()));
+  } catch (const CollectionFull& e) {
+    throw CollectionFull(std::string(e.what()));
+  } catch (const InvalidArgument& e) {
+    throw InvalidArgument(std::string(e.what()));
+  } catch (const IoError& e) {
+    throw IoError(std::string(e.what()));
+  }
 }
 
 std::shared_ptr<Index> Collection::index() const {
@@ -339,6 +399,19 @@ std::vector<Neighbor> Collection::search(std::span<const float> query, std::size
   return filter.empty() ? current->search(query, k, ef)
                         : current->search_filtered(query, k, ef, filter);
 }
+
+SearchWithStats Collection::search_with_stats(std::span<const float> query, std::size_t k,
+                                              std::size_t ef, const Filter& filter) const {
+  const std::shared_ptr<const Index> current = index();
+  return filter.empty() ? current->search_with_stats(query, k, ef)
+                        : current->search_filtered_with_stats(query, k, ef, filter);
+}
+
+IndexParams Collection::params() const { return index()->params(); }
+
+IndexStats Collection::index_stats() const { return index()->stats(); }
+
+IndexMemory Collection::memory() const { return index()->memory(); }
 
 CollectionStats Collection::stats() const {
   const std::shared_ptr<const Index> current = index();
@@ -363,6 +436,10 @@ void Collection::run() noexcept {
     Group group;
     try {
       if (std::exchange(first, false)) {
+        // The program may have ended before the snapshot was copied elsewhere. LSN 0 is empty.
+        if (options_.on_snapshot && snapshot_lsn_ > 0) {
+          options_.on_snapshot(directory_ / snapshot_name(snapshot_lsn_), std::nullopt);
+        }
         maintain();  // a long log was repeated, perhaps: don't wait for the next write
       }
       group = next_group();
@@ -492,6 +569,8 @@ void Collection::write_together(std::span<const std::unique_ptr<Pending>> reques
 }
 
 void Collection::sync() {
+  const bool needed = !wal_->synced();
+  const Clock::time_point start = Clock::now();
   try {
     wal_->sync();
   } catch (const std::exception& e) {
@@ -501,6 +580,9 @@ void Collection::sync() {
   }
   ++syncs_;
   last_sync_ = Clock::now();
+  if (needed && options_.on_sync) {
+    options_.on_sync(last_sync_ - start);
+  }
 }
 
 // The log and the index may differ, or the log and the disk. Only opening the collection again can
@@ -517,7 +599,7 @@ void Collection::stop(const std::string& reason) {
   for (const auto& pending : waiting) {
     pending->refuse(std::make_exception_ptr(WritesStopped(reason)));
   }
-  log(std::format("writes stopped: {}", reason));
+  warn(std::format("writes stopped: {}", reason));
 }
 
 void Collection::check_not_stopped() const {
@@ -536,7 +618,7 @@ void Collection::maintain() {
       take_snapshot();
     } catch (const std::exception& e) {
       points_since_snapshot_ = 0;  // don't try again on every write
-      log(std::format("no snapshot: {}", e.what()));
+      warn(std::format("no snapshot: {}", e.what()));
       return;
     }
   }
@@ -555,6 +637,7 @@ void Collection::take_snapshot() {
     return;
   }
   log(std::format("snapshot {}: started", lsn));
+  const Clock::time_point start = Clock::now();
   // Before the snapshot, which must never be ahead of the log.
   sync();
   if (wal_->segment_lsn() != lsn + 1) {  // it is after a failed attempt
@@ -566,9 +649,12 @@ void Collection::take_snapshot() {
   try {
     delete_old_files();
   } catch (const IoError& e) {  // the snapshot is good, and the next one tries again
-    log(std::format("old files are still there: {}", e.what()));
+    warn(std::format("old files are still there: {}", e.what()));
   }
   log(std::format("snapshot {}: done", lsn));
+  if (options_.on_snapshot) {
+    options_.on_snapshot(directory_ / snapshot_name(lsn), Clock::now() - start);
+  }
 }
 
 void Collection::start_segment(std::uint64_t lsn) {
@@ -600,7 +686,7 @@ void Collection::delete_old_files() {
   const auto remove_file = [&](const std::string& name) {
     std::error_code error;
     if (!fs::remove(directory_ / name, error) && error) {
-      log(std::format("can't delete {}: {}", name, error.message()));
+      warn(std::format("can't delete {}: {}", name, error.message()));
     }
   };
   // Snapshots first, so that none is ever without its log.
@@ -656,7 +742,7 @@ void Collection::compact() {
     log("compaction: done");
   } catch (const std::exception& e) {
     compact_after_ = Clock::now() + compact_retry;
-    log(std::format("compaction failed: {}", e.what()));
+    warn(std::format("compaction failed: {}", e.what()));
   }
 }
 

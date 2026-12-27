@@ -33,6 +33,11 @@ jobs:
         run: |
           build/dev/vindex_tests --gtest_filter='CollectionCrash.*' | tee crash.log
           grep -F '[crash] 200 kills' crash.log   # an empty filter passes too
+      - name: Kill the HTTP server 200 times and look for lost writes (ADR 0016)
+        shell: bash
+        run: |
+          build/dev/vindex_tests --gtest_filter='ServerProcessTest.AKill*' | tee server-crash.log
+          grep -F '[crash] 200 kills over HTTP' server-crash.log
 
   fuzz:
     runs-on: ubuntu-latest
@@ -41,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load vindex-fuzz-wal
+      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load vindex-fuzz-wal vindex-fuzz-request
       - name: Fuzz Index::load for 10 minutes under ASan + UBSan
         run: |
           mkdir corpus && cp tests/data/*.vidx corpus/
@@ -50,6 +55,10 @@ jobs:
         run: |
           mkdir wal_corpus && cp fuzz/wal_seeds/*.log wal_corpus/
           build/fuzz/vindex-fuzz-wal -max_total_time=600 -max_len=4096 -print_final_stats=1 wal_corpus
+      - name: Fuzz the readers of request bodies for 10 minutes under ASan + UBSan
+        run: |
+          mkdir request_corpus && cp fuzz/request_seeds/*.json request_corpus/
+          build/fuzz/vindex-fuzz-request -max_total_time=600 -max_len=4096 -print_final_stats=1 request_corpus
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

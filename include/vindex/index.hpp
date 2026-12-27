@@ -61,6 +61,8 @@ struct IndexStats {
   /// level_counts[l] = number of vectors whose top layer is l, removed ones included, since they
   /// stay in the graph; sums to size + removed().
   std::vector<std::size_t> level_counts;
+  /// Links per vector on layer 0, on average, removed vectors included; 0 if there are none.
+  double mean_degree = 0;
 };
 
 /// The work one search did (Index::search_with_stats). Counted per call and returned, never stored
@@ -242,7 +244,7 @@ class Index {
   /// Throws what load() throws.
   [[nodiscard]] static Index open_mmap(const std::filesystem::path& path);
 
-  /// Waits for add(), add_batch() and remove() calls in progress.
+  /// Can run beside every other call but quantize(), and doesn't wait for any.
   [[nodiscard]] IndexMemory memory() const;
 
   /// The k nearest vectors that match `filter`, like search() with the same arguments. If no other

@@ -21,6 +21,11 @@ exports[`template snapshot 1`] = `
               "Status": "Enabled"
             },
             {
+              "ExpirationInDays": 7,
+              "Prefix": "server/",
+              "Status": "Enabled"
+            },
+            {
               "AbortIncompleteMultipartUpload": {
                 "DaysAfterInitiation": 1
               },

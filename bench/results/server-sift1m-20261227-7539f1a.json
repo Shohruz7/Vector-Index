@@ -1,0 +1,393 @@
+{
+  "ceiling": {
+    "1": 15868.49592773677,
+    "64": 37379.01232580988
+  },
+  "config": {
+    "client_processes": 2,
+    "ef_construction": 200,
+    "k": 10,
+    "m": 16,
+    "min_sample_seconds": 5.0,
+    "samples": 3,
+    "write_points": 20000
+  },
+  "dataset": {
+    "dims": 128,
+    "metric": "l2",
+    "n_base": 1000000,
+    "n_queries": 10000,
+    "name": "sift1m"
+  },
+  "drift": {
+    "end": {
+      "vindex": 56371.43208564762
+    },
+    "flagged": false,
+    "max_change": 0.004994864167976898,
+    "start": {
+      "vindex": 56091.26384174794
+    },
+    "threshold": 0.1
+  },
+  "env": {
+    "arch": "arm64",
+    "cpu_model": "Apple M5",
+    "git_commit": "7539f1a941c93b3e83498ddbc62beb4033e7a236",
+    "git_dirty": false,
+    "hardware_threads": 10,
+    "os": "Darwin 25.6.0",
+    "packages": {
+      "numpy": "2.5.5",
+      "prometheus-client": "0.27.0"
+    },
+    "python": "3.12.13",
+    "timestamp_utc": "2026-12-27T09:34:01Z"
+  },
+  "host": {
+    "cloud": null,
+    "governor": "unknown",
+    "kernel": "25.6.0",
+    "low_power_mode": false,
+    "pinning": "none",
+    "power": "ac",
+    "smt": "unknown",
+    "turbo": "unknown"
+  },
+  "kind": "server",
+  "load": {
+    "clients": 64,
+    "durability": "durable",
+    "latency_us": {
+      "p50": 1287426.87497288,
+      "p99": 1598057.582974434
+    },
+    "points": 1000000,
+    "points_per_request": 100,
+    "points_per_second": 5231.847686568258,
+    "seconds": 191.13706283294596,
+    "snapshot_points": 100000
+  },
+  "name": "server-sift1m",
+  "recovery": [
+    {
+      "points": 1000000,
+      "seconds": {
+        "median": 0.3329567920882255,
+        "samples": [
+          0.35069150011986494,
+          0.3329567920882255,
+          0.32882479205727577
+        ]
+      },
+      "wal_points": 0
+    },
+    {
+      "points": 1010000,
+      "seconds": {
+        "median": 2.710551124997437,
+        "samples": [
+          2.720971625065431,
+          2.710551124997437,
+          2.709907083073631
+        ]
+      },
+      "wal_points": 10000
+    },
+    {
+      "points": 1060000,
+      "seconds": {
+        "median": 11.790921333013102,
+        "samples": [
+          11.764159874990582,
+          11.801733790896833,
+          11.790921333013102
+        ]
+      },
+      "wal_points": 50000
+    },
+    {
+      "points": 1160000,
+      "seconds": {
+        "median": 23.07933295913972,
+        "samples": [
+          23.07933295913972,
+          23.047567832982168,
+          23.115070333937183
+        ]
+      },
+      "wal_points": 100000
+    }
+  ],
+  "schema_version": 2,
+  "searches": [
+    {
+      "client_cpu": 0.14849247145553837,
+      "clients": 1,
+      "ef": 64,
+      "index_us_mean": 86.67579343640007,
+      "k": 10,
+      "latency_us": {
+        "p50": 166.45807772874832,
+        "p99": 206.12520165741444
+      },
+      "qps": {
+        "median": 5966.239308990448,
+        "samples": [
+          5966.239308990448,
+          5958.8354372167,
+          5991.554464118344
+        ],
+        "spread": 0.005484028582685367
+      },
+      "recall_at_k": 0.96368
+    },
+    {
+      "client_cpu": 0.7092054236336607,
+      "clients": 64,
+      "ef": 16,
+      "index_us_mean": 46.09763201056391,
+      "k": 10,
+      "latency_us": {
+        "p50": 1751.9579268991947,
+        "p99": 6465.166807174683
+      },
+      "qps": {
+        "median": 33377.81708970549,
+        "samples": [
+          35323.192820693446,
+          33377.81708970549,
+          32791.92157788729
+        ],
+        "spread": 0.07583693193605705
+      },
+      "recall_at_k": 0.80161
+    },
+    {
+      "client_cpu": 0.7187935765601114,
+      "clients": 64,
+      "ef": 32,
+      "index_us_mean": 79.31501127482493,
+      "k": 10,
+      "latency_us": {
+        "p50": 1864.7918477654457,
+        "p99": 6058.250088244677
+      },
+      "qps": {
+        "median": 31245.482563999154,
+        "samples": [
+          31711.690069223867,
+          31245.482563999154,
+          31017.975216230592
+        ],
+        "spread": 0.02220208478369185
+      },
+      "recall_at_k": 0.90334
+    },
+    {
+      "client_cpu": 0.5709925348473401,
+      "clients": 64,
+      "ef": 64,
+      "index_us_mean": 170.27725084066745,
+      "k": 10,
+      "latency_us": {
+        "p50": 1771.9999887049198,
+        "p99": 11661.750031635165
+      },
+      "qps": {
+        "median": 28985.777391981384,
+        "samples": [
+          29479.49360388969,
+          28985.777391981384,
+          28677.2523663981
+        ],
+        "spread": 0.027677064742569896
+      },
+      "recall_at_k": 0.96368
+    },
+    {
+      "client_cpu": 0.4285358863886736,
+      "clients": 64,
+      "ef": 128,
+      "index_us_mean": 357.39291920837013,
+      "k": 10,
+      "latency_us": {
+        "p50": 791.3329172879457,
+        "p99": 57233.7091434747
+      },
+      "qps": {
+        "median": 21341.382310464258,
+        "samples": [
+          21600.113758566407,
+          21325.508769868105,
+          21341.382310464258
+        ],
+        "spread": 0.012867254084270616
+      },
+      "recall_at_k": 0.98914
+    },
+    {
+      "client_cpu": 0.2699832158603178,
+      "clients": 64,
+      "ef": 256,
+      "index_us_mean": 619.9631176027666,
+      "k": 10,
+      "latency_us": {
+        "p50": 961.4170994609594,
+        "p99": 123393.37496086955
+      },
+      "qps": {
+        "median": 14257.79817097901,
+        "samples": [
+          14257.79817097901,
+          14267.276989115553,
+          13994.156273670615
+        ],
+        "spread": 0.01915588312933628
+      },
+      "recall_at_k": 0.99749
+    }
+  ],
+  "writes": [
+    {
+      "clients": 64,
+      "durability": "durable",
+      "group_wait_ms": 0,
+      "latency_us": {
+        "p50": 8102.791151031852,
+        "p99": 11991.87501333654
+      },
+      "points_per_request": 1,
+      "points_per_second": {
+        "median": 7682.335799077558,
+        "samples": [
+          7603.567962363171,
+          8468.223904949991,
+          7682.335799077558
+        ],
+        "spread": 0.11255117781894433
+      },
+      "requests_per_sync": 52.35602094240838
+    },
+    {
+      "clients": 64,
+      "durability": "durable",
+      "group_wait_ms": 1,
+      "latency_us": {
+        "p50": 8780.125062912703,
+        "p99": 12612.540973350406
+      },
+      "points_per_request": 1,
+      "points_per_second": {
+        "median": 7223.9630058780995,
+        "samples": [
+          6861.786228937408,
+          7223.9630058780995,
+          7391.068923896961
+        ],
+        "spread": 0.07326763641077319
+      },
+      "requests_per_sync": 60.42296072507553
+    },
+    {
+      "clients": 64,
+      "durability": "durable",
+      "group_wait_ms": 2,
+      "latency_us": {
+        "p50": 9971.000021323562,
+        "p99": 14985.00001616776
+      },
+      "points_per_request": 1,
+      "points_per_second": {
+        "median": 6453.750187414595,
+        "samples": [
+          6453.750187414595,
+          6321.360673140305,
+          6482.357575201177
+        ],
+        "spread": 0.02494625564758149
+      },
+      "requests_per_sync": 62.30529595015577
+    },
+    {
+      "clients": 64,
+      "durability": "durable",
+      "group_wait_ms": 5,
+      "latency_us": {
+        "p50": 13823.792105540633,
+        "p99": 17846.375005319715
+      },
+      "points_per_request": 1,
+      "points_per_second": {
+        "median": 4697.0750155405785,
+        "samples": [
+          4703.076229788932,
+          4682.763275268478,
+          4697.0750155405785
+        ],
+        "spread": 0.004324596574090889
+      },
+      "requests_per_sync": 63.09148264984227
+    },
+    {
+      "clients": 64,
+      "durability": "fast",
+      "group_wait_ms": 0,
+      "latency_us": {
+        "p50": 4114.707931876183,
+        "p99": 7311.917142942548
+      },
+      "points_per_request": 1,
+      "points_per_second": {
+        "median": 15479.178782940457,
+        "samples": [
+          15224.697990616989,
+          15483.926908236666,
+          15479.178782940457
+        ],
+        "spread": 0.016746942538409887
+      },
+      "requests_per_sync": 20000.0
+    },
+    {
+      "clients": 64,
+      "durability": "durable",
+      "group_wait_ms": 0,
+      "latency_us": {
+        "p50": 360444.45913285017,
+        "p99": 443056.2499910593
+      },
+      "points_per_request": 100,
+      "points_per_second": {
+        "median": 16136.95703760009,
+        "samples": [
+          16194.989291547392,
+          16136.95703760009,
+          16000.118399542529
+        ],
+        "spread": 0.012076061896353938
+      },
+      "requests_per_sync": 25.0
+    },
+    {
+      "clients": 64,
+      "durability": "fast",
+      "group_wait_ms": 0,
+      "latency_us": {
+        "p50": 353657.0421420038,
+        "p99": 437658.79212878644
+      },
+      "points_per_request": 100,
+      "points_per_second": {
+        "median": 16502.034803794104,
+        "samples": [
+          16502.034803794104,
+          16663.520846086063,
+          16404.682181282595
+        ],
+        "spread": 0.01568525747769947
+      },
+      "requests_per_sync": 200.0
+    }
+  ]
+}

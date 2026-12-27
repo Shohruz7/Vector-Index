@@ -28,8 +28,8 @@ def session(instance_type: str, *, drift: bool = False, dirty: bool = False) -> 
     doc["host"]["cloud"] = {
         "provider": "aws",
         "instance_type": instance_type,
-        "region": "us-east-1",
-        "availability_zone": "us-east-1a",
+        "region": "us-east-2",
+        "availability_zone": "us-east-2a",
         "ami_id": "ami-test",
     }
     doc["session"]["drift"]["flagged"] = drift
@@ -42,6 +42,12 @@ def extras(instance_type: str, *, drift: bool = False) -> str:
     doc["drift"] = source["session"]["drift"]
     for run in doc["runs"]:
         run["env"] |= {k: doc["env"][k] for k in ("git_commit", "git_dirty")}
+    return json.dumps(doc)
+
+
+def server(instance_type: str) -> str:
+    source = json.loads(session(instance_type))
+    doc = test_schema.server() | {k: source[k] for k in ("env", "host")}
     return json.dumps(doc)
 
 
@@ -62,7 +68,7 @@ class Fake:
         self.machines = {X86: "ok", ARM: "ok"}
         self.git = {"status": "", "rev-parse": COMMIT, "fetch": "", "branch": "origin/x"}
         self.quota = 32.0
-        self.zones = ["us-east-1b", "us-east-1a"]
+        self.zones = ["us-east-2b", "us-east-2a"]
         self.grid_ok = True
         self.grid_committed = True
         self.digests: dict[str, str] = {}
@@ -171,6 +177,11 @@ class Fake:
         prefix = f"s3://bucket/results/{run_id}/{label}/"
         if ending not in ("gone", "busy", "silent-stuck"):
             status = {"exit_code": 0, "result": NAME, "kept": False}
+            if parameters.get("grid") == ["server"]:
+                status["result"] = "server-siftsmall-20270105-aaaaaaa.json"
+                self.s3[prefix + status["result"]] = server(label)
+                self.s3[prefix + "status.json"] = json.dumps(status)
+                return 0, json.dumps({"Command": {"CommandId": f"cmd-{label}"}}), ""
             if parameters.get("grid") == ["extras"]:
                 status["result"] = "extras-siftsmall-20270105-aaaaaaa.json"
                 self.s3[prefix + status["result"]] = extras(label, drift=ending == "drift")
@@ -270,7 +281,7 @@ def test_success_publishes_both_files_unchanged_and_destroys(h: Harness) -> None
     assert h.destroyed() and h.fake.stack is None
     assert h.fake.ran("s3", "cp", "s3://bucket/datasets/siftsmall.tar.gz")
     deploy = next(c for c in h.fake.calls if "deploy" in c)
-    assert "--exclusively" in deploy and "az=us-east-1a" in deploy and "maxHours=14" in deploy
+    assert "--exclusively" in deploy and "az=us-east-2a" in deploy and "maxHours=14" in deploy
     destroy = next(c for c in h.fake.calls if "destroy" in c)
     assert "--exclusively" in destroy
 
@@ -289,6 +300,13 @@ def test_extras_are_not_a_grid(h: Harness) -> None:
         f"extras-siftsmall-{X86}-20270105-aaaaaaa.json",
     ]
     assert h.fake.ran("cat-file", "HEAD:bench/extras.py")
+
+
+def test_the_server_benchmark_is_not_a_grid(h: Harness) -> None:
+    h.fake.grid_ok = False
+    assert h.run("--grid", "server") == 0, h.messages
+    assert len(h.published()) == 2 and h.published()[0].startswith("server-siftsmall-")
+    assert h.fake.ran("cat-file", "HEAD:bench/server.py")
 
 
 def _corrupt(h: Harness) -> None:
@@ -327,7 +345,7 @@ def test_bad_arguments_are_refused(h: Harness) -> None:
 def test_dry_run_calls_neither_aws_nor_cdk(h: Harness) -> None:
     assert h.run("--dry-run") == 0
     assert not [c for c in h.fake.calls if c[0] in ("aws", "npx")]
-    assert h.said("$9.06")  # (0.357 + 0.290) * 14
+    assert h.said("$9.04")  # (0.357 + 0.289) * 14
 
 
 @pytest.mark.parametrize("answer", ["", "y", "no"])
@@ -445,7 +463,7 @@ def test_the_command_output_is_kept_for_a_failed_machine(h: Harness) -> None:
 
 def test_lost_contact_before_any_command_tears_down(h: Harness) -> None:
     h.fake.poll_errors = ["ExpiredToken: expired"]
-    h.cloud.check_aws = lambda: ("bucket", "us-east-1a")
+    h.cloud.check_aws = lambda: ("bucket", "us-east-2a")
     for name in ("siftsmall.tar.gz",):
         h.fake.s3[f"s3://bucket/datasets/{name}"] = "old"
     assert h.run() == 4

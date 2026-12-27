@@ -14,6 +14,18 @@ FetchContent_Declare(nlohmann_json
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# cpp-httplib: the HTTP server (ADR 0016, which compares Drogon, Boost.Beast and gRPC). One header.
+# Its own CMake would look for OpenSSL and compression libraries, so it isn't run (SOURCE_SUBDIR).
+# It has had many security fixes: check its advisories before each release and when changing the pin.
+if(VINDEX_BUILD_SERVER)
+  FetchContent_Declare(httplib
+    GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+    GIT_TAG        573302761d94ac186b892938e112fec4e337f6da  # v0.72.0
+    SOURCE_SUBDIR  not-used
+  )
+  FetchContent_MakeAvailable(httplib)
+endif()
+
 if(NOT VINDEX_BUILD_TESTS)
   return()
 endif()

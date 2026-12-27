@@ -45,7 +45,12 @@ class FlatLinkStore {
   /// Precondition: no list links to id yet.
   void add_node(std::uint32_t id, std::size_t level) {
     assert(id < upper_.size());
-    upper_[id] = level == 0 ? nullptr : std::make_unique<std::vector<Word>>(level * (1 + m_));
+    auto block = level == 0 ? nullptr : std::make_unique<std::vector<Word>>(level * (1 + m_));
+    if (block || upper_[id]) {
+      upper_bytes_->fetch_add(bytes_of(block.get()) - bytes_of(upper_[id].get()),
+                              std::memory_order_relaxed);  // wraps around if it shrinks: fine
+    }
+    upper_[id] = std::move(block);
     words_of(id, 0)[0].store(0, std::memory_order_relaxed);
   }
 
@@ -81,18 +86,19 @@ class FlatLinkStore {
   }
 
   /// Heap bytes held: the layer-0 block array and the pointer table (paid for the full capacity up
-  /// front), and every upper-layer block. Allocator overhead not included.
+  /// front), and every upper-layer block. Allocator overhead not included. O(1), and safe during
+  /// inserts.
   [[nodiscard]] std::size_t memory_bytes() const noexcept {
-    std::size_t bytes =
-        (layer0_.capacity() * sizeof(Word)) + (upper_.capacity() * sizeof(upper_[0]));
-    for (const auto& block : upper_) {
-      bytes += block ? sizeof(std::vector<Word>) + (block->capacity() * sizeof(Word)) : 0;
-    }
-    return bytes;
+    return (layer0_.capacity() * sizeof(Word)) + (upper_.capacity() * sizeof(upper_[0])) +
+           upper_bytes_->load(std::memory_order_relaxed);
   }
 
  private:
   using Word = std::atomic<std::uint32_t>;
+
+  static std::size_t bytes_of(const std::vector<Word>* block) noexcept {
+    return block == nullptr ? 0 : sizeof(std::vector<Word>) + (block->capacity() * sizeof(Word));
+  }
 
   // [count][max_degree x id]
   [[nodiscard]] std::span<const Word> words_of(std::uint32_t id, std::size_t level) const {
@@ -114,6 +120,9 @@ class FlatLinkStore {
   std::size_t m0_;
   std::vector<Word> layer0_;                               // capacity x (1 + M0)
   std::vector<std::unique_ptr<std::vector<Word>>> upper_;  // id -> level x (1 + M), or null
+  // Of all blocks in upper_. On the heap, so that the store stays movable.
+  std::unique_ptr<std::atomic<std::size_t>> upper_bytes_ =
+      std::make_unique<std::atomic<std::size_t>>();
 };
 
 /// The straightforward layout, kept as the M4 "before" row: one growable vector per node per

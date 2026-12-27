@@ -1,6 +1,6 @@
 # M11a: what was built (durable collections)
 
-Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-plan.md` · ADR 0015 · status: **done on the branch**, except the SIFT1M start-up run. Faster opening of a saved index replaces the mapped links (ADR 0007, amendment 2).
+Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-plan.md` · ADR 0015 · status: **merged** (2026-12-26, PR #25). Faster opening of a saved index replaces the mapped links (ADR 0007, amendment 2).
 
 ## The pieces
 | Piece | Where | What it does |
@@ -33,6 +33,42 @@ Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-pl
 | Links: the same files are refused | `BadStructure.*`, `LinkChecks.AgreeWithAPlainCheckerOnRandomDamage` |
 | Every CRC version gives the same result | `Crc32cKernels.*` |
 | 10 minutes of fuzzing the index file | [results](results.md) |
-| SIFT1M start-up run | **open**: needs a quiet machine and a `sudo` password |
-| Callgrind gate | **open** until the push; the search code is unchanged |
-| `make lint` and `make test` **in CI** | **open** until the push |
+| SIFT1M start-up run | 0.578 s before, 0.408 s after; [results](results.md) |
+| Callgrind gate | passes in CI (PR #25); the search code is unchanged |
+| `make lint` and `make test` in CI | pass (PR #25) |
+
+# M11b: what was built (HTTP server)
+
+Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **code complete, not merged.** The CI run and everything on AWS are still to come.
+
+## The pieces
+| Piece | Where | What it does |
+|---|---|---|
+| Requests and answers | `server/api.*` | JSON parsing, limits, names, the error table |
+| Settings | `server/settings.*` | `VINDEX_*` variables and the two tokens |
+| Collections | `server/collections.*` | All collections of a data directory, and the memory limit |
+| Service, HTTP | `server/service.*`, `http_server.*`, `main.cpp` | Endpoints, cpp-httplib, signals, the `restore` command |
+| Metrics, logs | `server/metrics.*` | Prometheus text and JSON lines |
+| Copies in S3 | `server/uploader.*`, `src/persist/process.*` | Uploads each snapshot with the `aws` command, with retries |
+| Image | `Dockerfile`, `scripts/smoke_image.sh`, `release.yml` | x86-64 and ARM, not root |
+| Benchmark | `bench/server.py` | Writes, searches with 64 clients, recovery |
+| AWS | `infra/lib/server-stack.ts`, `infra/scripts/check*` | One small machine without inbound ports, and its checks |
+
+## Acceptance criteria
+| Criterion (`docs/tasks/M11.md`, M11b) | How it is met |
+|---|---|
+| Every endpoint and error status over a socket | `HttpServerTest.EveryEndpointWorks`, `ErrorsHaveTheirStatusAndCode`, `DuringACompaction*`, `StorageErrors*`; `ServerProcessTest.ADamagedCollection*`. 500 `internal` has no request that causes it, so `UnexpectedErrorsGoToTheLogOnly` calls the handler |
+| Tokens | `HttpServerTest.TokensAreCheckedFirst`, `Tokens.*` |
+| Names | `ApiNames.*`, `HttpServerTest.ErrorsHaveTheirStatusAndCode` |
+| Limits, memory before allocation | `ApiPoints.LimitsTheBatch`, `ApiSearch.LimitsKAndEf`, `CollectionsTest.LimitsMemoryBeforeAnythingIsCreated` |
+| Bad JSON and values | `ApiBody.*`, `ApiPoints.*`, `ApiSearch.*`; ten minutes of fuzzing |
+| Filters match the library | `HttpServerTest.FilteredSearchesMatchTheLibrary` |
+| Searches during a compaction | `HttpServerTest.DuringACompactionOnlyWritesAreRefused` |
+| Metrics | `HttpServerTest.MetricsCountWhatHappened`; `bench/server.py` reads them with Prometheus' own parser |
+| `SIGTERM` | `ServerProcessTest.FinishesARunningRequestBeforeItStops`, `StopsCleanlyAndKeepsItsData` |
+| 200 kills over HTTP | `ServerProcessTest.AKillLosesNoAcknowledgedWrite`; [results](results.md). The nightly job is set up and starts after the merge |
+| Tokens not in logs | `HttpServerTest.TokensAndBodiesAreNotLogged`, `Settings.NeverQuotesAToken` |
+| Uploads, restore | `UploaderTest.*`, `ServerProcessTest.Uploads*` |
+| Image | the ARM image is built and passes the smoke test on the Mac; both architectures in CI: open |
+| Local benchmark | [results](results.md) |
+| AWS, CI | open |

@@ -102,7 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load vindex-fuzz-wal
+      - run: cmake --preset fuzz && cmake --build --preset fuzz --target vindex-fuzz-load vindex-fuzz-wal vindex-fuzz-request
       - name: Fuzz Index::load for 1 minute under ASan + UBSan
         run: |
           mkdir corpus && cp tests/data/*.vidx corpus/
@@ -111,6 +111,10 @@ jobs:
         run: |
           mkdir wal_corpus && cp fuzz/wal_seeds/*.log wal_corpus/
           build/fuzz/vindex-fuzz-wal -max_total_time=60 -max_len=4096 wal_corpus
+      - name: Fuzz the readers of request bodies for one minute
+        run: |
+          mkdir request_corpus && cp fuzz/request_seeds/*.json request_corpus/
+          build/fuzz/vindex-fuzz-request -max_total_time=60 -max_len=4096 request_corpus
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -281,6 +285,7 @@ jobs:
           }
           run siftsmall-smoke "$RUNNER_TEMP/bench" || [ $? -eq 3 ]
           run extras "$RUNNER_TEMP/bench-extras" || [ $? -eq 3 ]
+          run server "$RUNNER_TEMP/bench-server" || [ $? -eq 3 ]
       - name: Check what it uploaded
         working-directory: bench
         run: |
@@ -301,11 +306,23 @@ jobs:
 
           extras = result("extras", (0, 3))
           assert [r["config"]["build_threads"] for r in extras["runs"]] == [1, 2, 4, 8, 1]
+          server = result("server", (0, 3))
+          best = max(s["recall_at_k"] for s in server["searches"])
+          assert best > 0.99, best
           doc = result("siftsmall-smoke", (0, 3))
           compilers = {r["producer_env"]["compiler"] for r in doc["runs"]
                        if r["library"]["name"] == "vindex"}
           assert compilers and all(c.startswith("clang") for c in compilers), compilers
           PY
+      # ADR 0017: the check that runs on the deployed machine, against the server just built.
+      - name: Check a local server as if it were deployed
+        working-directory: bench
+        env:
+          VINDEX_SERVER: ${{ runner.temp }}/bench-server/repo/build/release/vindex-server
+          VINDEX_SIFTSMALL: ${{ runner.temp }}/bench-server/repo/data/siftsmall
+        run: |
+          uv run pytest -q -rs tests/test_check_server.py | tee "$RUNNER_TEMP/check.log"
+          grep -E "^[0-9]+ passed in" "$RUNNER_TEMP/check.log" # none skipped
       - name: Check that the installed AWS CLI runs
         run: '"$RUNNER_TEMP/bench/bin/aws" --version'
       # ADR 0014: clang builds hnswlib too, not only vindex.
@@ -318,7 +335,9 @@ jobs:
           done
       - name: Log
         if: always()
-        run: sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" || true
+        run: |
+          sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" \
+            "$RUNNER_TEMP/bench-server/run.log" || true
 
   infra:
     runs-on: ubuntu-latest

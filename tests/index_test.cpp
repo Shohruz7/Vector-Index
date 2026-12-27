@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "index_core.hpp"
 #include "index_internal.hpp"
 #include "vindex/brute_force.hpp"
 #include "vindex/error.hpp"
@@ -259,6 +260,7 @@ TEST(IndexStats, EmptyIndex) {
   EXPECT_EQ(s.top_level, 0U);
   EXPECT_EQ(s.parent_fallbacks, 0U);
   EXPECT_TRUE(s.level_counts.empty());
+  EXPECT_EQ(s.mean_degree, 0);
 }
 
 TEST(IndexStats, MatchesTheGraph) {
@@ -293,6 +295,40 @@ TEST(IndexStats, MatchesTheGraph) {
   }
   EXPECT_EQ(total, s.size);
   EXPECT_GE(s.level_counts.back(), 1U);  // the top level holds the entry point
+  std::size_t links = 0;
+  for (std::uint32_t id = 0; id < 400; ++id) {
+    links += g.neighbors(id, 0).size();
+  }
+  EXPECT_GT(s.mean_degree, 1);
+  EXPECT_DOUBLE_EQ(s.mean_degree, static_cast<double>(links) / 400);
+}
+
+TEST(PlannedMemory, MatchesAFullIndex) {
+  for (const std::size_t dims : {std::size_t{1}, std::size_t{16}, std::size_t{17}}) {
+    for (const std::size_t m : {std::size_t{2}, std::size_t{16}}) {
+      IndexParams p = small(dims, 2000);
+      p.m = m;
+      const vindex::IndexMemory planned = vindex::detail::planned_memory(p);
+      Index index(p);
+      for (std::size_t i = 0; i < p.capacity; ++i) {
+        index.add(std::vector<float>(dims, static_cast<float>(i)), i);
+      }
+      const vindex::IndexMemory real = index.memory();
+      EXPECT_EQ(planned.f32_heap_bytes, real.f32_heap_bytes);
+      // Not exact: the upper layers are random.
+      EXPECT_NEAR(static_cast<double>(planned.link_bytes), static_cast<double>(real.link_bytes),
+                  0.05 * static_cast<double>(real.link_bytes))
+          << "dims " << dims << ", m " << m;
+    }
+  }
+}
+
+TEST(PlannedMemory, HugeParametersDoNotWrapAround) {
+  IndexParams p = small(std::size_t{1} << 62U, std::size_t{1} << 31U);
+  p.m = std::size_t{1} << 29U;
+  const vindex::IndexMemory planned = vindex::detail::planned_memory(p);
+  EXPECT_EQ(planned.f32_heap_bytes, std::numeric_limits<std::size_t>::max());
+  EXPECT_GT(planned.link_bytes, std::size_t{1} << 60U);
 }
 
 TEST(IndexStats, CountsParentFallbacks) {

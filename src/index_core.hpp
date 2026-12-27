@@ -51,6 +51,11 @@ namespace detail {
 /// Throws InvalidArgument (naming the field) if a parameter is out of range; returns a copy of p.
 [[nodiscard]] IndexParams validated(const IndexParams& p);
 
+/// What Index::memory() reports for an f32 index with these valid parameters once it is full,
+/// without allocating it. The upper layers are drawn at random, so their part is the expected one.
+/// SIZE_MAX stands for sizes that don't fit.
+[[nodiscard]] IndexMemory planned_memory(const IndexParams& p);
+
 /// Throws InvalidArgument on a dims mismatch, a non-finite value, or a squared norm above
 /// FLT_MAX / 4 (distances could overflow). `what` prefixes the message.
 void check_vector(std::span<const float> v, std::size_t dims, const char* what);
@@ -337,8 +342,8 @@ class IndexCore {
     persist::write_index(path, image, ops);
   }
 
+  /// Without the gate, which save() and copy_live_to() hold for as long as they run.
   [[nodiscard]] IndexMemory memory() const {
-    const std::scoped_lock gate(writer_gate_);  // the lists must not grow while they are counted
     IndexMemory m;
     m.f32_heap_bytes = vectors_.data().size_bytes();
     m.link_bytes = graph_.links_bytes();
@@ -365,14 +370,19 @@ class IndexCore {
   [[nodiscard]] IndexStats stats() const {
     IndexStats out;
     out.parent_fallbacks = graph_.parent_fallbacks();
+    std::size_t vectors = 0;
+    std::size_t links = 0;
     for (std::uint32_t id = 0; id < graph_.ids_end(); ++id) {
       if (graph_.linked(id)) {
         out.level_counts.resize(std::max(out.level_counts.size(), graph_.level(id) + 1), 0);
         ++out.level_counts[graph_.level(id)];
         out.size += is_removed(id) ? 0U : 1U;
+        ++vectors;
+        links += graph_.neighbors(id, 0).size();
       }
     }
     out.top_level = out.level_counts.empty() ? 0 : out.level_counts.size() - 1;
+    out.mean_degree = vectors == 0 ? 0 : static_cast<double>(links) / static_cast<double>(vectors);
     return out;
   }
 
@@ -741,8 +751,8 @@ class IndexCore {
   std::vector<std::uint64_t> labels_;  // node id -> label; a removed vector keeps its old one
   std::vector<std::atomic<std::uint64_t>> dead_;  // one bit per node id: removed (ADR 0005)
   std::atomic<std::size_t> removed_ = 0;          // bits set in dead_
-  // Shared by add() and remove(); exclusive for the rest: add_batch(), quantize(), save(),
-  // copy_live_to() and memory().
+  // Shared by add() and remove(); exclusive for the rest: add_batch(), quantize(), save()
+  // and copy_live_to().
   mutable std::shared_mutex writer_gate_;
   std::mutex admission_;  // guards the next two, graph_.admit() and writes to dead_
   std::unordered_map<std::uint64_t, std::uint32_t> label_to_id_;

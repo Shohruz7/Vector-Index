@@ -136,6 +136,10 @@ TEST(LinkStoreMemory, FlatIsTheBlockArrayPlusUpperLists) {
   EXPECT_EQ(s.memory_bytes(), fixed + upper);
   s.set_neighbors(1, 1, Ids{0, 2});
   EXPECT_EQ(s.memory_bytes(), fixed + upper);
+  s.add_node(1, 1);  // again, after a failed insert: the old block is gone
+  EXPECT_EQ(s.memory_bytes(), fixed + sizeof(Ids) + (3 * sizeof(std::uint32_t)));
+  s.add_node(1, 0);
+  EXPECT_EQ(s.memory_bytes(), fixed);
 }
 
 TEST(LinkStoreMemory, NestedIsEveryPerNodeList) {

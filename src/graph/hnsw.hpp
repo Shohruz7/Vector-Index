@@ -369,7 +369,7 @@ class HnswGraph {
   [[nodiscard]] std::size_t parent_fallbacks() const noexcept {
     return shared_->parent_fallbacks.load(std::memory_order_relaxed);
   }
-  /// Heap bytes held by the neighbour lists (LinkStore::memory_bytes). O(size()).
+  /// Heap bytes held by the neighbour lists (LinkStore::memory_bytes).
   [[nodiscard]] std::size_t links_bytes() const noexcept { return links_.memory_bytes(); }
 
   /// Levels are stored as uint8. Unreachable in practice: U has 53 bits, so the largest level

@@ -36,7 +36,7 @@ The main choice is what survives a run and who is responsible for stopping the m
 ## Decision
 **Option 2**, accepted by the human on 2026-12-23. A run lasts longer than anyone will watch it, so safety can't depend on the laptop, and results must outlive the machines.
 
-**Stacks** (region us-east-1)
+**Stacks** (region us-east-2, see amendment 2)
 - `BenchBaseStack`, kept: the bucket and the budget.
   - The bucket is private and has the prefixes `datasets/` and `results/`. Raw results and logs expire after 90 days, because the committed copy is the record.
   - The budget is $30 per month for the project, with alerts at 50, 80 and 100% through one SNS topic to email. That is room for two full sessions and some small ones.
@@ -72,6 +72,7 @@ M12a also updates SPEC §8.1: two stacks, and about $10 per full session.
    - **`collect` destroys a stack only when its instance ids match the run's.** Otherwise it only downloads.
    - **The sweep stops 30 minutes before the cap**, so the logs are uploaded by a machine that is still up.
    - **The cap is re-armed on every boot**, because a scheduled `shutdown` is lost on reboot.
+2. **Region us-east-2 instead of us-east-1** (2026-12-26, approved by the human). The account's organization denies EC2, CloudFormation and SSM in us-east-1, and the vCPU quota there is 5. In us-east-2 they are allowed, the quota is 16, all three zones offer both machine types, and the prices are the same or lower. Nothing had been deployed. Another project of the human uses the same region and quota, so check what is running before each session.
 
 ## Consequences
 - Easier:

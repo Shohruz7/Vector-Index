@@ -6,7 +6,7 @@ from numbers import Real
 
 SCHEMA_VERSION = 2  # what new producers write; v1 files stay valid
 SUPPORTED_VERSIONS = (1, 2)
-KINDS = ("run", "session", "kernels", "extras", "startup")
+KINDS = ("run", "session", "kernels", "extras", "startup", "server")
 
 
 class SchemaError(ValueError):
@@ -332,6 +332,64 @@ def _startup_problems(c: _Checker, doc: dict) -> None:
         _same_commit(c, doc, run.get("env"), where)
 
 
+def _server_problems(c: _Checker, doc: dict) -> None:
+    """The HTTP server (M11b, bench/server.py)."""
+    positive = lambda x: _num(x) and x > 0
+    c.need(doc, "name", _str, "$")
+    c.dataset(doc, "$")
+    c.env(doc, "$")
+    _host_problems(c, doc)
+    _drift_problems(c, doc, "$")
+    c.need(doc, "config", _obj, "$")
+    c.need(doc, "ceiling", lambda x: _obj(x) and x and all(map(positive, x.values())), "$")
+    load = c.need(doc, "load", _obj, "$")
+    if isinstance(load, dict):
+        c.need(load, "points_per_second", positive, "$.load")
+        c.need(load, "snapshot_points", positive, "$.load")
+        c.latency(load, "$.load")
+
+    def rows(key: str) -> list[tuple[str, dict]]:
+        found = c.need(
+            doc,
+            key,
+            lambda x: isinstance(x, list) and x and all(isinstance(r, dict) for r in x),
+            "$",
+        )
+        return [
+            (f"$.{key}[{i}]", r)
+            for i, r in enumerate(found if isinstance(found, list) else [])
+            if isinstance(r, dict)
+        ]
+
+    def sampled(row: dict, key: str, where: str) -> None:
+        value = c.need(row, key, _obj, where)
+        if isinstance(value, dict):
+            c.need(value, "median", positive, f"{where}.{key}")
+            c.need(value, "samples", _positive_list, f"{where}.{key}")
+
+    for where, row in rows("writes"):
+        c.need(row, "durability", lambda x: x in ("durable", "fast"), where)
+        c.need(row, "group_wait_ms", lambda x: _int(x) and x >= 0, where)
+        for key in ("points_per_request", "clients"):
+            c.need(row, key, lambda x: _int(x) and x > 0, where)
+        sampled(row, "points_per_second", where)
+        c.latency(row, where)
+    for where, row in rows("searches"):
+        for key in ("clients", "ef", "k"):
+            c.need(row, key, lambda x: _int(x) and x > 0, where)
+        if "searches_at_once" in row:  # not in the first two files
+            c.need(row, "searches_at_once", lambda x: _int(x) and x > 0, where)
+        c.need(row, "recall_at_k", _fraction, where)
+        for key in ("index_us_mean", "client_cpu"):
+            c.need(row, key, positive, where)
+        sampled(row, "qps", where)
+        c.latency(row, where)
+    for where, row in rows("recovery"):
+        c.need(row, "wal_points", lambda x: _int(x) and x >= 0, where)
+        c.need(row, "points", lambda x: _int(x) and x > 0, where)
+        sampled(row, "seconds", where)
+
+
 def _session_problems(c: _Checker, doc: dict) -> None:
     c.need(doc, "name", _str, "$")
     c.dataset(doc, "$")
@@ -398,6 +456,8 @@ def problems(doc: object) -> list[str]:
         return c.errs
     if kind == "extras":
         _extras_problems(c, doc)
+    elif kind == "server":
+        _server_problems(c, doc)
     elif kind == "startup":
         _startup_problems(c, doc)
     elif kind == "run":

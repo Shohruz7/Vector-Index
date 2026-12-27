@@ -176,7 +176,7 @@ Version 2 (M9) adds a tombstone bitset (M9a) and tags (M9b).
 - **Version policy:** a newer reader reads older formats; a writer always writes the current format; a reader rejects newer versions and unknown sections.
 
 ### 6.8 Server mode (`server/`)
-- **API:** HTTP/JSON first (cpp-httplib or Drogon; ADR 0016 decides); gRPC (grpc++) is a stretch goal. Endpoints:
+- **API:** HTTP/JSON with cpp-httplib; ADR 0016 has the request and answer formats, status codes and limits. gRPC (grpc++) is a stretch goal. Endpoints:
   - `PUT /collections/{name}` (dims, metric, M, ef_construction, capacity); f32 only, because a quantized index is read-only
   - `POST /collections/{name}/points` (upsert batch: id, vector, tags)
   - `POST /collections/{name}/search` (vector, k, ef, filter)
@@ -185,10 +185,10 @@ Version 2 (M9) adds a tombstone bitset (M9a) and tags (M9b).
   - `GET /health`, `GET /metrics`
 - **Durability** (ADR 0015 has the exact bytes and rules):
   - **WAL:** an append-only log with one record per upsert or delete request (length, LSN, type, payload, CRC-32C), in segment files. Group commit: requests that arrive while one group is written share the next sync; an optional wait makes groups larger. In `durable` mode the ack is returned after the sync and after the write is applied. In `fast` mode it doesn't wait for the sync, which runs at least every second (configurable): a killed process loses nothing, a power cut may.
-  - **Snapshots:** `save` of the index file on request and after a set number of logged points (default 100,000). The two newest are kept, and the WAL back to the older one. Optional upload to **S3** (multipart, with a checksum).
+  - **Snapshots:** `save` of the index file on request and after a set number of logged points (default 100,000). The two newest are kept, and the WAL back to the older one. Optional upload of each new snapshot to **S3** (multipart, with a checksum, through the `aws` CLI). `vindex-server restore <file> <name>` makes a collection from a copy.
   - **Recovery:** load the newest valid snapshot, then replay the WAL records after its LSN. A bad record at the very end is a torn write and is dropped; a bad record anywhere else makes the collection refuse to open.
 - **Crash tests:** a harness spawns the server, drives writes, sends `SIGKILL` at random points (including mid-snapshot and mid-WAL-append), restarts, and verifies every acknowledged write is present (durable mode) and the index loads and passes recall checks. 200 iterations in a nightly CI job.
-- **Auth:** a static bearer token from env; read-only and read-write tokens.
+- **Auth:** static bearer tokens from env, one read-only and one read-write; both are required. No TLS: the server listens on localhost unless told otherwise, and needs a TLS proxy in front anywhere else.
 - **Metrics:** `vindex_search_seconds` (histogram), `vindex_search_visited_nodes`, `vindex_upsert_total`, `vindex_wal_fsync_seconds`, `vindex_snapshot_seconds`, `vindex_points`, `vindex_tombstone_ratio`, `vindex_memory_bytes{kind}`.
 
 ### 6.9 Python bindings (`python/`)
@@ -233,8 +233,9 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 - **Host hygiene:** a dedicated instance type (no burstable t-class), CPU model and governor recorded, `taskset` pinning for single-thread runs, and an idle system otherwise. Disable turbo where possible, or report that it's on.
 
 ### 8.2 Server deployment (demo, optional)
-- A single t4g.small running the server container, with an EBS gp3 volume for WAL and snapshots and nightly snapshot upload to S3 (lifecycle: keep 7).
-- CDK `ServerStack`; SSM-only access; CloudWatch alarms on disk, memory and 5xx.
+- A single t4g.small running the server container, with an EBS gp3 volume for WAL and snapshots. Each snapshot is uploaded to S3 and expires there after 7 days.
+- CDK `ServerStack`; SSM-only access, no inbound rule; it ends itself after 24 hours at the latest. No CloudWatch alarms: it lives for hours (ADR 0017).
+- Speed is measured on `BenchStack`'s machines, not here (ADR 0017).
 
 ### 8.3 CI/CD
 - `ci.yml` (PR): clang-format check, clang-tidy (warnings as errors), build with `-Wall -Wextra -Wpedantic -Werror`, tests under **ASan + UBSan** on **ubuntu x86 and ubuntu arm64 runners** (exercises both SIMD paths), a Release build + tests (catches optimiser-only bugs), recall regression on siftsmall (min recall@10 at fixed ef).
@@ -251,7 +252,7 @@ BenchStack (ephemeral; `make bench-up` / `make bench-down`)
 ---
 
 ## 10. Security (server)
-- Bearer tokens; request size limits; a limit on `k` and `ef` per request (prevents expensive queries); collection name validation (no path traversal into the data dir); snapshot paths are never user-controlled.
+- Bearer tokens; request size limits; a limit on `k` and `ef` per request (prevents expensive queries); collection name validation (no path traversal into the data dir); a limit on the memory a new collection may reserve; snapshot paths are never user-controlled. Values in ADR 0016.
 
 ---
 
@@ -362,7 +363,7 @@ Local-machine numbers are fine for Tier 1 as long as the CPU model is recorded. 
 6. Filtered search planner and thresholds
 7. On-disk format and versioning policy
 8. WAL durability modes, group commit, snapshots and recovery (written as ADR 0015)
-9. Server protocol: HTTP/JSON first vs. gRPC (to be written as ADR 0016)
+9. Server protocol: HTTP/JSON first vs. gRPC (written as ADR 0016)
 10. Benchmark methodology: why equal-recall comparison, why single-thread headline
 11. C++ conventions: error handling (exceptions vs. `std::expected`-style results at API boundaries), ownership (no raw `new`/`delete`; RAII everywhere), and where raw pointers are allowed
 12. Guaranteed layer-0 reachability (protected spanning tree vs. accepting orphans as hnswlib does)

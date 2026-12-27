@@ -1,6 +1,8 @@
 # Python wheels (SPEC §8.3, ADR 0013): one stable-ABI wheel per platform. A v* tag publishes them
 # as a GitHub release; a manual run, or a pull request that changes what goes into them, only
-# builds and tests them. The server image part arrives with M11.
+# builds and tests them.
+# Server image (ADR 0016): built and tested the same way. A v* tag or a manual run pushes it to
+# GitHub's registry; ADR 0017 deploys it by the digest in the run's summary.
 name: release
 on:
   push:
@@ -12,6 +14,10 @@ on:
       - python/**
       - src/**
       - include/**
+      - server/**
+      - Dockerfile
+      - .dockerignore
+      - scripts/smoke_image.sh
       - CMakeLists.txt
       - cmake/**
       - LICENSE
@@ -52,6 +58,32 @@ jobs:
           name: wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
           if-no-files-found: error
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # each architecture on its own machine: no emulation
+          - { os: ubuntu-latest, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/shohruz7/vector-index-server:${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t "$IMAGE" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" .
+      - run: scripts/smoke_image.sh "$IMAGE"
+      - name: Push what was tested
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          docker push "$IMAGE"
+          docker inspect -f '{{index .RepoDigests 0}}' "$IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: wheels

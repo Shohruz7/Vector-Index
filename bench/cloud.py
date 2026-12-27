@@ -28,17 +28,18 @@ from pathlib import Path
 import schema
 
 REPO = Path(__file__).resolve().parent.parent
-REGION = "us-east-1"
-# (stack output with the instance id, instance type, on-demand USD per hour). Prices: us-east-1,
-# Linux, from third-party price pages on 2026-12-23; check AWS's own page before relying on them.
-MACHINES = (("X86InstanceId", "c7i.2xlarge", 0.357), ("ArmInstanceId", "c7g.2xlarge", 0.290))
-EXTRAS = "extras"  # not a grid: the machines run bench/extras.py (int8, build scaling)
+REGION = "us-east-2"
+# (stack output with the instance id, instance type, on-demand USD per hour). Prices: us-east-2,
+# Linux, from AWS's price list on 2026-12-26.
+MACHINES = (("X86InstanceId", "c7i.2xlarge", 0.357), ("ArmInstanceId", "c7g.2xlarge", 0.289))
+# Not grids: the machines run these scripts (int8 and build scaling; the HTTP server).
+JOBS = {"extras": "extras.py", "server": "server.py"}
 ARCHIVES = {"siftsmall": ("siftsmall.tar.gz",), "sift1m": ("siftsmall.tar.gz", "sift.tar.gz")}
 VCPU_QUOTA_CODE = "L-1216C47A"  # Running on-demand standard instances
 VCPUS_NEEDED = 16
 MAX_FAILED_POLLS = 10
 POLL_SECONDS = 60
-RESULT_NAME = re.compile(r"^(sweep|extras)-[A-Za-z0-9._-]+\.json$")
+RESULT_NAME = re.compile(r"^(sweep|extras|server)-[A-Za-z0-9._-]+\.json$")
 STUCK_MARKER = "result not uploaded"  # printed by infra/scripts/run-bench.sh
 
 
@@ -178,7 +179,7 @@ class Cloud:
         """Everything that can be checked without AWS. Returns the commit to measure."""
         if not re.fullmatch(r"[a-z0-9-]+", grid):
             raise CheckError(f"grid: a name such as sift1m-full, got {grid!r}")
-        if grid != EXTRAS:
+        if grid not in JOBS:
             validate = "import json, sys, sweep; sweep.validate_grid(json.load(open(sys.argv[1])))"
             self.must(
                 self.runner(
@@ -195,7 +196,7 @@ class Cloud:
         git(
             "cat-file",
             "-e",
-            f"HEAD:bench/{'extras.py' if grid == EXTRAS else f'grids/{grid}.json'}",
+            f"HEAD:bench/{JOBS.get(grid, f'grids/{grid}.json')}",
         )
         git("fetch", "--quiet", "origin")
         if not git("branch", "-r", "--contains", commit):
@@ -465,7 +466,7 @@ class Cloud:
                 doc = check_result(local / name, state["commit"], label)
                 target = publish(local / name, self.results, label)
                 self.log(f"{label}: {target}")
-                if doc.get("session", doc)["drift"]["flagged"]:  # extras have it at the top
+                if doc.get("session", doc)["drift"]["flagged"]:  # jobs have it at the top
                     self.log(f"{label}: DRIFT FLAGGED, the session is not citable: rerun it")
                     code = code or 3
             except RunFailed as e:
@@ -570,7 +571,7 @@ def main(argv: list[str] | None = None, cloud: Cloud | None = None) -> int:
     run.add_argument(
         "--grid",
         required=True,
-        help="a name in bench/grids/, without .json, or extras (bench/extras.py)",
+        help="a name in bench/grids/, without .json, or extras or server (bench/<name>.py)",
     )
     run.add_argument("--dataset", required=True, choices=sorted(ARCHIVES))
     run.add_argument("--max-hours", type=int, default=14)

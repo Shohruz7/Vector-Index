@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <random>
 #include <span>
 #include <stop_token>
@@ -22,6 +23,7 @@
 
 #include "distance/distance.hpp"
 #include "graph_invariants.hpp"
+#include "index_core.hpp"
 #include "index_files.hpp"
 #include "index_internal.hpp"
 #include "persist/format.hpp"
@@ -381,6 +383,35 @@ TEST(SaveConcurrency, SearchesAndInsertsContinueDuringSaves) {
   threads.clear();  // stops the searches and joins
   index.save(dir.file("a.vidx"));
   EXPECT_EQ(index_diff(index, Index::load(dir.file("a.vidx")), small_integers(5, dims, 5)), "");
+}
+
+// ---- memory() beside a long save ----
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): FileOps takes no context
+std::atomic<bool> save_waits = false;
+std::atomic<bool> save_is_running = false;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+TEST(IndexMemory, DoesNotWaitForASave) {
+  const TempDir dir;
+  vindex::detail::IndexCore<vindex::DefaultGraph> index({.dims = 2, .capacity = 4});
+  index.add(std::vector<float>{1, 2}, 7);
+  vindex::persist::FileOps ops = vindex::persist::posix_ops;
+  ops.sync = [](int) {
+    save_is_running = true;
+    save_is_running.notify_all();
+    save_waits.wait(true);
+    return 0;
+  };
+  save_waits = true;
+  auto saving = std::async(std::launch::async, [&] { index.save(dir.file("i.vidx"), ops); });
+  save_is_running.wait(false);
+  auto memory = std::async(std::launch::async, [&] { return index.memory(); });
+  EXPECT_EQ(memory.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  save_waits = false;
+  save_waits.notify_all();
+  saving.get();
+  EXPECT_GT(memory.get().link_bytes, 0U);
 }
 
 }  // namespace
