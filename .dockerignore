@@ -1,0 +1,10 @@
+# Only what the server is built from.
+*
+!CMakeLists.txt
+!CMakePresets.json
+!cmake
+!include
+!src
+!server
+!tools
+!LICENSE
