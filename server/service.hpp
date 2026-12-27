@@ -7,12 +7,12 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <semaphore>
 #include <string>
 #include <string_view>
 
 #include "api.hpp"
 #include "collections.hpp"
+#include "fair_semaphore.hpp"
 #include "metrics.hpp"
 #include "settings.hpp"
 
@@ -80,7 +80,7 @@ class Service {
   Collections& collections_;
   Metrics& metrics_;
   std::function<void(std::string_view)> log_;
-  std::counting_semaphore<> searches_;
+  FairSemaphore searches_;
 };
 
 }  // namespace vindex::server

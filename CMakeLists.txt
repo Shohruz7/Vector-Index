@@ -183,6 +183,7 @@ if(VINDEX_BUILD_TESTS)
     tests/bench_hnsw_test.cpp
     tests/graph_parts_test.cpp
     tests/hnsw_unit_test.cpp
+    tests/fair_semaphore_test.cpp
     tests/http_server_test.cpp
     tests/index_test.cpp
     tests/hnsw_property_test.cpp

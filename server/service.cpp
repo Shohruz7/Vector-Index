@@ -171,7 +171,7 @@ Service::Service(const Settings& settings, Collections& collections, Metrics& me
       collections_(collections),
       metrics_(metrics),
       log_(std::move(log)),
-      searches_(static_cast<std::ptrdiff_t>(settings.searches)) {}
+      searches_(settings.searches) {}
 
 std::optional<ApiError> Service::refuse(const RequestHead& head) const {
   const Target target = find_route(head.method, head.target);
@@ -262,8 +262,8 @@ std::string Service::search(const std::string& name, const Collection& collectio
   // Each running search needs memory for every slot of the index, so only so many run at once.
   searches_.acquire();
   struct Release {
-    std::counting_semaphore<>& semaphore;
-    explicit Release(std::counting_semaphore<>& s) : semaphore(s) {}
+    FairSemaphore& semaphore;
+    explicit Release(FairSemaphore& s) : semaphore(s) {}
     Release(const Release&) = delete;
     Release& operator=(const Release&) = delete;
     Release(Release&&) = delete;
