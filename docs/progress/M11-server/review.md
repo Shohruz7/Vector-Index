@@ -26,7 +26,26 @@
 - `Collection` can't be moved, so a map of collections (M11b) needs `std::unique_ptr` and a way to build one in place.
 - Logged lines are plain text for now. M11b turns them into JSON.
 
-# M11b (so far)
+# M11b
+
+## Read these closely
+1. `Collection::run` and the callbacks in `server/main.cpp`: what the writing thread does besides writing.
+2. `HttpServer::Impl` in `server/http_server.cpp`: the checks before a body is read.
+3. `infra/lib/server-stack.ts` and `infra/scripts/setup-server.sh`: no inbound port, and the time limit.
+
+## Found in review and testing, and fixed
 - The drift check of `bench/server.py` compared a value with itself, because `vindex-bench` writes to a new name instead of overwriting. Found because both values were equal to the last digit.
 - The deployment check renamed a snapshot before restoring it, which `restore` refuses. Found by running the check against a local server before any AWS run.
-- Not run yet: the image itself (not enough disk space on the Mac), its CI job, and everything on AWS.
+- **`/metrics` and `/stats` hung during a snapshot or compaction,** because counting memory waited for the index's writer lock. The sizes are now counted as they change (`IndexMemory.DoesNotWaitForASave`).
+- **A snapshot whose upload was cut off by a restart was never uploaded.** The newest one is now queued again at every start.
+- "Writes stopped" and similar events were logged as `info`. They are `warning` now.
+- A `SIGTERM` during start-up could end with exit code 1 instead of 0.
+- The check after the AWS reboot could pass on a machine that had not restarted. It now compares boot ids.
+- GCC 14 in the image refused two conversions that GCC 13 and Clang accept.
+- **The HTTP kill test ended twice without a result** on the Mac. A client that writes to a killed server gets `SIGPIPE`, and the library ignores that signal only for servers. A small program showed the same silent end, and the test now ignores the signal. The two lost runs themselves left no exit code. `vindex-server` was never affected.
+
+## Known limits
+- Every start uploads the newest snapshot of each collection again, even if S3 already has it.
+- S3 may hold copies from an older collection with the same name. The runbook says to choose by upload time.
+- `load` in the server benchmark includes automatic snapshots, `writes` doesn't. The results file records it.
+- Not run yet: the x86 image, its CI job, and everything on AWS. The real `aws` command has only been asked for its version.

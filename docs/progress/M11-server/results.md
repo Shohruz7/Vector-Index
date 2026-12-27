@@ -52,3 +52,26 @@ Before: `bench/results/startup-sift1m-20261225-1ebbf82.json`. After: `bench/resu
 - **Same verdicts as before.** The review ran the old and the new loader on 60,000 generated files, most of them damaged: 18,421 accepted and 41,579 refused by both. `LinkChecks` compares the loader with a plain checker in every test run.
 - **Broken on purpose:** 17 changes, such as skipping the last link or always using the tables. The tests caught all of them. Two of them (which checksum version is chosen) needed a test that the review asked for.
 - **Search is untouched:** no change in `src/graph`, `src/distance`, `src/index_core.*` or `include/`. The callgrind gate runs in CI.
+
+# M11b: checks
+
+Run locally on 2026-12-27. There are no speed numbers for the server yet.
+
+| Check | Where | Result |
+|---|---|---|
+| All C++ tests: ASan + UBSan, Release | Mac | 669 of 669 in each, before the last two tests were added; those pass on their own |
+| All C++ tests, GCC Release | Linux ARM container | 673 of 673. The siftsmall recall tests skip there |
+| Server and collection tests: ThreadSanitizer | Linux ARM container | 117 tests three times, and the program tests with 60 kills: no report |
+| Python tests | Mac | 338 passed, 1 skipped |
+| AWS setup tests, with cdk-nag | Mac | 27 of 27 |
+| Image with its smoke test | ARM, GCC 14 (Debian 13) | passes |
+| 10 minutes of fuzzing each, clang 18, ASan + UBSan | Linux ARM container | index files 972,588 inputs, logs 4,800,449, requests 3,261,448; no findings |
+
+**200 kills over HTTP:** `VINDEX_CRASH_RUNS=200`, four writing clients, the server gets `SIGKILL` at a random moment.
+
+| Build | Acknowledged writes | Lost |
+|---|---|---|
+| Mac, ASan + UBSan | 2,238 | **0** |
+| Mac, Release | 6,998 | **0** |
+
+The 200 kills without HTTP were repeated too: 641 (sanitizers) and 3,054 (Release) acknowledged writes, 0 lost. As before, this is about a killed process, not a power cut.

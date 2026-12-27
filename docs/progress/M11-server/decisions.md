@@ -24,3 +24,5 @@ The main ones are in [ADR 0016](../../adr/0016-server-protocol-and-http-library.
 - **The deployed container uses the host's network.** With IMDSv2 and one hop, a container network can't reach the machine's role. The server listens on localhost.
 - **The deployment is checked on the machine itself through SSM,** so nobody needs the Session Manager plugin. The same check runs in CI against a server just built.
 - **AWS CLI from Debian 13's own packages** (version 2, signed), not a download with its own checksum.
+- **The newest snapshot is also uploaded at every start,** which ADR 0016 doesn't mention ("after each snapshot"). Otherwise a restart during an upload leaves a quiet collection without a current copy. Remembering what was uploaded would save the repeat, but needs one more file that can be wrong.
+- **Events have two levels,** `log` and `warn`, as two callbacks. A level parameter would have changed every test that listens.
