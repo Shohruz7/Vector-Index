@@ -96,7 +96,7 @@ TEST(RunProcess, StopsAProgramEvenIfItIgnoresTheFirstSignal) {
 class UploaderTest : public testing::Test {
  protected:
   UploaderTest() { fs::create_directory(s3()); }
-  void start() {
+  void start(milliseconds first_retry = milliseconds(20)) {
     uploader_ = std::make_unique<Uploader>(UploaderOptions{
         .url = "s3://bucket/some/prefix",
         .command = VINDEX_SOURCE_DIR "/tests/fake_aws_s3.sh",
@@ -104,8 +104,8 @@ class UploaderTest : public testing::Test {
                                          {"FAKE_S3", s3().string()},
                                          {"AWS_PROFILE", "p"},
                                          {"VINDEX_READ_TOKEN", "the-secret-token"}}),
-        .first_retry = milliseconds(20),
-        .longest_retry = milliseconds(80),
+        .first_retry = first_retry,
+        .longest_retry = 4 * first_retry,
         .log =
             [this](std::string_view line, const std::string& collection) {
               log_.add(collection + ": " + std::string(line));
@@ -172,7 +172,7 @@ TEST_F(UploaderTest, TriesAgainUntilItWorks) {
 
 TEST_F(UploaderTest, OnlyTheNewestSnapshotWaits) {
   write(s3() / "fail", "");
-  start();
+  start(milliseconds(1000));  // the next two are added before the second try, however busy it is
   uploader().add("docs", snapshot("snapshot-1.vidx", "one"));
   EXPECT_TRUE(eventually([&] { return failures() >= 1; }));
   uploader().add("docs", snapshot("snapshot-2.vidx", "two"));
