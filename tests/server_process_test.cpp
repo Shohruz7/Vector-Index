@@ -218,6 +218,33 @@ TEST_F(ServerProcessTest, RestoresACollectionFromASnapshot) {
             json::parse(R"({"results":[{"id":7,"distance":0.0}]})"));
 }
 
+TEST_F(ServerProcessTest, UploadsSnapshotsThatCanBeRestored) {
+  fs::create_directories(file("bin"));
+  fs::create_directory(file("s3"));
+  fs::copy_file(VINDEX_SOURCE_DIR "/tests/fake_aws_s3.sh", file("bin") / "aws");
+  {
+    ServerProcess server(data(), file("log"), {},
+                         {"VINDEX_S3_URL=s3://bucket/p", "FAKE_S3=" + file("s3").string(),
+                          "PATH=" + file("bin").string() + ":/usr/bin:/bin"});
+    auto c = client(server.port());
+    ASSERT_TRUE(c.Put("/collections/docs", R"({"dims":2,"capacity":100})", ""));
+    ASSERT_TRUE(c.Post("/collections/docs/points", R"({"points":[{"id":7,"vector":[1,2]}]})", ""));
+    ASSERT_EQ(c.Post("/collections/docs/snapshot")->status, 200);
+    for (int i = 0; i < 1000 && !has(server.log(), "00001.vidx uploaded"); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(has(server.log(), "00001.vidx uploaded")) << server.log();
+    EXPECT_EQ(server.stop(SIGTERM), 0);
+  }
+  fs::remove_all(data());  // the disk is lost
+  fs::create_directory(data());
+  const fs::path copy = file("s3") / "bucket/p/docs/snapshot-00000000000000000001.vidx";
+  ServerProcess restore(data(), file("log"), {"restore", copy.string(), "docs"});
+  ASSERT_EQ(restore.wait(), 0) << restore.log();
+  const ServerProcess server(data(), file("log"));
+  EXPECT_EQ(json::parse(client(server.port()).Get("/collections/docs/stats")->body)["size"], 1);
+}
+
 // ---- kills ----
 
 using Points = std::map<std::uint64_t, std::vector<float>>;

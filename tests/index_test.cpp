@@ -260,6 +260,7 @@ TEST(IndexStats, EmptyIndex) {
   EXPECT_EQ(s.top_level, 0U);
   EXPECT_EQ(s.parent_fallbacks, 0U);
   EXPECT_TRUE(s.level_counts.empty());
+  EXPECT_EQ(s.mean_degree, 0);
 }
 
 TEST(IndexStats, MatchesTheGraph) {
@@ -294,6 +295,12 @@ TEST(IndexStats, MatchesTheGraph) {
   }
   EXPECT_EQ(total, s.size);
   EXPECT_GE(s.level_counts.back(), 1U);  // the top level holds the entry point
+  std::size_t links = 0;
+  for (std::uint32_t id = 0; id < 400; ++id) {
+    links += g.neighbors(id, 0).size();
+  }
+  EXPECT_GT(s.mean_degree, 1);
+  EXPECT_DOUBLE_EQ(s.mean_degree, static_cast<double>(links) / 400);
 }
 
 TEST(PlannedMemory, MatchesAFullIndex) {

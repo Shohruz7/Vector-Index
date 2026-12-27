@@ -12,6 +12,7 @@
 #include <format>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,6 +27,7 @@
 #include "persist/posix_file.hpp"
 #include "service.hpp"
 #include "settings.hpp"
+#include "uploader.hpp"
 #include "vindex/error.hpp"
 
 namespace {
@@ -51,26 +53,40 @@ int serve() {
   sigaddset(&signals, SIGINT);
   pthread_sigmask(SIG_BLOCK, &signals, nullptr);
 
-  Metrics metrics;  // before the collections, which use it until they are closed
-  Collections collections(
-      settings.data, {.collection =
-                          [&settings, &metrics](const std::string& name) {
-                            CollectionOptions options = settings.collection;
-                            options.log = [name = std::string(name)](std::string_view line) {
-                              print(event_line("info", line, name));
-                            };
-                            options.on_sync = [name = std::string(name), &metrics](auto duration) {
-                              metrics.synced(name, duration);
-                            };
-                            options.on_snapshot = [name = std::string(name), &metrics](
-                                                      const auto&, auto duration) {
-                              metrics.took_snapshot(name, duration);
-                            };
-                            return options;
-                          },
-                      .log = [](std::string_view line) { print(event_line("warning", line)); },
-                      .max_memory = settings.max_memory,
-                      .searches = settings.searches});
+  // These two come before the collections, which use them until they are closed.
+  Metrics metrics;
+  std::optional<Uploader> uploader;
+  if (!settings.s3_url.empty()) {
+    uploader.emplace(UploaderOptions{
+        .url = settings.s3_url,
+        .environment = without_settings(vindex::persist::environment()),
+        .log = [](std::string_view line,
+                  const std::string& collection) { print(event_line("info", line, collection)); },
+        .on_failure =
+            [&metrics](const std::string& collection) { metrics.upload_failed(collection); }});
+  }
+  const auto options_of = [&](const std::string& collection) {
+    CollectionOptions options = settings.collection;
+    options.log = [name = std::string(collection)](std::string_view line) {
+      print(event_line("info", line, name));
+    };
+    options.on_sync = [&metrics, name = std::string(collection)](auto duration) {
+      metrics.synced(name, duration);
+    };
+    options.on_snapshot = [&metrics, &uploader, name = std::string(collection)](
+                              const std::filesystem::path& snapshot, auto duration) {
+      metrics.took_snapshot(name, duration);
+      if (uploader) {
+        uploader->add(name, snapshot);
+      }
+    };
+    return options;
+  };
+  Collections collections(settings.data,
+                          {.collection = options_of,
+                           .log = [](std::string_view line) { print(event_line("warning", line)); },
+                           .max_memory = settings.max_memory,
+                           .searches = settings.searches});
   Service service(settings, collections, metrics,
                   [](std::string_view line) { print(event_line("error", line)); });
   HttpServer server(settings, service, [&metrics](const RequestRecord& request) {

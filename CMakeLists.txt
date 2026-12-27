@@ -48,6 +48,7 @@ add_library(vindex
   src/persist/mapped_rows.cpp
   src/persist/environment.cpp
   src/persist/posix_file.cpp
+  src/persist/process.cpp
   src/data/metric.cpp
   src/data/vecs.cpp
   src/data/hdf5.cpp
@@ -93,7 +94,7 @@ if(VINDEX_BUILD_SERVER)
   # The HTTP server (ADR 0016). Only http_server.cpp includes httplib.h.
   find_package(Threads REQUIRED)
   target_sources(vindex_server_lib PRIVATE server/http_server.cpp server/metrics.cpp
-    server/service.cpp)
+    server/service.cpp server/uploader.cpp)
   target_include_directories(vindex_server_lib SYSTEM PRIVATE ${httplib_SOURCE_DIR})
   target_link_libraries(vindex_server_lib PUBLIC Threads::Threads)
   add_executable(vindex-server server/main.cpp)
@@ -198,6 +199,7 @@ if(VINDEX_BUILD_TESTS)
     tests/collections_test.cpp
     tests/server_process_test.cpp
     tests/settings_test.cpp
+    tests/uploader_test.cpp
     tests/wal_format_test.cpp
     tests/wal_test.cpp
   )
