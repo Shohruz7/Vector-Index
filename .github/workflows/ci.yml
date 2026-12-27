@@ -322,7 +322,7 @@ jobs:
           VINDEX_SIFTSMALL: ${{ runner.temp }}/bench-server/repo/data/siftsmall
         run: |
           uv run pytest -q -rs tests/test_check_server.py | tee "$RUNNER_TEMP/check.log"
-          grep "2 passed" "$RUNNER_TEMP/check.log" # not skipped
+          grep -E "^[0-9]+ passed in" "$RUNNER_TEMP/check.log" # none skipped
       - name: Check that the installed AWS CLI runs
         run: '"$RUNNER_TEMP/bench/bin/aws" --version'
       # ADR 0014: clang builds hnswlib too, not only vindex.
