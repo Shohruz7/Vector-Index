@@ -285,6 +285,7 @@ jobs:
           }
           run siftsmall-smoke "$RUNNER_TEMP/bench" || [ $? -eq 3 ]
           run extras "$RUNNER_TEMP/bench-extras" || [ $? -eq 3 ]
+          run server "$RUNNER_TEMP/bench-server" || [ $? -eq 3 ]
       - name: Check what it uploaded
         working-directory: bench
         run: |
@@ -305,6 +306,9 @@ jobs:
 
           extras = result("extras", (0, 3))
           assert [r["config"]["build_threads"] for r in extras["runs"]] == [1, 2, 4, 8, 1]
+          server = result("server", (0, 3))
+          best = max(s["recall_at_k"] for s in server["searches"])
+          assert best > 0.99, best
           doc = result("siftsmall-smoke", (0, 3))
           compilers = {r["producer_env"]["compiler"] for r in doc["runs"]
                        if r["library"]["name"] == "vindex"}
@@ -322,7 +326,8 @@ jobs:
           done
       - name: Log
         if: always()
-        run: sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" || true
+        run: sudo cat "$RUNNER_TEMP/bench/run.log" "$RUNNER_TEMP/bench-extras/run.log" \
+          "$RUNNER_TEMP/bench-server/run.log" || true
 
   infra:
     runs-on: ubuntu-latest

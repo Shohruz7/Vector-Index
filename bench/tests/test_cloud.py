@@ -45,6 +45,12 @@ def extras(instance_type: str, *, drift: bool = False) -> str:
     return json.dumps(doc)
 
 
+def server(instance_type: str) -> str:
+    source = json.loads(session(instance_type))
+    doc = test_schema.server() | {k: source[k] for k in ("env", "host")}
+    return json.dumps(doc)
+
+
 def option(cmd: list[str], flag: str) -> str:
     return cmd[cmd.index(flag) + 1]
 
@@ -171,6 +177,11 @@ class Fake:
         prefix = f"s3://bucket/results/{run_id}/{label}/"
         if ending not in ("gone", "busy", "silent-stuck"):
             status = {"exit_code": 0, "result": NAME, "kept": False}
+            if parameters.get("grid") == ["server"]:
+                status["result"] = "server-siftsmall-20270105-aaaaaaa.json"
+                self.s3[prefix + status["result"]] = server(label)
+                self.s3[prefix + "status.json"] = json.dumps(status)
+                return 0, json.dumps({"Command": {"CommandId": f"cmd-{label}"}}), ""
             if parameters.get("grid") == ["extras"]:
                 status["result"] = "extras-siftsmall-20270105-aaaaaaa.json"
                 self.s3[prefix + status["result"]] = extras(label, drift=ending == "drift")
@@ -289,6 +300,13 @@ def test_extras_are_not_a_grid(h: Harness) -> None:
         f"extras-siftsmall-{X86}-20270105-aaaaaaa.json",
     ]
     assert h.fake.ran("cat-file", "HEAD:bench/extras.py")
+
+
+def test_the_server_benchmark_is_not_a_grid(h: Harness) -> None:
+    h.fake.grid_ok = False
+    assert h.run("--grid", "server") == 0, h.messages
+    assert len(h.published()) == 2 and h.published()[0].startswith("server-siftsmall-")
+    assert h.fake.ran("cat-file", "HEAD:bench/server.py")
 
 
 def _corrupt(h: Harness) -> None:

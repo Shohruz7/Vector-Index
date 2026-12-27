@@ -245,6 +245,67 @@ def test_extras_documents(mutate, message: str) -> None:
     assert message in str(e.value)
 
 
+def server() -> dict:
+    latency = {"p50": 1.0, "p99": 2.0}
+    rate = {"median": 5.0, "samples": [5.0], "spread": 0.0}
+    keys = ("schema_version", "env", "host", "dataset")
+    return {
+        **{k: copy.deepcopy(VALID_SESSION[k]) for k in keys},
+        "kind": "server",
+        "name": "server-siftsmall",
+        "drift": copy.deepcopy(VALID_SESSION["session"]["drift"]),
+        "config": {"samples": 1},
+        "ceiling": {"64": 9.0},
+        "load": {"points_per_second": 5.0, "latency_us": latency},
+        "writes": [
+            {
+                "durability": "durable",
+                "group_wait_ms": 0,
+                "points_per_request": 1,
+                "clients": 64,
+                "points_per_second": rate,
+                "latency_us": latency,
+            }
+        ],
+        "searches": [
+            {
+                "clients": 64,
+                "ef": 64,
+                "k": 10,
+                "recall_at_k": 0.9,
+                "qps": rate,
+                "latency_us": latency,
+                "index_us_mean": 9.0,
+                "client_cpu": 0.5,
+            }
+        ],
+        "recovery": [{"wal_points": 0, "points": 10, "seconds": rate}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d.update(writes=[]), "$.writes"),
+        (lambda d: d.update(searches=[7]), "$.searches"),
+        (lambda d: d["searches"][0].update(recall_at_k=1.5), "$.searches[0].recall_at_k"),
+        (lambda d: d["searches"][0].pop("client_cpu"), "$.searches[0].client_cpu: missing"),
+        (lambda d: d["writes"][0].update(durability="maybe"), "$.writes[0].durability"),
+        (lambda d: d["recovery"][0]["seconds"].update(median=0), "$.recovery[0].seconds.median"),
+        (lambda d: d.update(ceiling={}), "$.ceiling"),
+        (lambda d: d.pop("drift"), "$.drift: missing"),
+        (lambda d: d["load"].pop("latency_us"), "$.load.latency_us: missing"),
+    ],
+)
+def test_server_documents(mutate, message: str) -> None:
+    doc = server()
+    schema.validate(doc)
+    mutate(doc)
+    with pytest.raises(schema.SchemaError) as e:
+        schema.validate(doc)
+    assert message in str(e.value)
+
+
 def test_valid_v2_documents_pass() -> None:
     schema.validate(VALID_RUN)
     schema.validate(VALID_SESSION)

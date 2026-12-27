@@ -120,13 +120,13 @@ sweep() {
   left=$((MAX_HOURS * 3600 - 1800 - ${uptime%.*}))
   if ((left <= 0)); then return 124; fi
   local command=(sweep.py --grid "grids/$GRID.json")
-  if [[ "$GRID" == extras ]]; then command=(extras.py); fi
+  case "$GRID" in extras | server) command=("$GRID.py") ;; esac
   timeout -k 60 "$left" "${AS_USER[@]}" uv run --frozen python "${command[@]}" \
     --dataset "$DATASET" --out-dir "$WORK_DIR/out"
 }
 code=0
 sweep || code=$?
-# 1 is "a unit failed": the same command resumes (extras.py starts over). 3 (drift flagged) and 4 are final.
+# 1 is "a unit failed": the same command resumes (extras.py and server.py start over). 3 (drift flagged) and 4 are final.
 if [[ $code == 1 ]]; then
   code=0
   sweep || code=$?
