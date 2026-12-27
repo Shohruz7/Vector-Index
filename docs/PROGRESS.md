@@ -4,7 +4,7 @@
 
 | Task | Worktree | Branch | Scope for now |
 |---|---|---|---|
-| **M11** (Tier 2) | `../Vector-Index-M11` | `task/M11-server` | M11a is merged. M11b (HTTP server, S3, image, AWS) is written and tested locally ([notes](progress/M11-server/summary.md)). Next: server benchmark, PR, AWS runs |
+| **M11** (Tier 2) | `../Vector-Index-M11` | `task/M11-server` | M11a is merged. M11b (HTTP server, S3, image, AWS) is written and tested locally ([notes](progress/M11-server/summary.md)). Next: PR, AWS runs |
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -27,7 +27,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M11a** (2026-12-26, PR #25 merged): a durable `Collection` with a group-commit log, snapshots, recovery and compaction (ADR 0015). 200 `SIGKILL` runs lost no acknowledged write; that covers a killed process, not a power cut. Saved indexes also open faster, through cheaper link checks and CRC-32C with the CPU's instructions, which replaced the planned mapped links. SIFT1M cold start to the first result: 0.408 s mapped, before 0.578 s; Mac, indicative (`bench/results/startup-sift1m-20261226-23db630.json`). See [`progress/M11-server/`](progress/M11-server/summary.md).
 
 ## Next
-1. **M11b** (HTTP server, S3, image, benchmark): the local benchmark run, the PR and CI, then the AWS runs (`docs/progress/M11-server/aws.md`).
+1. **M11b** (HTTP server, S3, image, benchmark): the PR and CI, then the AWS runs (`docs/progress/M11-server/aws.md`).
 2. **M12b**, the paid cloud runs: siftsmall smoke runs first, then the SIFT1M sessions, the citable ablation, the int8 and build-scaling extras, and the ADR 0001 default decision. Each run needs approval; see the [runbook](runbooks/cloud-bench.md) and [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/).
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.

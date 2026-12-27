@@ -55,7 +55,7 @@ Before: `bench/results/startup-sift1m-20261225-1ebbf82.json`. After: `bench/resu
 
 # M11b: checks
 
-Run locally on 2026-12-27. There are no speed numbers for the server yet.
+Run locally on 2026-12-27.
 
 | Check | Where | Result |
 |---|---|---|
@@ -75,3 +75,41 @@ Run locally on 2026-12-27. There are no speed numbers for the server yet.
 | Mac, Release | 6,998 | **0** |
 
 The 200 kills without HTTP were repeated too: 641 (sanitizers) and 3,054 (Release) acknowledged writes, 0 lost. As before, this is about a killed process, not a power cut.
+
+## Server benchmark on SIFT1M
+`bench/results/server-sift1m-20261227-7539f1a.json`, one run on the Mac (Apple M5), M 16, ef_construction 200. Indicative, like all Mac numbers: clients and server share the machine. It was on mains power, and the library's search speed before and after differs by 0.5%.
+
+**Searches over HTTP, k = 10** (medians of 3)
+
+| Clients | ef | Recall@10 | Queries/s | p50 ms | p99 ms |
+|---|---|---|---|---|---|
+| 1 | 64 | 0.9637 | 5,966 | 0.17 | 0.21 |
+| 64 | 16 | 0.8016 | 33,378 | 1.75 | 6.47 |
+| 64 | 32 | 0.9033 | 31,245 | 1.86 | 6.06 |
+| 64 | 64 | 0.9637 | 28,986 | 1.77 | 11.66 |
+| 64 | 128 | 0.9891 | 21,341 | 0.79 | 57.23 |
+| 64 | 256 | 0.9975 | 14,258 | 0.96 | 123.39 |
+
+- **HTTP is the limit at low `ef`:** `/health`, which does nothing, reaches 37,379 requests/s with 64 clients.
+- **The p99 at high `ef` is too long for this rate.** 64 clients at 21,341 queries/s wait 3.0 ms on average (calculated), but p99 is 57 ms. Likely cause, not tested yet: `Service::search` takes its slot from a `std::counting_semaphore`, which has no order, so a thread that just finished can overtake those that wait.
+
+**Writes, 64 clients, into a new collection of 20,000 points**
+
+| Mode | Points per request | Points/s | p99 ms | Requests per sync |
+|---|---|---|---|---|
+| durable | 1 | 7,682 | 11.99 | 52 |
+| fast | 1 | 15,479 | 7.31 | 20,000 |
+| durable | 100 | 16,137 | 443 | 25 |
+| fast | 100 | 16,502 | 438 | 200 |
+
+- **Waiting longer to form a group doesn't help:** 1, 2 and 5 ms give 7,224, 6,454 and 4,697 points/s. The default of 0 stays.
+- **The whole dataset, durable, 100 points per request:** 5,232 points/s (191 s), including a snapshot every 100,000 points.
+
+**Recovery after `SIGKILL`**
+
+| Points in the log after the snapshot | Seconds until it answers |
+|---|---|
+| 0 | 0.33 |
+| 10,000 | 2.71 |
+| 50,000 | 11.79 |
+| 100,000 (the default limit) | 23.08 |

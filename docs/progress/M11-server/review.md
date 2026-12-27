@@ -47,5 +47,6 @@
 ## Known limits
 - Every start uploads the newest snapshot of each collection again, even if S3 already has it.
 - S3 may hold copies from an older collection with the same name. The runbook says to choose by upload time.
+- Waiting searches get their turn in no fixed order, which probably causes the long p99 at high `ef` ([results](results.md)).
 - `load` in the server benchmark includes automatic snapshots, `writes` doesn't. The results file records it.
 - Not run yet: the x86 image, its CI job, and everything on AWS. The real `aws` command has only been asked for its version.

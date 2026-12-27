@@ -39,7 +39,7 @@ Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-pl
 
 # M11b: what was built (HTTP server)
 
-Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **code complete, not merged.** The CI run, the local benchmark and everything on AWS are still to come.
+Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **code complete, not merged.** The CI run and everything on AWS are still to come.
 
 ## The pieces
 | Piece | Where | What it does |
@@ -70,4 +70,5 @@ Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **code complete,
 | Tokens not in logs | `HttpServerTest.TokensAndBodiesAreNotLogged`, `Settings.NeverQuotesAToken` |
 | Uploads, restore | `UploaderTest.*`, `ServerProcessTest.Uploads*` |
 | Image | the ARM image is built and passes the smoke test on the Mac; both architectures in CI: open |
-| Local benchmark, AWS, CI | open |
+| Local benchmark | [results](results.md) |
+| AWS, CI | open |

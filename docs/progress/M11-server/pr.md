@@ -20,7 +20,7 @@ Local results are in `docs/progress/M11-server/results.md`.
 
 ## Still open
 - [ ] CI, including the x86 image
-- [ ] Server benchmark
+- [ ] Server benchmark on AWS (a local run is in `results.md`)
 - [ ] S3 upload, restore and reboot on AWS
 
 ## Review closely
