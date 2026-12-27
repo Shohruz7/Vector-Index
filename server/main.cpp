@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -36,7 +37,8 @@ using vindex::InvalidArgument;
 using namespace vindex::server;  // NOLINT(google-build-using-namespace): this is its program
 
 void print(const std::string& line) {
-  std::cerr << (line + "\n");  // one write, so lines of two threads don't mix
+  // Locked as a whole, so lines of two threads don't mix. libc++ has a data race in std::cerr.
+  (void)std::fputs((line + "\n").c_str(), stderr);
 }
 
 int serve() {

@@ -5,7 +5,6 @@
 #include <cerrno>
 #include <format>
 #include <future>
-#include <iostream>
 #include <limits>
 #include <system_error>
 #include <utility>
@@ -109,7 +108,7 @@ void write_log(const CollectionOptions& options, const fs::path& directory, std:
   if (options.log) {
     options.log(text);
   } else {
-    std::cerr << text + "\n";
+    (void)std::fputs((text + "\n").c_str(), stderr);
   }
 }
 
