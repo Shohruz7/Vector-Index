@@ -11,6 +11,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <utility>
 
@@ -80,23 +81,25 @@ int spawn(pid_t& child, std::vector<std::string>& arguments, std::vector<std::st
   return error;
 }
 
-/// Appends what can be read within 50 ms. False at the end of the output.
-bool read_some(int fd, std::string& output) {
+enum class Read : std::uint8_t { some, nothing, end };
+
+/// Appends what can be read within 50 ms.
+Read read_some(int fd, std::string& output) {
   pollfd ready{.fd = fd, .events = POLLIN, .revents = 0};
   if (::poll(&ready, 1, 50) <= 0) {
-    return true;
+    return Read::nothing;
   }
   std::array<char, 1024> buffer{};
   const ssize_t n = ::read(fd, buffer.data(), buffer.size());
   if (n <= 0) {
-    return n < 0 && errno == EINTR;
+    return n < 0 && errno == EINTR ? Read::nothing : Read::end;
   }
   output.append(buffer.data(), static_cast<std::size_t>(n));
   constexpr std::size_t most = 2000;
   if (output.size() > most) {
     output.erase(0, output.size() - most);
   }
-  return true;
+  return Read::some;
 }
 
 }  // namespace
@@ -132,7 +135,7 @@ ProcessResult run_process(std::vector<std::string> arguments,
   int status = 0;
   while (true) {
     if (open) {
-      open = read_some(read_end.get(), result.output);
+      open = read_some(read_end.get(), result.output) != Read::end;
     } else {
       (void)::poll(nullptr, 0, 10);
     }
@@ -152,9 +155,7 @@ ProcessResult run_process(std::vector<std::string> arguments,
     }
   }
   // What it wrote last. Its own children may still hold the pipe, so don't wait for the end.
-  for (std::size_t before = 0; open && result.output.size() != before;) {
-    before = result.output.size();
-    open = read_some(read_end.get(), result.output);
+  while (open && read_some(read_end.get(), result.output) == Read::some) {
   }
   if (WIFEXITED(status)) {
     result.exit_code = WEXITSTATUS(status);

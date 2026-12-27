@@ -347,7 +347,8 @@ void Collection::submit(std::unique_ptr<Pending> pending) {
   if (pending->payload.size() > std::numeric_limits<std::uint32_t>::max()) {
     throw InvalidArgument("Collection: the request is larger than 4 GiB");
   }
-  std::future<void> done = pending->done.get_future();
+  // Shared, so that it is held until this function returns: see below.
+  const std::shared_future<void> done = pending->done.get_future().share();
   {
     const std::scoped_lock lock(mutex_);
     if (stopped_) {
@@ -359,7 +360,22 @@ void Collection::submit(std::unique_ptr<Pending> pending) {
     queue_.push_back(std::move(pending));
   }
   wake_.notify_all();
-  done.get();
+  // Throws a copy of the writing thread's exception. The original is counted inside the C++
+  // library, where ThreadSanitizer can't see that the last reader comes before the end of the
+  // object. `done` makes that order visible, but only for what happens in here.
+  try {
+    done.get();
+  } catch (const WritesStopped& e) {
+    throw WritesStopped(std::string(e.what()));
+  } catch (const Unavailable& e) {
+    throw Unavailable(std::string(e.what()));
+  } catch (const CollectionFull& e) {
+    throw CollectionFull(std::string(e.what()));
+  } catch (const InvalidArgument& e) {
+    throw InvalidArgument(std::string(e.what()));
+  } catch (const IoError& e) {
+    throw IoError(std::string(e.what()));
+  }
 }
 
 std::shared_ptr<Index> Collection::index() const {
