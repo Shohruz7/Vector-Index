@@ -41,4 +41,9 @@ Each step must pass before the next one starts:
 5. Destroy the temporary stacks, and check that nothing is left running.
 
 ## Log
-Nothing has been deployed yet.
+All in us-east-2. The human gave full permission for these runs on 2026-12-30, and an agent ran them.
+
+| When (UTC) | What | Result |
+|---|---|---|
+| 2026-12-30 | `BenchBaseStack` from commit `ac34693` | Deployed; the alert address is confirmed |
+| 2026-12-30 13:45 | siftsmall trial, run `20261230-134503-ac34693` | **Failed**, no results: SSM refused both commands with `AccessDenied`. Fixed with a role in the stack (ADR 0014, amendment 3). Both machines terminated and `BenchStack` was deleted without help |

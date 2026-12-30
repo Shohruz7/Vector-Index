@@ -459,6 +459,116 @@ exports[`template snapshot 1`] = `
           }
         ]
       }
+    },
+    "OperatorRole6A7B6B68": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":iam::",
+                      {
+                        "Ref": "AWS::AccountId"
+                      },
+                      ":root"
+                    ]
+                  ]
+                }
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "Tags": [
+          {
+            "Key": "env",
+            "Value": "bench"
+          },
+          {
+            "Key": "project",
+            "Value": "Vector-Index"
+          }
+        ]
+      }
+    },
+    "OperatorRoleDefaultPolicyA061B00C": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "ssm:SendCommand",
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":ssm:us-east-2:",
+                      {
+                        "Ref": "AWS::AccountId"
+                      },
+                      ":document/",
+                      {
+                        "Ref": "CheckServer"
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":ec2:us-east-2:",
+                      {
+                        "Ref": "AWS::AccountId"
+                      },
+                      ":instance/",
+                      {
+                        "Ref": "Server7E7D21FA"
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ssm:DescribeInstanceInformation",
+                "ssm:GetCommandInvocation"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "PolicyName": "OperatorRoleDefaultPolicyA061B00C",
+        "Roles": [
+          {
+            "Ref": "OperatorRole6A7B6B68"
+          }
+        ]
+      }
     }
   },
   "Parameters": {
@@ -481,6 +591,14 @@ exports[`template snapshot 1`] = `
     "CheckDocument": {
       "Value": {
         "Ref": "CheckServer"
+      }
+    },
+    "OperatorRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "OperatorRole6A7B6B68",
+          "Arn"
+        ]
       }
     }
   },

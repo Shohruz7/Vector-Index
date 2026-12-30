@@ -48,8 +48,9 @@ test("both volumes are encrypted and end with the machine", () => {
 });
 
 test("the role reaches server/ and one dataset only", () => {
-  const [policy] = resources(template(), "AWS::IAM::Policy");
-  const statements = policy.Properties.PolicyDocument.Statement;
+  const statements = resources(template(), "AWS::IAM::Policy")
+    .flatMap((p) => p.Properties.PolicyDocument.Statement)
+    .filter((s) => !JSON.stringify(s.Action).includes("ssm:"));
   assert.equal(statements.length, 2);
   const [copies, dataset] = statements;
   assert.deepEqual(copies.Action, ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]);

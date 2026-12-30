@@ -55,6 +55,9 @@ The sweep is stopped 30 minutes before the cap. It prints the highest compute co
 
 `extras` is not a grid: the machines run `bench/extras.py`. Same collection, teardown, drift check and exit codes. The file is `extras-sift1m-<type>-<date>-<sha>.json`.
 
+## A command ends with `AccessDenied`
+It was sent with your `aws login` session. AWS refuses those, whatever the session may do (ADR 0014, amendment 3). `cloud.py` and `check-deployment.sh` use the stack's `OperatorRole` by themselves; `aws ssm send-command` by hand doesn't.
+
 ## Reconnecting
 
     python3 bench/cloud.py collect <run-id>

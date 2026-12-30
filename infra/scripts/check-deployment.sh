@@ -13,8 +13,17 @@ output() {
 instance=$(output InstanceId)
 document=$(output CheckDocument)
 
+# AWS refuses commands sent with an `aws login` session itself, so they are sent as the stack's
+# role, named in a private copy of the AWS config (ADR 0014, amendment 3).
+config=$(mktemp)
+trap 'rm -f "$config"' EXIT
+cat "${AWS_CONFIG_FILE:-$HOME/.aws/config}" >"$config" 2>/dev/null || true
+printf '\n[profile vindex-operator]\nrole_arn = %s\nsource_profile = %s\n' \
+  "$(output OperatorRoleArn)" "${AWS_PROFILE:-default}" >>"$config"
+ssm() { AWS_CONFIG_FILE="$config" AWS_PROFILE=vindex-operator aws ssm "$@"; }
+
 online() {
-  aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
+  ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
     --query "InstanceInformationList[0].PingStatus" --output text
 }
 wait_online() {
@@ -26,12 +35,12 @@ wait_online() {
   exit 1
 }
 result() { # result <command id> <field>
-  aws ssm get-command-invocation --command-id "$1" --instance-id "$instance" \
+  ssm get-command-invocation --command-id "$1" --instance-id "$instance" \
     --query "$2" --output text
 }
 check() { # check <phase>
   local id status=Pending
-  id=$(aws ssm send-command --instance-ids "$instance" --document-name "$document" \
+  id=$(ssm send-command --instance-ids "$instance" --document-name "$document" \
     --parameters "phase=$1" --query Command.CommandId --output text)
   while [[ "$status" == Pending || "$status" == InProgress || "$status" == Delayed ]]; do
     sleep 5

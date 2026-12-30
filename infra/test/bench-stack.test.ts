@@ -90,9 +90,9 @@ test("the time cap must be 1 to 47 hours", () => {
 
 test("the role reads datasets/, writes results/ and has no other S3 access", () => {
   const t = template();
-  const statements = resources(t, "AWS::IAM::Policy").flatMap(
-    (p) => p.Properties.PolicyDocument.Statement,
-  );
+  const statements = resources(t, "AWS::IAM::Policy")
+    .flatMap((p) => p.Properties.PolicyDocument.Statement)
+    .filter((s) => !JSON.stringify(s.Action).includes("ssm:"));
   assert.deepEqual(
     statements.map((s) => s.Action),
     ["s3:GetObject", "s3:PutObject"],
@@ -108,6 +108,19 @@ test("the role reads datasets/, writes results/ and has no other S3 access", () 
       }),
     ],
   });
+});
+
+test("commands are sent as a role that can send only run-bench, only to these machines", () => {
+  const t = template();
+  const send = resources(t, "AWS::IAM::Policy")
+    .flatMap((p) => p.Properties.PolicyDocument.Statement)
+    .find((s) => s.Action === "ssm:SendCommand");
+  const allowed = JSON.stringify(send.Resource);
+  assert.equal(send.Resource.length, 3);
+  assert.match(allowed, /:document\/.*RunBench/);
+  assert.equal(allowed.match(/:instance\//g)?.length, 2);
+  assert.doesNotMatch(allowed, /\*/);
+  t.hasOutput("OperatorRoleArn", {});
 });
 
 test("run-bench accepts only safe values and outlasts the time cap", () => {
