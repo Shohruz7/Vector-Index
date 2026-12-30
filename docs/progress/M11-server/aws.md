@@ -47,3 +47,9 @@ All in us-east-2. The human gave full permission for these runs on 2026-12-30, a
 |---|---|---|
 | 2026-12-30 | `BenchBaseStack` from commit `ac34693` | Deployed; the alert address is confirmed |
 | 2026-12-30 13:45 | siftsmall trial, run `20261230-134503-ac34693` | **Failed**, no results: SSM refused both commands with `AccessDenied`. Fixed with a role in the stack (ADR 0014, amendment 3). Both machines terminated and `BenchStack` was deleted without help |
+| 2026-12-30 14:14 | siftsmall trial again, commit `814b154` | Valid files from both machines. c7i flagged for drift: only FAISS moved (12.6%), the others less than 0.6%. Not for quoting |
+| 2026-12-30 16:37 | Idle machines with a 1-hour limit | Both terminated themselves by 17:38 (`InstanceInitiatedShutdown`) |
+| 2026-12-30 | Server benchmark, siftsmall and then SIFT1M | Both pass on both machines, drift within the limit; [results](results.md) |
+| 2026-12-30 | `ServerStack`, first try | Failed before creating anything: CDK found no credentials. An `aws login` token lasts 15 minutes; the AWS CLI renews it, and CDK seems not to. Any AWS CLI call right before CDK helps |
+| 2026-12-30 19:36 | `ServerStack` and its checks | All pass; the stack was deleted afterwards |
+| 2026-12-30 19:43 | Ablation, first try | Never started: another `cdk` command was still running in the same folder. Nothing was created |

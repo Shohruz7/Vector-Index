@@ -101,7 +101,7 @@ The 200 kills without HTTP were repeated too: 641 (sanitizers) and 3,054 (Releas
 
   With one run each, the small differences prove nothing.
 - **The cause is busy cores.** A short experiment on 100,000 vectors compared the time in the server's own log with the time the clients saw. Inside the server p99 was short; the wait came before the request was read or after it was answered. Ten searches at once use all ten cores, so the threads that read requests, and the clients on the same Mac, wait for a core. With 8 searches at once (`VINDEX_SEARCHES`) the long p99 was gone, for a few percent fewer queries per second. The figures are not given here, because they are not in a results file.
-- **Whether Linux does the same is open.** Its scheduler is different, and on AWS the clients get a core of their own. The default (one search per core, ADR 0016) stays until it is measured there.
+- **Linux does not do the same;** see the AWS run below.
 
 **Writes, 64 clients, into a new collection of 20,000 points**
 
@@ -123,3 +123,73 @@ The 200 kills without HTTP were repeated too: 641 (sanitizers) and 3,054 (Releas
 | 10,000 | 2.71 |
 | 50,000 | 11.79 |
 | 100,000 (the default limit) | 23.08 |
+
+## Server benchmark on AWS (2026-12-30)
+`bench/results/server-sift1m-c7i.2xlarge-20261230-814b154.json` (Intel Xeon Platinum 8488C) and `bench/results/server-sift1m-c7g.2xlarge-20261230-814b154.json` (Graviton3). SIFT1M, M 16, ef_construction 200, one run per machine, clean commit. The library's own speed before and after differs by 1.0% (c7i) and 4.9% (c7g). Clients and server share the machine.
+
+**Searches over HTTP, k = 10** (medians; at most 6 searches at once)
+
+| Clients | ef | Recall@10 c7i / c7g | Queries/s c7i | p50 / p99 ms | Queries/s c7g | p50 / p99 ms |
+|---|---|---|---|---|---|---|
+| 1 | 64 | 0.9633 / 0.9636 | 2,229 | 0.43 / 0.81 | 2,443 | 0.42 / 0.51 |
+| 64 | 16 | 0.8020 / 0.8008 | 31,955 | 1.98 / 2.84 | 27,686 | 2.27 / 3.47 |
+| 64 | 32 | 0.9030 / 0.9033 | 23,125 | 2.74 / 3.75 | 20,274 | 3.10 / 4.69 |
+| 64 | 64 | 0.9633 / 0.9636 | 15,276 | 4.15 / 5.56 | 13,573 | 4.65 / 6.82 |
+| 64 | 128 | 0.9895 / 0.9892 | 9,425 | 6.76 / 9.01 | 8,580 | 7.39 / 10.37 |
+| 64 | 256 | 0.9974 / 0.9974 | 5,665 | 11.27 / 14.50 | 5,141 | 12.40 / 16.42 |
+
+**Fewer searches at once, 64 clients**
+
+| At once | ef | Queries/s c7i | p99 ms | Queries/s c7g | p99 ms |
+|---|---|---|---|---|---|
+| 6 | 64 | 15,276 | 5.56 | 13,573 | 6.82 |
+| 6 | 128 | 9,425 | 9.01 | 8,580 | 10.37 |
+| 6 | 256 | 5,665 | 14.50 | 5,141 | 16.42 |
+| 5 | 64 | 15,347 | 5.14 | 12,896 | 6.36 |
+| 5 | 128 | 9,323 | 8.34 | 8,061 | 9.88 |
+| 5 | 256 | 5,309 | 14.40 | 4,729 | 16.61 |
+| 4 | 64 | 14,262 | 5.45 | 11,902 | 6.27 |
+| 4 | 128 | 8,081 | 9.59 | 7,170 | 10.31 |
+| 4 | 256 | 4,535 | 16.90 | 4,168 | 17.74 |
+
+- **The Mac's long p99 does not appear here.** At `ef` 256, p99 is less than 1.4 times p50 on both machines. On the Mac it was over 100 ms against a p50 of about 1 ms.
+- **Fewer searches at once gives no clear win,** so the default stays. The best case is c7i at `ef` 64, where 5 instead of 6 gives the same speed and a slightly shorter p99.
+
+**Writes, 64 clients, into a new collection**
+
+| Mode | Points per request | Group wait ms | Points/s c7i | p99 ms | Points/s c7g | p99 ms |
+|---|---|---|---|---|---|---|
+| durable | 1 | 0 | 4,978 | 18.77 | 4,138 | 21.86 |
+| durable | 1 | 1 | 4,607 | 18.30 | 3,855 | 24.13 |
+| durable | 1 | 2 | 4,130 | 19.13 | 3,637 | 24.89 |
+| durable | 1 | 5 | 3,498 | 21.94 | 3,065 | 28.51 |
+| fast | 1 | 0 | 7,714 | 11.94 | 5,327 | 19.28 |
+| durable | 100 | 0 | 8,658 | 900.35 | 5,764 | 1458.84 |
+| fast | 100 | 0 | 8,753 | 889.44 | 5,830 | 1458.03 |
+
+- **Waiting to form a group makes writes slower** here too. The default of 0 stays.
+- **The whole dataset, durable, 100 points per request:** 2,372 points/s (422 s) on c7i and 1,503 points/s (665 s) on c7g, with a snapshot every 100,000 points.
+
+**Recovery after `SIGKILL`**
+
+| Points in the log after the snapshot | Seconds until it answers, c7i | c7g |
+|---|---|---|
+| 0 | 0.96 | 0.85 |
+| 10,000 | 6.13 | 9.15 |
+| 50,000 | 25.20 | 41.37 |
+| 100,000 | 49.35 | 84.84 |
+
+**Recovery is slow when the log is long,** because replaying a point inserts it into the graph again. With the default limit of 100,000 points it takes about 2 to 4 times as long as on the Mac.
+
+## Deployed server (2026-12-30)
+`ServerStack` on a t4g.small, image `ghcr.io/shohruz7/vector-index-server@sha256:5b3a9c1e343a2f59b3f798011f5bfae447cf6e24cb716de17cd766f1475af8cc`, built from commit `ac34693`. Printed by `infra/scripts/check-deployment.sh`:
+
+| Check | Result |
+|---|---|
+| Write 10,000 points and search | recall@10 0.996 |
+| 5 kills during writes | 1,353 acknowledged writes, 0 lost |
+| A snapshot arrives in S3 | 6,619,144 bytes |
+| Restore from S3 | passes |
+| Reboot, then search | recall@10 0.996 |
+
+As before, this is about a killed process and a clean reboot, not a power cut.
