@@ -16,10 +16,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -132,11 +134,25 @@ class Cloud:
         self.work = repo / "bench/work/cloud"
         self.results = repo / "bench/results"
         self.failed_polls = 0
+        self.as_operator: list[str] = []
 
     # ---- commands ----
 
     def aws(self, *args: str) -> subprocess.CompletedProcess:
-        return self.runner(["aws", *args, "--region", REGION], cwd=self.repo)
+        prefix = self.as_operator if args[0] == "ssm" else []
+        return self.runner([*prefix, "aws", *args, "--region", REGION], cwd=self.repo)
+
+    def use_operator(self, role_arn: str) -> None:
+        """Makes SSM calls as the stack's role, named in a private copy of the AWS config: AWS
+        refuses commands sent with an `aws login` session itself (ADR 0014, amendment 3)."""
+        own = Path(os.environ.get("AWS_CONFIG_FILE", Path.home() / ".aws/config"))
+        source = os.environ.get("AWS_PROFILE", "default")
+        config = Path(tempfile.mkdtemp(prefix="vindex-aws-")) / "config"
+        config.write_text(
+            (own.read_text() if own.exists() else "")
+            + f"\n[profile vindex-operator]\nrole_arn = {role_arn}\nsource_profile = {source}\n"
+        )
+        self.as_operator = ["env", f"AWS_CONFIG_FILE={config}", "AWS_PROFILE=vindex-operator"]
 
     def must(self, done: subprocess.CompletedProcess, what: str, error=CheckError) -> str:
         if done.returncode != 0:
@@ -325,7 +341,9 @@ class Cloud:
         values = json.loads(outputs.read_text())["BenchStack"]
         state["document"] = values["DocumentName"]
         state["machines"] = {t: {"instance": values[key]} for key, t, _ in MACHINES}
+        state["operator"] = values["OperatorRoleArn"]
         self.save(state)
+        self.use_operator(state["operator"])
 
     def start(self, state: dict) -> None:
         ids = [m["instance"] for m in state["machines"].values()]
@@ -413,6 +431,8 @@ class Cloud:
         if done.returncode != 0:
             return
         found = json.loads(done.stdout)
+        # A command AWS refuses prints nothing: only this says AccessDenied.
+        self.log(f"{label}: the command ended with {found.get('StatusDetails')}")
         path = self.work / state["run_id"] / label / "ssm.log"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
@@ -544,6 +564,8 @@ class Cloud:
         if not path.is_file():
             raise CheckError(f"no such run: {path} not found")
         state = json.loads(path.read_text())
+        if "operator" in state:
+            self.use_operator(state["operator"])
         live = self.stack_outputs("BenchStack")
         ours = {m["instance"] for m in state["machines"].values()}
         theirs = {live[key] for key, _, _ in MACHINES if key in live} if live else set()

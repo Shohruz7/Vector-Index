@@ -7,6 +7,7 @@ import { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import { timeCap } from "./bench-stack.ts";
 import { closedNetwork } from "./closed-network.ts";
+import { operatorRole } from "./operator-role.ts";
 
 const read = (name: string) => readFileSync(new URL(`../scripts/${name}`, import.meta.url), "utf8");
 const DIGEST = /^ghcr\.io\/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$/;
@@ -107,6 +108,7 @@ export class ServerStack extends Stack {
     });
     new CfnOutput(this, "InstanceId", { value: instance.instanceId });
     new CfnOutput(this, "CheckDocument", { value: document.ref });
+    operatorRole(this, document, [instance]);
   }
 }
 

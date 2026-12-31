@@ -13,14 +13,14 @@ namespace vindex::bench {
 struct Variant {
   std::string links = "flat";          // flat | nested
   std::string visited = "generation";  // generation | unordered | bitset
-  std::string prefetch = "off";        // off | next | all
+  std::string prefetch = "all";        // off | next | all
 
   bool operator==(const Variant&) const = default;
 
-  /// "links=flat,visited=generation,prefetch=off": the form --variant accepts.
+  /// "links=flat,visited=generation,prefetch=all": the form --variant accepts.
   [[nodiscard]] std::string str() const;
   /// Run-name suffix: "" for the default, otherwise "-nested", "-unordered", "-bitset",
-  /// "-prefetch-next" or "-prefetch-all".
+  /// "-prefetch-next" or "-prefetch-off".
   [[nodiscard]] std::string suffix() const;
 };
 

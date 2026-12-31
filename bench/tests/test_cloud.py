@@ -14,6 +14,7 @@ import cloud
 
 COMMIT = "a" * 40
 X86, ARM = "c7i.2xlarge", "c7g.2xlarge"
+OPERATOR = "arn:aws:iam::000000000000:role/operator"
 NAME = "sweep-siftsmall-siftsmall-smoke-20270105-aaaaaaa.json"
 # A real session file from this repo, relabelled per test as a cloud run.
 TEMPLATE = json.loads(
@@ -78,6 +79,7 @@ class Fake:
         self.poll_errors: list[str] = []  # stderr for the next polls, then they work again
         self.errors_after_start: list[str] = []  # the same, once both machines are started
         self.started = 0
+        self.as_operator = False  # whether the current call runs as the stack's role
 
     def ran(self, *words: str) -> bool:
         return any(all(w in c for w in words) for c in self.calls)
@@ -86,6 +88,17 @@ class Fake:
         self.calls.append(cmd)
         code, out, err = getattr(self, f"_{cmd[0]}")(cmd)
         return subprocess.CompletedProcess(cmd, code, out, err)
+
+    def _env(self, cmd):
+        """env AWS_CONFIG_FILE=... AWS_PROFILE=... aws ..."""
+        config = Path(cmd[1].removeprefix("AWS_CONFIG_FILE=")).read_text()
+        profile = cmd[2].removeprefix("AWS_PROFILE=")
+        assert f"[profile {profile}]\nrole_arn = {OPERATOR}\nsource_profile = " in config
+        self.as_operator = True
+        try:
+            return self._aws(cmd[3:])
+        finally:
+            self.as_operator = False
 
     def _uv(self, cmd):
         return (0, "", "") if self.grid_ok else (1, "", "grid: missing 'k'")
@@ -100,7 +113,12 @@ class Fake:
             if not self.deploy_ok:
                 self.stack = {}
                 return 1, "", "CREATE_FAILED"
-            self.stack = {"X86InstanceId": "i-x86", "ArmInstanceId": "i-arm", "DocumentName": "d"}
+            self.stack = {
+                "X86InstanceId": "i-x86",
+                "ArmInstanceId": "i-arm",
+                "DocumentName": "d",
+                "OperatorRoleArn": OPERATOR,
+            }
             Path(option(cmd, "--outputs-file")).write_text(json.dumps({"BenchStack": self.stack}))
         elif self.destroy_ok:
             self.stack = None
@@ -139,6 +157,11 @@ class Fake:
             return self._copy(cmd)
         if action == "describe-instance-information":
             return 0, "i-x86\ti-arm", ""
+        if action == "send-command" and not self.as_operator:
+            # What AWS does with an `aws login` session: it takes the command, then refuses it.
+            label = X86 if option(cmd, "--instance-ids") == "i-x86" else ARM
+            self.machines[label] = "denied"
+            return 0, json.dumps({"Command": {"CommandId": f"cmd-{label}"}}), ""
         if action == "send-command":
             return self._start(json.loads(option(cmd, "--parameters")))
         if action == "describe-instances":
@@ -151,7 +174,9 @@ class Fake:
         ending = self.machines[label]
         status = "InProgress" if ending == "busy" else "Failed"
         output = "result not uploaded; it stays in ..." if ending == "silent-stuck" else ""
-        return 0, json.dumps({"Status": status, "StandardOutputContent": output}), ""
+        details = "AccessDenied" if ending == "denied" else status
+        found = {"Status": status, "StatusDetails": details, "StandardOutputContent": output}
+        return 0, json.dumps(found), ""
 
     def _copy(self, cmd):
         args = cmd[3:]
@@ -453,6 +478,18 @@ def test_a_stuck_machine_survives_a_later_interruption(h: Harness, interruption)
     h.cloud.sleep = stop
     assert h.run() == 1
     assert not h.destroyed() and h.said("bench-down")
+
+
+def test_commands_are_sent_as_the_stacks_role(h: Harness) -> None:
+    assert h.run() == 0
+    ssm = [c for c in h.fake.calls if "ssm" in c]
+    assert ssm and all(c[0] == "env" for c in ssm)
+
+
+def test_a_refused_command_says_why(h: Harness) -> None:
+    h.cloud.use_operator = lambda _arn: None  # as before the role: sent with the login itself
+    assert h.run() == 1
+    assert h.said("AccessDenied") and h.destroyed()
 
 
 def test_the_command_output_is_kept_for_a_failed_machine(h: Harness) -> None:

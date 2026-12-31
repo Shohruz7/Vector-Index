@@ -73,6 +73,10 @@ M12a also updates SPEC §8.1: two stacks, and about $10 per full session.
    - **The sweep stops 30 minutes before the cap**, so the logs are uploaded by a machine that is still up.
    - **The cap is re-armed on every boot**, because a scheduled `shutdown` is lost on reboot.
 2. **Region us-east-2 instead of us-east-1** (2026-12-26, approved by the human). The account's organization denies EC2, CloudFormation and SSM in us-east-1, and the vCPU quota there is 5. In us-east-2 they are allowed, the quota is 16, all three zones offer both machine types, and the prices are the same or lower. Nothing had been deployed. Another project of the human uses the same region and quota, so check what is running before each session.
+3. **Commands are sent as a role in the stack, not with the login itself** (2026-12-30, under the human's full permission for the AWS runs).
+   - The first trial run failed on both machines: SSM accepted each command, then marked it `AccessDenied` before it reached the machine. The sender was an `aws login` session of an administrator role. Two other projects of the human saw the same, and there the same command worked when a role sent it. Why AWS does this is not known.
+   - `BenchStack` and `ServerStack` each have an `OperatorRole`. It may send only the stack's own document, only to the stack's machines, and read the output. `cloud.py` and `check-deployment.sh` use it through a private copy of the AWS config; the AWS CLI still handles all keys. The role is deleted with the stack.
+   - Any identity in the account that may assume roles can use it while the stack exists.
 
 ## Consequences
 - Easier:
@@ -87,6 +91,7 @@ M12a also updates SPEC §8.1: two stacks, and about $10 per full session.
 - To verify in M12b, on the first siftsmall run:
   - deleting the stack works when its instances have already terminated themselves;
   - the time cap really terminates a machine.
+  - **Both verified on 2026-12-30:** two idle machines with a 1-hour cap terminated themselves, and the stack deleted cleanly, then and after every run.
 - Revisit if:
   - measured sessions come close to 14 hours, or cost more than $10;
   - drift checks fail often (ADR 0010 then moves to a dedicated host or `.metal`, which changes the cost);

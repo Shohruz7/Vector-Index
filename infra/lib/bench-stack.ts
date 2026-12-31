@@ -6,6 +6,7 @@ import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import { closedNetwork } from "./closed-network.ts";
+import { operatorRole } from "./operator-role.ts";
 
 export const MACHINES = [
   { id: "X86", instanceType: "c7i.2xlarge", amiArch: "amd64" },
@@ -61,6 +62,7 @@ export class BenchStack extends Stack {
       },
     );
 
+    const instances: ec2.Instance[] = [];
     for (const { id, instanceType, amiArch } of MACHINES) {
       const userData = ec2.UserData.forLinux();
       // First, so the machine ends even if nothing else ever runs on it.
@@ -97,6 +99,7 @@ export class BenchStack extends Stack {
           reason: "No termination protection: the machine must be able to remove itself.",
         },
       );
+      instances.push(instance);
       new CfnOutput(this, `${id}InstanceId`, { value: instance.instanceId });
     }
 
@@ -105,6 +108,7 @@ export class BenchStack extends Stack {
       content: runBenchDocument(bucket.bucketName, maxHours),
     });
     new CfnOutput(this, "DocumentName", { value: document.ref });
+    operatorRole(this, document, instances);
   }
 }
 

@@ -1,10 +1,6 @@
 # Progress: Vector-Index
 
-**Active tasks:** one (rules in `AGENTS.md`, "Parallel worktrees").
-
-| Task | Worktree | Branch | Scope for now |
-|---|---|---|---|
-| **M11** (Tier 2) | `../Vector-Index-M11` | `task/M11-server` | M11a is merged. M11b (HTTP server, S3, image, AWS) is written and tested locally ([notes](progress/M11-server/summary.md)). Next: PR, AWS runs |
+**Active tasks:** M12b, the write-up of the AWS runs (`docs/aws-results`, on top of `task/M12b-ssm-role`). Next: push, PR, CI.
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -18,7 +14,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M4** (2026-12-12, PRs #7 and #8 merged): ablation variants (nested links, `unordered_set`/bitset visited, two prefetch strategies) proven to return identical results; `search_with_stats()`; Low Power Mode capture; FAISS counters; round-robin ablation rounds. Three SIFT1M sessions on the Mac failed the drift check (committed as indicative evidence): prefetch-all looks like 1.16–1.20× search and 0.88× build; vindex does within 4% of FAISS's distance computations per query. Defaults unchanged; citable ablation moves to M12. See [`progress/M4-ablations/`](progress/M4-ablations/summary.md).
 - **M5** (2026-12-23, PR #10 merged): AVX2, AVX-512 and NEON kernels with runtime dispatch, all run in CI (AVX-512 under Intel SDE); micro-benchmarks; callgrind gate (+5% limit). NEON is 1.22× scalar on L2² at 128 dims and 1.88× at 1536 on the Mac (`bench/results/kernels-20261223-f7743fb.json`); siftsmall ids unchanged. See [`progress/M5-simd/`](progress/M5-simd/summary.md).
 - **M6** (2026-12-23, PR #11 merged): parallel `add_batch`, concurrent `add` and searches during inserts, clean under TSan; one thread still builds the same graph. SIFT1M builds 3.79× faster with 8 threads on the Mac, indicative (`bench/results/vindex-hnsw-sift1m-M16-efc200*-20261223-d0b1b3e.json`). See [`progress/M6-concurrency/`](progress/M6-concurrency/summary.md).
-- **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. **Nothing has been deployed.** The first deploy and final runs are M12b, after M7. See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
+- **M12a** (2026-12-23, PR #13 merged): cloud benchmark infrastructure. CDK stacks, the instance script and `bench/cloud.py`, tested against fake AWS commands; CI runs the real script on x86 and ARM. The first deploy and final runs were M12b (below). See [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/summary.md) and the [runbook](runbooks/cloud-bench.md).
 - **M10** (2026-12-24, PR #17 merged): Python bindings (NumPy in and out, no copy of the input, GIL released), wheels for Linux x86_64 and aarch64 and macOS arm64, a harness adapter, and a demo that finds passages in this repo's docs. The package is `vindex-hnsw`, imported as `vindex`. Nothing is published yet: that takes a `v*` tag. See [`progress/M10-python-bindings/`](progress/M10-python-bindings/summary.md).
 - **M7** (2026-12-24, PR #15 merged): int8 kernels (scalar, NEON, AVX2), a global-scale quantizer, `Index::quantize(path)` and exact re-ranking from a mapped f32 file. SIFT1M: 4× smaller vector storage, 2.40× smaller vectors + links; at recall@10 0.95 on the Mac, 27,942 QPS against 13,822 for f32, indicative. Resident memory did not fall with a warm page cache (`bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json`). See [`progress/M7-quantization/`](progress/M7-quantization/summary.md).
 - **M8** (2026-12-25, PRs #21 and #22 merged): `save`, `load` and read-only `open_mmap` with file format version 1 (ADR 0007), crash-safe replacement, a loader that checks checksums and graph structure, loader fuzzing in CI, Python `save`/`load`. SIFT1M cold start to the first result: 0.578 s mapped against 1.160 s loaded; Mac, indicative (`bench/results/startup-sift1m-20261225-1ebbf82.json`). See [`progress/M8-persistence/`](progress/M8-persistence/summary.md).
@@ -26,9 +22,12 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M9b** (2026-12-26, PR #24 merged): tags, `search_filtered()` with a planner that walks the graph or scans the matches, and tags in file version 2, which is now frozen. See [`progress/M9-deletes-filters/`](progress/M9-deletes-filters/summary.md).
 - **M11a** (2026-12-26, PR #25 merged): a durable `Collection` with a group-commit log, snapshots, recovery and compaction (ADR 0015). 200 `SIGKILL` runs lost no acknowledged write; that covers a killed process, not a power cut. Saved indexes also open faster, through cheaper link checks and CRC-32C with the CPU's instructions, which replaced the planned mapped links. SIFT1M cold start to the first result: 0.408 s mapped, before 0.578 s; Mac, indicative (`bench/results/startup-sift1m-20261226-23db630.json`). See [`progress/M11-server/`](progress/M11-server/summary.md).
 
+- **M11b** (PR #26, checked on AWS 2026-12-30): HTTP server, S3 copies, image; server benchmark on c7i and c7g; a deployed server passed kill, restore and reboot checks. See [`progress/M11-server/results.md`](progress/M11-server/results.md).
+- **M12b** (2026-12-30 and 31): SIFT1M ablation, int8, build scaling and the full comparison on c7i and c7g. Prefetching every neighbour is now the default (ADR 0001, Amendment 2); AVX-512 stays first (ADR 0002). The full comparisons are cited although the drift check flagged them (ADR 0010, Amendment 6). See [`benchmarks.md`](benchmarks.md).
+
 ## Next
-1. **M11b** (HTTP server, S3, image, benchmark): the PR and CI, then the AWS runs (`docs/progress/M11-server/aws.md`).
-2. **M12b**, the paid cloud runs: siftsmall smoke runs first, then the SIFT1M sessions, the citable ablation, the int8 and build-scaling extras, and the ADR 0001 default decision. Each run needs approval; see the [runbook](runbooks/cloud-bench.md) and [`progress/M12-cloud-infra/`](progress/M12-cloud-infra/).
+1. Push `docs/aws-results`, open the PR, and decide on the callgrind gate (below).
+2. Fill the resume from the table below.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -66,8 +65,14 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-26 | M11 is two parts: M11a (durable collection, mapped links) and M11b (HTTP server, S3, image, benchmark). Writes get 503 during a compaction. Server collections are f32 only. ADRs 0015 and 0016 are reserved for M11 | — ([`tasks/M11.md`](tasks/M11.md)) |
 | 2026-12-26 | Our own log of upsert and delete requests, plus full snapshots with `Index::save`. One thread per collection does all the writing; group commit has no timer by default | [0015](adr/0015-wal-snapshots-and-recovery.md) (accepted) |
 | 2026-12-26 | Faster checks replace the mapped links planned for M11a: a profile showed that checking the links, not reading them, takes most of a cached open, and the server opens with `load()`, which mapping would not help | [0007](adr/0007-on-disk-format.md) (Amendment 2, accepted) |
+| 2026-12-30 | SSM commands are sent as a role in the stack: AWS refuses them from an `aws login` session | [0014](adr/0014-cloud-benchmark-infrastructure.md) (Amendment 3) |
+| 2026-12-31 | Prefetching every neighbour's vector is the default | [0001](adr/0001-graph-memory-layout.md) (Amendment 2) |
+| 2026-12-31 | AVX-512 stays ahead of AVX2: AVX2 ran at 0.899–0.915 of its speed on c7i | [0002](adr/0002-simd-strategy.md) |
+| 2026-12-31 | The two full comparisons are cited despite the drift flag, without a rerun | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 6) |
 
 ## Open questions for the human
+- **M12b, callgrind gate:** prefetching by default costs 5.24% more instructions on insert (limit 5%, measured on ARM in a container), though builds are faster on c7g. CI measures x86 and has not run. Accept, or make inserts skip the prefetch?
+- **M12b, drift checks:** three result files have been flagged (the siftsmall trial on c7i and both full comparisons). ADR 0014 says to revisit if this happens often; the FAISS reference point differs between processes on c7i for unknown reasons.
 - **M7:** re-ranking 20 matched f32 on SIFT1M. ADR 0004's suggestion stays 50 as margin; lower it after more datasets? (Assumed: keep 50.)
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
 - None blocking. M2's two questions are answered in [`progress/M2-hnsw/review.md`](progress/M2-hnsw/review.md#open-questions). Observations for M4/M12 are in [`progress/M3-comparison-harness/review.md`](progress/M3-comparison-harness/review.md#open-questions).
@@ -79,9 +84,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - int8 in the Python bindings: M10 and M7 are both merged, and the bindings don't expose it yet (`quantize()` and `rerank_k`; SPEC §6.9 calls it `quant`)
 - README: building from source on a Mac needs a newer compiler than AppleClang 17, which hides `std::jthread` (21 works); say so in Setup
 - FAISS's M3b lead: look at memory access next (prefetch, layout), not arithmetic
-- Add `{"kernel": "scalar"}` to `bench/grids/sift1m-ablation.json` for M12's SIMD on/off row on x86
 - Universal macOS wheels (M10) need AVX flags per architecture slice
-- **M12:** run `bench/grids/sift1m-ablation.json` (3 rounds) on c7i and c7g; decide the visited-set and prefetch defaults from it as an ADR 0001 amendment (Mac sessions are indicative only)
 - C++ HDF5 reader behind `VINDEX_HDF5` (GloVe in `vindex-bench`); today GloVe goes through Python only
 - Brute-force MT scaling: 10 threads ≈ 1.43× one thread on SIFT1M. Measure whether that's bandwidth or P/E-core imbalance (thread sweep), then consider query-blocked scanning or work stealing
 
@@ -90,8 +93,10 @@ Placeholders on the resume until measured. Fill from results files only. (M1 mea
 
 | Resume claim (placeholder) | SPEC | Real value | Results file | Date |
 |---|---|---|---|---|
-| 0.95 recall@10 at 8K QPS | §12.1 | | | |
-| within 15% of hnswlib | §12.1 | | | |
-| 4× less memory | §12.3 | **4× smaller vector storage** (vectors + links: 2.40×). Say it that way, not "4× less memory" | `bench/results/vindex-hnsw-sift1m-M16-efc200-int8-20261224-d3c3772.json` | 2026-12-24 |
-| (Tier 2) 200 SIGKILL crash tests, 0 lost writes | §6.8 | | | |
+| 0.95 recall@10 at 8K QPS | §12.1 | **7,178 QPS** at 0.95, c7i, single thread; drift check flagged | `bench/results/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65.json` | 2026-12-31 |
+| within 15% of hnswlib | §12.1 | **1.04× hnswlib (shipped)** on c7i, so on par; drift check flagged. FAISS: 7,386 QPS | same file | 2026-12-31 |
+| 4× less memory | §12.3 | **4× smaller vector storage** (vectors + links: 2.40×). Say it that way, not "4× less memory" | `bench/results/extras-sift1m-c7i.2xlarge-20261231-2dd1e65.json` | 2026-12-31 |
+| int8 raises QPS | §12.3 | **1.50×** at recall 0.95 on c7i (re-rank 20) | same file | 2026-12-31 |
+| (Tier 2) durable writes, search latency | §6.8 | **4,978 writes/s**; separately **15,276 searches/s, p99 5.56 ms** (64 clients, recall 0.963), c7i, before prefetch became default | `bench/results/server-sift1m-c7i.2xlarge-20261230-814b154.json` | 2026-12-30 |
+| (Tier 2) 200 SIGKILL crash tests, 0 lost writes | §6.8 | **200 kills, 0 lost**, on the Mac; on AWS 5 kills, 0 lost | `docs/progress/M11-server/results.md` | 2026-12-30 |
 | (Tier 2) 1M-vector mmap cold start X ms | §12.6 | 408 ms, Mac, indicative | `bench/results/startup-sift1m-20261226-23db630.json` | 2026-12-26 |

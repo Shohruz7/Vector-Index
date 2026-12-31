@@ -22,3 +22,21 @@ No benchmark was run and no timing is recorded. Nothing has been deployed and no
 3. The ablation (`sift1m-ablation`, with scalar and AVX2 kernels): the ADR 0001 defaults and the ADR 0002 AVX-512 check.
 4. int8, memory (SPEC §12.3) and build scaling: `--grid extras`.
 5. Cache-miss counts: only if these VMs expose the counters.
+
+# M12b: the cloud runs (2026-12-30 and 31, us-east-2)
+
+| Run | Commit | Outcome |
+|---|---|---|
+| siftsmall trial | ac34693 | failed: SSM refused commands from an `aws login` session; fixed in 814b154 (an operator role) |
+| siftsmall trial | 814b154 | valid files; c7i flagged for drift |
+| idle machines, 1 h cap | 814b154 | both terminated themselves; the stack deleted cleanly |
+| server, siftsmall and SIFT1M | 814b154 | passed |
+| deployed `ServerStack` checks | 814b154 | passed |
+| ablation, 4 h cap | 814b154 | stopped by the agent: the cap was too short for c7g |
+| ablation, 7 h cap | 814b154 | citable on both |
+| int8 and build scaling | 2dd1e65 | passed (drift 0.021, 0.023) |
+| `sift1m-full`, 20 h cap | 2dd1e65 | both flagged for drift; not rerun (owner's decision) |
+
+The session that launched the full comparison restarted and killed the local runner; the machines were unaffected, and `cloud.py collect` fetched the results and deleted the stack.
+
+**Spend against the estimate.** The bill was not checked. Benchmark time from the result files at the list prices in `docs/tasks/M12b.md` ($0.357/h c7i, $0.290/h c7g), without setup: ablation about $2.76 (estimate $1.30), full comparison about $5.31 (estimate $6).

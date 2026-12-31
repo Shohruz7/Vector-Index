@@ -6,7 +6,7 @@ namespace vindex::graph {
 
 template class HnswGraph<FlatLinkStore, GenerationVisited>;
 template class HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>;
-template class HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>;
+template class HnswGraph<FlatLinkStore, GenerationVisited, NoPrefetch>;
 template class HnswGraph<FlatLinkStore, BitsetVisited>;
 template class HnswGraph<FlatLinkStore, UnorderedSetVisited>;
 template class HnswGraph<NestedLinkStore, GenerationVisited>;
