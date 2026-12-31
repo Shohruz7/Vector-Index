@@ -1,0 +1,5594 @@
+{
+  "config": {
+    "grid": "sift1m-ablation",
+    "grid_content": {
+      "builds": {
+        "M": [
+          16
+        ],
+        "ef_construction": [
+          200
+        ]
+      },
+      "drift": {
+        "M": 16,
+        "dataset": "siftsmall",
+        "ef_construction": 200,
+        "ef_search": 64,
+        "threshold": 0.1
+      },
+      "ef_search": [
+        32,
+        48,
+        64,
+        96,
+        128
+      ],
+      "k": 10,
+      "libraries": {
+        "faiss": {},
+        "vindex": {
+          "variants": [
+            {},
+            {
+              "links": "nested"
+            },
+            {
+              "visited": "unordered"
+            },
+            {
+              "visited": "bitset"
+            },
+            {
+              "prefetch": "next"
+            },
+            {
+              "prefetch": "all"
+            },
+            {
+              "kernel": "scalar"
+            },
+            {
+              "kernel": "avx2"
+            }
+          ]
+        }
+      },
+      "min_sample_seconds": 1.0,
+      "name": "sift1m-ablation",
+      "rounds": 3,
+      "runs": 3,
+      "seed": 100,
+      "spread": {
+        "max_reruns": 2,
+        "threshold": 0.1
+      },
+      "warmup": 1
+    },
+    "grid_sha256": "30b69da4a75509598c1e186c104a192e729e20bb3c2450fc082acc41bdd74f60"
+  },
+  "dataset": {
+    "dims": 128,
+    "metric": "l2",
+    "n_base": 1000000,
+    "n_queries": 10000,
+    "name": "sift1m"
+  },
+  "env": {
+    "arch": "aarch64",
+    "cpu_model": "arm implementer 0x41 part 0xd40",
+    "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+    "git_dirty": false,
+    "hardware_threads": 8,
+    "os": "Linux 7.0.0-1021-aws",
+    "packages": {
+      "faiss-cpu": "1.16.1",
+      "numpy": "2.5.5"
+    },
+    "python": "3.12.3",
+    "timestamp_utc": "2026-12-30T20:31:58Z"
+  },
+  "host": {
+    "cloud": {
+      "ami_id": "ami-0f25669175e4ef175",
+      "availability_zone": "us-east-2a",
+      "instance_type": "c7g.2xlarge",
+      "provider": "aws",
+      "region": "us-east-2"
+    },
+    "governor": "unknown",
+    "kernel": "7.0.0-1021-aws",
+    "low_power_mode": null,
+    "pinning": "taskset:1",
+    "power": "unknown",
+    "smt": "off",
+    "turbo": "unknown"
+  },
+  "kind": "session",
+  "name": "sweep-sift1m-sift1m-ablation",
+  "runs": [
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 649.204464903,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200",
+      "peak_rss_bytes": 1255284736,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 163.781,
+            "p99": 234.792,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6375.9979810070845,
+            "reruns": 0,
+            "samples": [
+              6350.1903061544535,
+              6387.99764947494,
+              6375.9979810070845
+            ],
+            "spread": 0.005929635397173492
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 223.31400000000002,
+            "p99": 296.907,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4504.648379321323,
+            "reruns": 0,
+            "samples": [
+              4566.009370592731,
+              4504.648379321323,
+              4425.3943804156015
+            ],
+            "spread": 0.031215530788734912
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 287.09,
+            "p99": 368.91499999999996,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3610.158294166675,
+            "reruns": 0,
+            "samples": [
+              3652.125278103999,
+              3554.438949886083,
+              3610.158294166675
+            ],
+            "spread": 0.027058738220913602
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 416.904,
+            "p99": 531.034,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2536.241419498673,
+            "reruns": 0,
+            "samples": [
+              2574.412262723057,
+              2536.241419498673,
+              2525.6419090781856
+            ],
+            "spread": 0.019229381426359583
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 521.767,
+            "p99": 656.366,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1998.1746658442116,
+            "reruns": 0,
+            "samples": [
+              1965.7485600209193,
+              1998.1746658442116,
+              2004.39399121703
+            ],
+            "spread": 0.019340366914212308
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T20:32:58Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 717.934104835,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 145954376,
+      "name": "vindex-sift1m-M16-efc200-nested",
+      "peak_rss_bytes": 1278984192,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 179.92499999999998,
+            "p99": 256.271,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5669.793956620258,
+            "reruns": 0,
+            "samples": [
+              5827.6278205399585,
+              5541.135737966703,
+              5669.793956620258
+            ],
+            "spread": 0.05052954036164517
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 245.441,
+            "p99": 324.587,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4090.520924272772,
+            "reruns": 0,
+            "samples": [
+              4167.308223767715,
+              4090.520924272772,
+              4090.3887445620444
+            ],
+            "spread": 0.018804323612975047
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 318.71900000000005,
+            "p99": 407.848,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3258.487968591844,
+            "reruns": 0,
+            "samples": [
+              3313.7109553241926,
+              3222.2352607465864,
+              3258.487968591844
+            ],
+            "spread": 0.0280730496657741
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 446.825,
+            "p99": 558.5600000000001,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2283.9960300193115,
+            "reruns": 0,
+            "samples": [
+              2255.715430815334,
+              2283.9960300193115,
+              2315.3713979409436
+            ],
+            "spread": 0.026119120323122955
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 586.0830000000001,
+            "p99": 751.702,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1802.2937659750285,
+            "reruns": 0,
+            "samples": [
+              1848.9213874639343,
+              1780.74337238925,
+              1802.2937659750285
+            ],
+            "spread": 0.03782846967669581
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T20:45:53Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex[nested]-M16-efc200",
+      "variant": {
+        "links": "nested",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 938.23859269,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-unordered",
+      "peak_rss_bytes": 1251209216,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 211.22299999999998,
+            "p99": 316.645,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4847.790520308814,
+            "reruns": 0,
+            "samples": [
+              4903.564713890849,
+              4847.790520308814,
+              4828.6222937063485
+            ],
+            "spread": 0.015459087984628186
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 303.79,
+            "p99": 412.29,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3376.5763965180545,
+            "reruns": 0,
+            "samples": [
+              3334.310516382059,
+              3442.1038825698834,
+              3376.5763965180545
+            ],
+            "spread": 0.03192386415393454
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 405.694,
+            "p99": 513.561,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2572.8792079199525,
+            "reruns": 0,
+            "samples": [
+              2591.482261939478,
+              2572.8792079199525,
+              2538.7554300433912
+            ],
+            "spread": 0.020493318043762324
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 572.451,
+            "p99": 716.22,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1809.952258474799,
+            "reruns": 0,
+            "samples": [
+              1809.952258474799,
+              1808.3974332341766,
+              1819.5740083312512
+            ],
+            "spread": 0.0061750662453897345
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 709.9870000000001,
+            "p99": 896.886,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1404.8205941893498,
+            "reruns": 0,
+            "samples": [
+              1404.8205941893498,
+              1389.119609887161,
+              1433.3931544820168
+            ],
+            "spread": 0.0315154438780162
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T21:00:10Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex[unordered]-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "unordered"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 641.45593455,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-bitset",
+      "peak_rss_bytes": 1251610624,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 160.992,
+            "p99": 228.701,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6085.450998624669,
+            "reruns": 0,
+            "samples": [
+              6085.450998624669,
+              5810.201479827988,
+              6209.653660218378
+            ],
+            "spread": 0.06564052203865701
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 225.26100000000002,
+            "p99": 299.291,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4475.431294416002,
+            "reruns": 0,
+            "samples": [
+              4591.291390004056,
+              4475.431294416002,
+              4470.047383856693
+            ],
+            "spread": 0.027091021662792324
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 299.165,
+            "p99": 384.492,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3582.838032130109,
+            "reruns": 0,
+            "samples": [
+              3614.4577302946755,
+              3582.838032130109,
+              3398.8052865655045
+            ],
+            "spread": 0.060190397052628936
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 410.224,
+            "p99": 526.2030000000001,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2496.4241507553356,
+            "reruns": 0,
+            "samples": [
+              2427.0468978201684,
+              2496.4241507553356,
+              2528.705886289928
+            ],
+            "spread": 0.04072184145430613
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 521.3760000000001,
+            "p99": 665.169,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2018.7022826396524,
+            "reruns": 0,
+            "samples": [
+              2018.7022826396524,
+              2009.833939798112,
+              2022.6267042339102
+            ],
+            "spread": 0.006337122886228914
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T21:18:40Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex[bitset]-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "bitset"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 516.591921175,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-prefetch-next",
+      "peak_rss_bytes": 1256648704,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 128.429,
+            "p99": 177.496,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 7701.850943245954,
+            "reruns": 0,
+            "samples": [
+              7371.998801601977,
+              7701.850943245954,
+              7808.038017374585
+            ],
+            "spread": 0.05661486037391929
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 171.232,
+            "p99": 222.21099999999998,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5954.708236672242,
+            "reruns": 0,
+            "samples": [
+              5735.369989675841,
+              5992.093265158012,
+              5954.708236672242
+            ],
+            "spread": 0.04311265393342598
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 215.22899999999998,
+            "p99": 271.71500000000003,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4676.639338163498,
+            "reruns": 0,
+            "samples": [
+              4676.639338163498,
+              4801.958958004448,
+              4653.64682295678
+            ],
+            "spread": 0.03171340022681958
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 306.803,
+            "p99": 376.611,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3333.8799329499802,
+            "reruns": 0,
+            "samples": [
+              3281.5120386833723,
+              3410.50413713029,
+              3333.8799329499802
+            ],
+            "spread": 0.0386912849416203
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 413.217,
+            "p99": 504.76000000000005,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2536.455801365209,
+            "reruns": 0,
+            "samples": [
+              2606.4902101465786,
+              2517.1144786627538,
+              2536.455801365209
+            ],
+            "spread": 0.03523646319234885
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T21:31:27Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex[prefetch-next]-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "next",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 511.262497411,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-prefetch-all",
+      "peak_rss_bytes": 1256517632,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 121.55900000000001,
+            "p99": 170.309,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 8165.249961776423,
+            "reruns": 0,
+            "samples": [
+              8065.788904016643,
+              8165.249961776423,
+              8224.008179638011
+            ],
+            "spread": 0.01937715028468596
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 169.78,
+            "p99": 223.787,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6008.3003792527525,
+            "reruns": 0,
+            "samples": [
+              6093.8600592069815,
+              5950.64586093559,
+              6008.3003792527525
+            ],
+            "spread": 0.02383605832456789
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 218.447,
+            "p99": 277.396,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4770.238461630458,
+            "reruns": 0,
+            "samples": [
+              4792.356596087526,
+              4770.238461630458,
+              4752.5254628029015
+            ],
+            "spread": 0.00834992497859531
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 303.48,
+            "p99": 379.021,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3448.1837456237445,
+            "reruns": 0,
+            "samples": [
+              3335.917685443835,
+              3448.1837456237445,
+              3451.9839856470257
+            ],
+            "spread": 0.033660126247766216
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 403.466,
+            "p99": 499.05,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2619.593365357665,
+            "reruns": 0,
+            "samples": [
+              2614.3740236759095,
+              2619.593365357665,
+              2632.0873786828515
+            ],
+            "spread": 0.006761871991733173
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T21:41:40Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex[prefetch-all]-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "all",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 661.601729807,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "scalar",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200",
+      "peak_rss_bytes": 1256591360,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 174.207,
+            "p99": 245.988,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5887.9173174373145,
+            "reruns": 0,
+            "samples": [
+              5755.673489522792,
+              5929.778581255396,
+              5887.9173174373145
+            ],
+            "spread": 0.029569894131662524
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 240.74599999999998,
+            "p99": 320.932,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4278.661041957687,
+            "reruns": 0,
+            "samples": [
+              4234.255255175375,
+              4287.537912789809,
+              4278.661041957687
+            ],
+            "spread": 0.01245311490953117
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 306.452,
+            "p99": 394.02799999999996,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3405.4406165200976,
+            "reruns": 0,
+            "samples": [
+              3406.668700672721,
+              3405.4406165200976,
+              3338.851654907449
+            ],
+            "spread": 0.019914323402465368
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 431.373,
+            "p99": 542.395,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2395.276065096108,
+            "reruns": 0,
+            "samples": [
+              2395.276065096108,
+              2423.638850623846,
+              2385.1939998374587
+            ],
+            "spread": 0.01605027969285228
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 535.88,
+            "p99": 680.877,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1887.7182340176341,
+            "reruns": 0,
+            "samples": [
+              1887.7182340176341,
+              1892.4521211936321,
+              1868.922085028506
+            ],
+            "spread": 0.01246480313698466
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T21:51:47Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex[scalar]-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 671.213209545,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "scalar",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200",
+      "peak_rss_bytes": 1256468480,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 173.478,
+            "p99": 246.97199999999998,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5845.2378709410095,
+            "reruns": 0,
+            "samples": [
+              5911.589269247216,
+              5770.359382725592,
+              5845.2378709410095
+            ],
+            "spread": 0.024161529374832468
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 240.585,
+            "p99": 317.882,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4288.7910368333105,
+            "reruns": 0,
+            "samples": [
+              4290.069526299627,
+              4113.568532087944,
+              4288.7910368333105
+            ],
+            "spread": 0.04115402049105313
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 310.837,
+            "p99": 401.80199999999996,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3370.3011999187984,
+            "reruns": 0,
+            "samples": [
+              3390.848897641449,
+              3370.3011999187984,
+              3362.719508043767
+            ],
+            "spread": 0.008346253918896054
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 433.40400000000005,
+            "p99": 547.698,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2388.080337358091,
+            "reruns": 0,
+            "samples": [
+              2374.206667389236,
+              2406.121990693393,
+              2388.080337358091
+            ],
+            "spread": 0.01336442614801838
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 553.868,
+            "p99": 697.139,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1898.8687713171507,
+            "reruns": 0,
+            "samples": [
+              1898.8687713171507,
+              1908.0010301610475,
+              1879.7689306598843
+            ],
+            "spread": 0.014867851811360322
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T22:05:00Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex[scalar]-M16-efc200-round2",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 503.566330334,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-prefetch-all",
+      "peak_rss_bytes": 1256517632,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 119.70500000000001,
+            "p99": 168.237,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 8510.90074507804,
+            "reruns": 0,
+            "samples": [
+              8465.686009500634,
+              8510.90074507804,
+              8584.595950912728
+            ],
+            "spread": 0.013971487269530299
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 177.39200000000002,
+            "p99": 235.92000000000002,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6085.011252113769,
+            "reruns": 0,
+            "samples": [
+              6091.826160178789,
+              6062.710287720874,
+              6085.011252113769
+            ],
+            "spread": 0.004784851046545125
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 211.12,
+            "p99": 269.947,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4823.330079477883,
+            "reruns": 0,
+            "samples": [
+              4777.368336556324,
+              4823.330079477883,
+              4905.149961336014
+            ],
+            "spread": 0.026492407252692547
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 296.91,
+            "p99": 369.63300000000004,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3450.81550640001,
+            "reruns": 0,
+            "samples": [
+              3470.6975279267576,
+              3449.4672711908192,
+              3450.81550640001
+            ],
+            "spread": 0.006152243345540776
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 384.601,
+            "p99": 477.839,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2710.013005265692,
+            "reruns": 0,
+            "samples": [
+              2681.5566096956004,
+              2710.013005265692,
+              2719.5211446282615
+            ],
+            "spread": 0.014008986251687382
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T22:18:24Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex[prefetch-all]-M16-efc200-round2",
+      "variant": {
+        "links": "flat",
+        "prefetch": "all",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 513.951319093,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-prefetch-next",
+      "peak_rss_bytes": 1256665088,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 122.856,
+            "p99": 170.437,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 8043.483716449825,
+            "reruns": 0,
+            "samples": [
+              7950.375568387754,
+              8043.483716449825,
+              8273.099145976745
+            ],
+            "spread": 0.040122363513832256
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 171.452,
+            "p99": 222.636,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6026.540895747336,
+            "reruns": 0,
+            "samples": [
+              6002.203593807158,
+              6190.228568952975,
+              6026.540895747336
+            ],
+            "spread": 0.031199485475739266
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 210.90200000000002,
+            "p99": 262.06899999999996,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4834.1570024633065,
+            "reruns": 0,
+            "samples": [
+              4754.864241215458,
+              4908.193745264406,
+              4834.1570024633065
+            ],
+            "spread": 0.031717940474588924
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 312.173,
+            "p99": 385.994,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3386.014183539373,
+            "reruns": 0,
+            "samples": [
+              3386.014183539373,
+              3355.4828600334945,
+              3473.947380872868
+            ],
+            "spread": 0.034986421916149084
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 396.398,
+            "p99": 484.334,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2675.145177627529,
+            "reruns": 0,
+            "samples": [
+              2675.145177627529,
+              2709.267699876916,
+              2626.621989115428
+            ],
+            "spread": 0.030893916133098706
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T22:28:20Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex[prefetch-next]-M16-efc200-round2",
+      "variant": {
+        "links": "flat",
+        "prefetch": "next",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 633.749891612,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-bitset",
+      "peak_rss_bytes": 1252786176,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 159.072,
+            "p99": 226.55700000000002,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6422.776674670165,
+            "reruns": 0,
+            "samples": [
+              6234.709818393465,
+              6422.776674670165,
+              6533.211398521105
+            ],
+            "spread": 0.046475472408196356
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 219.249,
+            "p99": 293.158,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4506.401096482734,
+            "reruns": 0,
+            "samples": [
+              4443.991980882242,
+              4506.401096482734,
+              4566.104493589047
+            ],
+            "spread": 0.027097568567989602
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 280.843,
+            "p99": 364.55199999999996,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3758.048216801104,
+            "reruns": 0,
+            "samples": [
+              3611.4232263571025,
+              3776.6060322963012,
+              3758.048216801104
+            ],
+            "spread": 0.043954413676949654
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 415.947,
+            "p99": 529.331,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2490.569702519882,
+            "reruns": 0,
+            "samples": [
+              2562.650584679802,
+              2490.569702519882,
+              2457.6908870165284
+            ],
+            "spread": 0.04214284689847401
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 508.56399999999996,
+            "p99": 652.466,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1976.7315145998866,
+            "reruns": 0,
+            "samples": [
+              1976.7315145998866,
+              1984.643345009727,
+              1967.8777641139955
+            ],
+            "spread": 0.008481465880370251
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T22:38:29Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex[bitset]-M16-efc200-round2",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "bitset"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 928.605792352,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-unordered",
+      "peak_rss_bytes": 1251287040,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 193.237,
+            "p99": 285.02,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5048.090143612425,
+            "reruns": 0,
+            "samples": [
+              5048.090143612425,
+              4993.302416059756,
+              5204.011047093385
+            ],
+            "spread": 0.041740267118694004
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 288.44800000000004,
+            "p99": 393.04200000000003,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3454.9803348047312,
+            "reruns": 0,
+            "samples": [
+              3454.9803348047312,
+              3561.6465118278693,
+              3378.8066215708654
+            ],
+            "spread": 0.05292067466060921
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 382.71,
+            "p99": 485.339,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2677.1321996715587,
+            "reruns": 0,
+            "samples": [
+              2677.1321996715587,
+              2663.070749219779,
+              2705.2881334109425
+            ],
+            "spread": 0.01576962997805747
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 550.467,
+            "p99": 694.3480000000001,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1884.5395700451202,
+            "reruns": 0,
+            "samples": [
+              1935.911651363704,
+              1884.5395700451202,
+              1857.7902871054653
+            ],
+            "spread": 0.04145382007360473
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 711.748,
+            "p99": 904.337,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1469.305198885004,
+            "reruns": 0,
+            "samples": [
+              1478.3464411036337,
+              1469.305198885004,
+              1461.908883328728
+            ],
+            "spread": 0.011187299811760955
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T22:51:06Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex[unordered]-M16-efc200-round2",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "unordered"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 714.67495811,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 145954376,
+      "name": "vindex-sift1m-M16-efc200-nested",
+      "peak_rss_bytes": 1278996480,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 179.863,
+            "p99": 253.71299999999997,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5684.124909513421,
+            "reruns": 0,
+            "samples": [
+              5684.124909513421,
+              5633.536111019709,
+              5815.9956501331035
+            ],
+            "spread": 0.03209984685734387
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 247.85299999999998,
+            "p99": 329.834,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3971.9041071484744,
+            "reruns": 0,
+            "samples": [
+              3971.9041071484744,
+              3906.676694553598,
+              3986.120173300656
+            ],
+            "spread": 0.020001358694455632
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 316.53200000000004,
+            "p99": 407.375,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3205.8678872166574,
+            "reruns": 0,
+            "samples": [
+              3305.0766783226222,
+              3152.9651962342527,
+              3205.8678872166574
+            ],
+            "spread": 0.047447832362310184
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 443.68100000000004,
+            "p99": 558.371,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2339.066617570438,
+            "reruns": 0,
+            "samples": [
+              2339.066617570438,
+              2301.430318322022,
+              2365.7723553190294
+            ],
+            "spread": 0.027507569264461136
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 577.118,
+            "p99": 725.703,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1792.669078895684,
+            "reruns": 0,
+            "samples": [
+              1806.9660609904536,
+              1792.669078895684,
+              1789.9719635295176
+            ],
+            "spread": 0.009479773852854473
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T23:09:21Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex[nested]-M16-efc200-round2",
+      "variant": {
+        "links": "nested",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 648.794649881,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200",
+      "peak_rss_bytes": 1255284736,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 162.699,
+            "p99": 232.391,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6203.539663676697,
+            "reruns": 0,
+            "samples": [
+              6203.539663676697,
+              6166.764827893065,
+              6321.072699437769
+            ],
+            "spread": 0.024874165381454136
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 224.168,
+            "p99": 296.957,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4620.439848574657,
+            "reruns": 0,
+            "samples": [
+              4585.3048336743805,
+              4644.563438520983,
+              4620.439848574657
+            ],
+            "spread": 0.01282531680720468
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 309.433,
+            "p99": 401.50800000000004,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3436.870543174541,
+            "reruns": 0,
+            "samples": [
+              3599.3804459865682,
+              3436.870543174541,
+              3279.47466520358
+            ],
+            "spread": 0.09308054428128099
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 409.91999999999996,
+            "p99": 519.925,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2539.8919248250368,
+            "reruns": 0,
+            "samples": [
+              2473.13189937319,
+              2539.8919248250368,
+              2556.80545640857
+            ],
+            "spread": 0.032943747022284746
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 522.607,
+            "p99": 665.461,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1979.2985320913847,
+            "reruns": 0,
+            "samples": [
+              2000.8117805601548,
+              1922.839470891109,
+              1979.2985320913847
+            ],
+            "spread": 0.03939391072384522
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T23:23:34Z"
+      },
+      "sweep_round": 2,
+      "sweep_unit": "vindex-M16-efc200-round2",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 644.380090399,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200",
+      "peak_rss_bytes": 1255288832,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 161.26500000000001,
+            "p99": 229.184,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6293.985026574376,
+            "reruns": 0,
+            "samples": [
+              5921.7102016549115,
+              6314.640077579697,
+              6293.985026574376
+            ],
+            "spread": 0.062429426550232134
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 232.733,
+            "p99": 309.22700000000003,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4545.882399773392,
+            "reruns": 0,
+            "samples": [
+              4545.882399773392,
+              4622.518150821374,
+              4488.354686609689
+            ],
+            "spread": 0.029513184111047863
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 295.15200000000004,
+            "p99": 383.324,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3660.718519139143,
+            "reruns": 0,
+            "samples": [
+              3660.718519139143,
+              3685.954705532626,
+              3471.961927548755
+            ],
+            "spread": 0.05845649614005121
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 403.741,
+            "p99": 510.39200000000005,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2523.7777767401685,
+            "reruns": 0,
+            "samples": [
+              2545.9383268773286,
+              2518.562387845615,
+              2523.7777767401685
+            ],
+            "spread": 0.010847206629687384
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 524.571,
+            "p99": 667.834,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1990.9052652253515,
+            "reruns": 0,
+            "samples": [
+              1990.295877371198,
+              2041.5713266892903,
+              1990.9052652253515
+            ],
+            "spread": 0.025754841384825235
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T23:36:29Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex-M16-efc200-round3",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 714.334602869,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 145954376,
+      "name": "vindex-sift1m-M16-efc200-nested",
+      "peak_rss_bytes": 1278996480,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 183.085,
+            "p99": 259.867,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5569.884960325685,
+            "reruns": 0,
+            "samples": [
+              5470.73891534117,
+              5569.884960325685,
+              5618.334222872954
+            ],
+            "spread": 0.026498807171621463
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 247.748,
+            "p99": 326.509,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4077.84225707264,
+            "reruns": 0,
+            "samples": [
+              4047.164921795726,
+              4077.84225707264,
+              4080.030122144307
+            ],
+            "spread": 0.008059458477477691
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 320.99800000000005,
+            "p99": 411.322,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3238.5523720382066,
+            "reruns": 0,
+            "samples": [
+              3162.13450781738,
+              3238.5523720382066,
+              3240.004107806808
+            ],
+            "spread": 0.02404457024124647
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 456.877,
+            "p99": 571.446,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2287.9920992557754,
+            "reruns": 0,
+            "samples": [
+              2287.9920992557754,
+              2362.7606351037643,
+              2243.0237110924736
+            ],
+            "spread": 0.052332752394659954
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 582.161,
+            "p99": 723.225,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1791.111341729831,
+            "reruns": 0,
+            "samples": [
+              1791.111341729831,
+              1774.0802611441604,
+              1819.0548060655929
+            ],
+            "spread": 0.02510985435332938
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T23:49:19Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex[nested]-M16-efc200-round3",
+      "variant": {
+        "links": "nested",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 933.419738602,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-unordered",
+      "peak_rss_bytes": 1251287040,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 201.09699999999998,
+            "p99": 299.176,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 5139.543266387712,
+            "reruns": 0,
+            "samples": [
+              5238.157042361873,
+              5139.543266387712,
+              5048.780830654039
+            ],
+            "spread": 0.036846895121273225
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 295.698,
+            "p99": 403.125,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3545.2885474062705,
+            "reruns": 0,
+            "samples": [
+              3510.4947956793544,
+              3545.2885474062705,
+              3567.9482850843174
+            ],
+            "spread": 0.01620558909006035
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 401.324,
+            "p99": 506.68399999999997,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2668.943552375254,
+            "reruns": 0,
+            "samples": [
+              2759.1853788261437,
+              2668.943552375254,
+              2620.4683498251256
+            ],
+            "spread": 0.05197450836963765
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 554.717,
+            "p99": 696.5609999999999,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1876.3869796356882,
+            "reruns": 0,
+            "samples": [
+              1860.5689197556312,
+              1888.6133290823418,
+              1876.3869796356882
+            ],
+            "spread": 0.014945962443288528
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 710.6890000000001,
+            "p99": 902.125,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1468.591204587861,
+            "reruns": 0,
+            "samples": [
+              1453.983980707647,
+              1484.146915235336,
+              1468.591204587861
+            ],
+            "spread": 0.02053868662256751
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-31T00:03:33Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex[unordered]-M16-efc200-round3",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "unordered"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 634.604048398,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-bitset",
+      "peak_rss_bytes": 1252790272,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 162.19899999999998,
+            "p99": 229.888,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6301.318270754558,
+            "reruns": 0,
+            "samples": [
+              6200.484880893919,
+              6301.318270754558,
+              6334.497974705168
+            ],
+            "spread": 0.02126746944892885
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 220.755,
+            "p99": 294.354,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4517.533737223166,
+            "reruns": 0,
+            "samples": [
+              4481.121819092761,
+              4517.533737223166,
+              4622.7637660536775
+            ],
+            "spread": 0.03135382162037393
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 280.97499999999997,
+            "p99": 365.13,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3541.0115427932556,
+            "reruns": 0,
+            "samples": [
+              3541.0115427932556,
+              3412.4063014567623,
+              3600.1107126206966
+            ],
+            "spread": 0.05300869790892222
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 399.683,
+            "p99": 508.77599999999995,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2606.5396359148945,
+            "reruns": 0,
+            "samples": [
+              2583.5115236561405,
+              2606.5396359148945,
+              2683.241842907769
+            ],
+            "spread": 0.0382615778703181
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 502.643,
+            "p99": 635.313,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2039.5185184630739,
+            "reruns": 0,
+            "samples": [
+              2044.7481744644722,
+              2039.5185184630739,
+              2007.045156803818
+            ],
+            "spread": 0.01848623453003322
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-31T00:21:53Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex[bitset]-M16-efc200-round3",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "bitset"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 508.400111909,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-prefetch-next",
+      "peak_rss_bytes": 1256787968,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 121.668,
+            "p99": 168.57999999999998,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 8482.108390625543,
+            "reruns": 0,
+            "samples": [
+              8132.407929828021,
+              8482.108390625543,
+              8511.350324843856
+            ],
+            "spread": 0.04467549547405488
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 169.285,
+            "p99": 220.92100000000002,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6050.2306044789875,
+            "reruns": 0,
+            "samples": [
+              6050.2306044789875,
+              6118.257421366408,
+              6033.997852508613
+            ],
+            "spread": 0.013926670628953945
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 215.889,
+            "p99": 270.481,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4776.936135291656,
+            "reruns": 0,
+            "samples": [
+              4798.2895725253775,
+              4711.223437021602,
+              4776.936135291656
+            ],
+            "spread": 0.018226355353704073
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 305.634,
+            "p99": 375.55400000000003,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3455.897669200125,
+            "reruns": 0,
+            "samples": [
+              3449.8365133860766,
+              3497.7555547940788,
+              3455.897669200125
+            ],
+            "spread": 0.013865873933441185
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 391.757,
+            "p99": 477.21,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2695.8124697824023,
+            "reruns": 0,
+            "samples": [
+              2731.433808186536,
+              2695.8124697824023,
+              2639.6903594849196
+            ],
+            "spread": 0.034031836312791414
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-31T00:34:31Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex[prefetch-next]-M16-efc200-round3",
+      "variant": {
+        "links": "flat",
+        "prefetch": "next",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 502.591996134,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200-prefetch-all",
+      "peak_rss_bytes": 1256525824,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 123.558,
+            "p99": 172.952,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 8167.493407438221,
+            "reruns": 0,
+            "samples": [
+              8007.433524749164,
+              8409.183962444988,
+              8167.493407438221
+            ],
+            "spread": 0.049188951573556926
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 165.575,
+            "p99": 216.212,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6153.60811335015,
+            "reruns": 0,
+            "samples": [
+              6153.60811335015,
+              6025.704925692426,
+              6184.683801756996
+            ],
+            "spread": 0.025835066701707668
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 211.23100000000002,
+            "p99": 267.01099999999997,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4809.753499806071,
+            "reruns": 0,
+            "samples": [
+              4668.462741306046,
+              4841.355582099858,
+              4809.753499806071
+            ],
+            "spread": 0.035946299701384486
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 301.795,
+            "p99": 377.977,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3447.393387610798,
+            "reruns": 0,
+            "samples": [
+              3508.731016789772,
+              3447.393387610798,
+              3374.196846799482
+            ],
+            "spread": 0.039024896454746785
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 383.416,
+            "p99": 474.327,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2680.787388969192,
+            "reruns": 0,
+            "samples": [
+              2653.7963981236926,
+              2698.836346106195,
+              2680.787388969192
+            ],
+            "spread": 0.01680101457050682
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-31T00:44:33Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex[prefetch-all]-M16-efc200-round3",
+      "variant": {
+        "links": "flat",
+        "prefetch": "all",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 655.86975379,
+      "build_stats": {
+        "level_counts": [
+          937187,
+          58914,
+          3640,
+          245,
+          14
+        ],
+        "parent_fallbacks": 0,
+        "size": 1000000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "scalar",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 146062492,
+      "name": "vindex-sift1m-M16-efc200",
+      "peak_rss_bytes": 1256468480,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 161.857,
+            "p99": 228.92600000000002,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6031.524815137942,
+            "reruns": 0,
+            "samples": [
+              5842.399967372767,
+              6031.524815137942,
+              6155.524695352296
+            ],
+            "spread": 0.0519146878404027
+          },
+          "recall_at_k": 0.9035599999999716,
+          "recall_at_k_tie_aware": 0.90443,
+          "search_stats": {
+            "distance_computations": 757.0075,
+            "hops": 43.5653,
+            "hops_per_layer": [
+              34.3719,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 638.768
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 230.291,
+            "p99": 305.864,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4396.230708718682,
+            "reruns": 0,
+            "samples": [
+              4188.39706714046,
+              4441.4206897075255,
+              4396.230708718682
+            ],
+            "spread": 0.0575546733853763
+          },
+          "recall_at_k": 0.943069999999969,
+          "recall_at_k_tie_aware": 0.94389,
+          "search_stats": {
+            "distance_computations": 1004.5431,
+            "hops": 58.9692,
+            "hops_per_layer": [
+              49.7758,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 886.3036
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 309.608,
+            "p99": 397.877,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3338.2662203362893,
+            "reruns": 0,
+            "samples": [
+              3448.184879927365,
+              3338.2662203362893,
+              3302.8581092734257
+            ],
+            "spread": 0.0435336072865091
+          },
+          "recall_at_k": 0.9632999999999748,
+          "recall_at_k_tie_aware": 0.96406,
+          "search_stats": {
+            "distance_computations": 1245.1184,
+            "hops": 74.6081,
+            "hops_per_layer": [
+              65.4147,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1126.8789
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 418.29699999999997,
+            "p99": 526.668,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 2440.048939417405,
+            "reruns": 0,
+            "samples": [
+              2364.9180418047445,
+              2524.2545045021875,
+              2440.048939417405
+            ],
+            "spread": 0.06530051923281784
+          },
+          "recall_at_k": 0.9814299999999819,
+          "recall_at_k_tie_aware": 0.98212,
+          "search_stats": {
+            "distance_computations": 1705.9884,
+            "hops": 106.2077,
+            "hops_per_layer": [
+              97.0143,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 1587.7489
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 529.816,
+            "p99": 670.462,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 1940.9078324465079,
+            "reruns": 0,
+            "samples": [
+              1956.9629728491918,
+              1937.033879479545,
+              1940.9078324465079
+            ],
+            "spread": 0.010267923616200905
+          },
+          "recall_at_k": 0.9890799999999875,
+          "recall_at_k_tie_aware": 0.98971,
+          "search_stats": {
+            "distance_computations": 2144.8292,
+            "hops": 137.9994,
+            "hops_per_layer": [
+              128.806,
+              2.3791,
+              2.3701,
+              2.4552,
+              1.989
+            ],
+            "visited": 2026.5897
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-31T00:54:29Z"
+      },
+      "sweep_round": 3,
+      "sweep_unit": "vindex[scalar]-M16-efc200-round3",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 455.7219531640003,
+      "build_stats": null,
+      "config": {
+        "M": 16,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 1.0,
+        "runs": 3,
+        "seed": null,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": null,
+      "library": {
+        "build": null,
+        "build_flags": null,
+        "name": "faiss-cpu",
+        "version": "1.16.1"
+      },
+      "links_bytes": null,
+      "name": "faiss-cpu-sift1m-M16-efc200",
+      "peak_rss_bytes": 1250689024,
+      "points": [
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 100.45700037153438,
+            "p99": 138.9780009048991,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 32
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 11693.323350278673,
+            "reruns": 0,
+            "samples": [
+              11693.323350278673,
+              11738.098953941844,
+              11594.482638124113
+            ],
+            "spread": 0.01228190750530377
+          },
+          "recall_at_k": 0.9108,
+          "recall_at_k_tie_aware": 0.91171,
+          "search_stats": {
+            "distance_computations": 773.4323,
+            "hops": 44.6076,
+            "visited": null
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 140.38299923413433,
+            "p99": 183.37400251766667,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 48
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 8517.527789018535,
+            "reruns": 0,
+            "samples": [
+              8469.075635271873,
+              8614.41703770594,
+              8517.527789018535
+            ],
+            "spread": 0.017063801379251477
+          },
+          "recall_at_k": 0.94849,
+          "recall_at_k_tie_aware": 0.94934,
+          "search_stats": {
+            "distance_computations": 1032.0932,
+            "hops": 60.0194,
+            "visited": null
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 175.21100016892888,
+            "p99": 220.1370007242076,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 6632.982854148377,
+            "reruns": 0,
+            "samples": [
+              6438.475061929936,
+              6651.976256054153,
+              6632.982854148377
+            ],
+            "spread": 0.032187810343982756
+          },
+          "recall_at_k": 0.96746,
+          "recall_at_k_tie_aware": 0.96821,
+          "search_stats": {
+            "distance_computations": 1282.934,
+            "hops": 75.6721,
+            "visited": null
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 250.37999876076356,
+            "p99": 305.726000078721,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 96
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 4634.04226980429,
+            "reruns": 0,
+            "samples": [
+              4634.04226980429,
+              4601.895651420196,
+              4655.208311792594
+            ],
+            "spread": 0.011504569287118138
+          },
+          "recall_at_k": 0.98346,
+          "recall_at_k_tie_aware": 0.98418,
+          "search_stats": {
+            "distance_computations": 1762.8337,
+            "hops": 107.2758,
+            "visited": null
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 30000,
+            "p50": 320.94599737320095,
+            "p99": 386.76300027873367,
+            "pooled_over_runs": 3
+          },
+          "params": {
+            "ef_search": 128
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 3543.899926378808,
+            "reruns": 0,
+            "samples": [
+              3532.0548325039645,
+              3571.4222423598912,
+              3543.899926378808
+            ],
+            "spread": 0.011108499301263506
+          },
+          "recall_at_k": 0.9904,
+          "recall_at_k_tie_aware": 0.99109,
+          "search_stats": {
+            "distance_computations": 2218.2513,
+            "hops": 139.0475,
+            "visited": null
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "os": "Linux 7.0.0-1021-aws",
+        "packages": {
+          "faiss-cpu": "1.16.1",
+          "numpy": "2.5.5"
+        },
+        "pinning": "affinity:1",
+        "python": "3.12.3",
+        "timestamp_utc": "2026-12-31T01:07:34Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "faiss-M16-efc200"
+    }
+  ],
+  "schema_version": 2,
+  "session": {
+    "complete": true,
+    "drift": {
+      "dataset": "siftsmall",
+      "end": {
+        "faiss": 19092.23461507407,
+        "vindex": 18270.019975151947
+      },
+      "flagged": false,
+      "max_change": 0.03054825431364705,
+      "params": {
+        "M": 16,
+        "ef_construction": 200,
+        "ef_search": 64
+      },
+      "start": {
+        "faiss": 19332.11248385766,
+        "vindex": 17728.446871534336
+      },
+      "threshold": 0.1
+    },
+    "finished_utc": "2026-12-31T01:16:43Z",
+    "hosts": [
+      {
+        "at_utc": "2026-12-30T20:31:58Z",
+        "cloud": {
+          "ami_id": "ami-0f25669175e4ef175",
+          "availability_zone": "us-east-2a",
+          "instance_type": "c7g.2xlarge",
+          "provider": "aws",
+          "region": "us-east-2"
+        },
+        "governor": "unknown",
+        "kernel": "7.0.0-1021-aws",
+        "low_power_mode": null,
+        "pinning": "taskset:1",
+        "power": "unknown",
+        "smt": "off",
+        "turbo": "unknown"
+      }
+    ],
+    "id": "4bb8897ca7db1b7e",
+    "resumes": [],
+    "stages": {
+      "drift_end_s": 8.801,
+      "drift_start_s": 8.961,
+      "load_data_s": 0.13848034599999437,
+      "merge_s": 9.4301378199998,
+      "setup_s": 51.006640879,
+      "total_s": 17084.663462140998,
+      "units_s": 17006.262
+    },
+    "started_utc": "2026-12-30T20:31:58Z",
+    "vindex_bench_built_by_sweep": true
+  }
+}
