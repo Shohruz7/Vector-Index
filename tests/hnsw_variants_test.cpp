@@ -24,7 +24,6 @@ namespace {
 
 using vindex::Matrix;
 using vindex::Metric;
-using vindex::graph::AllNeighborsPrefetch;
 using vindex::graph::BitsetVisited;
 using vindex::graph::FlatLinkStore;
 using vindex::graph::GenerationVisited;
@@ -32,6 +31,7 @@ using vindex::graph::GraphParams;
 using vindex::graph::HnswGraph;
 using vindex::graph::NestedLinkStore;
 using vindex::graph::NextNeighborPrefetch;
+using vindex::graph::NoPrefetch;
 using vindex::graph::UnorderedSetVisited;
 using Reference = HnswGraph<FlatLinkStore, GenerationVisited>;
 using vindex::test::Probe;
@@ -58,8 +58,8 @@ std::string compare_all_variants(const GraphParams& params, const Matrix<float>&
   check.template operator()<HnswGraph<NestedLinkStore, UnorderedSetVisited>>("Nested+UnorderedSet");
   check.template operator()<HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>>(
       "Flat+Generation+NextNeighborPrefetch");
-  check.template operator()<HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>>(
-      "Flat+Generation+AllNeighborsPrefetch");
+  check.template operator()<HnswGraph<FlatLinkStore, GenerationVisited, NoPrefetch>>(
+      "Flat+Generation+NoPrefetch");
   return err;
 }
 

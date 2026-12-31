@@ -60,7 +60,7 @@ v2 has two kinds of document. `schema.py` checks v1 and v2; every committed v1 f
               "build_flags": "-O3 (Release)"},    // or null if unknown
   "algorithm": "hnsw",
   "distance_kernel": "scalar",                    // vindex: kernel chosen at run time; else null
-  "variant": {"links": "flat", "visited": "generation", "prefetch": "off"},  // M4, vindex only
+  "variant": {"links": "flat", "visited": "generation", "prefetch": "all"},  // M4, vindex only; the default prefetch was "off" before M12b
   "dataset": {…as v1…}, "env": {…as v1…},          // run files only
   "config": {"k": 10, "threads": 1, "runs": 3, "warmup": 1,
              "min_sample_seconds": 1.0,           // each QPS sample repeats the queries until ≥ this

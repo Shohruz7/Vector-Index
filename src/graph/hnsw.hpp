@@ -3,7 +3,7 @@
 // HNSW graph (SPEC §4, Malkov & Yashunin Algorithms 1-4), with these project rules:
 //  - ADR 0001: the link store and visited set are policies (src/graph/policies.hpp); the defaults
 //    are a flat layer 0 and a generation-stamped array, the simple variants serve M4's ablations.
-//    M4 adds a third policy, software prefetch in search_layer (default: none).
+//    M4 adds a third policy, software prefetch in search_layer (default: all neighbours).
 //  - Per-search counters (M4) are a template parameter of search(), not of the graph: the
 //    three-argument search() uses NoStats and so contains no counting code.
 //  - ADR 0012: layer 0 keeps a protected bidirectional spanning tree, so it is strongly connected
@@ -114,7 +114,7 @@ std::vector<std::uint32_t> select_neighbors(std::span<const Candidate> candidate
   return out;
 }
 
-template <LinkStore Links, VisitedSet Visited, PrefetchPolicy Prefetch = NoPrefetch>
+template <LinkStore Links, VisitedSet Visited, PrefetchPolicy Prefetch = AllNeighborsPrefetch>
 class HnswGraph {
  public:
   explicit HnswGraph(const GraphParams& p)
@@ -629,7 +629,7 @@ class HnswGraph {
 // the bench, tests). Prefetch variants exist only on the default store and visited set.
 extern template class HnswGraph<FlatLinkStore, GenerationVisited>;
 extern template class HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>;
-extern template class HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>;
+extern template class HnswGraph<FlatLinkStore, GenerationVisited, NoPrefetch>;
 extern template class HnswGraph<FlatLinkStore, BitsetVisited>;
 extern template class HnswGraph<FlatLinkStore, UnorderedSetVisited>;
 extern template class HnswGraph<NestedLinkStore, GenerationVisited>;

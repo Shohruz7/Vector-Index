@@ -119,22 +119,22 @@ def test_units_follow_configs_by_arch() -> None:
 VARIANT_GRID = {
     **GRID,
     "builds": {"M": [8], "ef_construction": [50]},
-    "libraries": {"vindex": {"variants": [{}, {"links": "nested"}, {"prefetch": "all"}]}},
+    "libraries": {"vindex": {"variants": [{}, {"links": "nested"}, {"prefetch": "off"}]}},
 }
 
 
 def test_variant_units_and_commands(tmp_path: Path) -> None:
     units = sweep.units_for(VARIANT_GRID, "arm64")
     assert [u.key for u in units] == [
-        "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-all]-M8-efc50",
+        "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-off]-M8-efc50",
         "vindex[default-end]-M8-efc50",  # the default again, to measure drift across variants
     ]  # fmt: skip
-    assert units[3].variant_spec == "links=flat,visited=generation,prefetch=off"
+    assert units[3].variant_spec == "links=flat,visited=generation,prefetch=all"
     # A single-variant grid (M3) has no closing run.
     assert [u.key for u in sweep.units_for(GRID, "arm64")][:2] == [
         "vindex-M8-efc50", "vindex-M16-efc50",
     ]  # fmt: skip
-    assert units[1].variant_spec == "links=nested,visited=generation,prefetch=off"
+    assert units[1].variant_spec == "links=nested,visited=generation,prefetch=all"
     s = sweep.Sweep(
         VARIANT_GRID, b"{}", "siftsmall", data_dir=tmp_path, work_root=tmp_path / "w",
         vindex_bench=tmp_path / "vb", cpu=None, build_vindex=False, log=lambda *_: None,
@@ -155,7 +155,7 @@ def test_variants_with_identical_ids_merge(tiny_siftsmall: Path, tmp_path: Path)
     assert [r.get("variant", {}).get("links") for r in doc["runs"]] == [
         None, "nested", "flat", "flat",
     ]  # fmt: skip
-    assert doc["runs"][2]["variant"]["prefetch"] == "all"
+    assert doc["runs"][2]["variant"]["prefetch"] == "off"
     assert [r["sweep_unit"] for r in doc["runs"]][-1] == "vindex[default-end]-M8-efc50"
     assert set(doc["session"]["drift"]["start"]) == {"vindex"}  # drift: the default only
     drift_units = sorted(p.name for p in (s.work / "drift-start").iterdir())
@@ -165,9 +165,9 @@ def test_variants_with_identical_ids_merge(tiny_siftsmall: Path, tmp_path: Path)
 def test_variant_with_different_ids_fails_the_merge(
     tiny_siftsmall: Path, tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("FAKE_DIFFER", sweep.Unit("vindex", 8, 50, "prefetch-all").variant_spec)
+    monkeypatch.setenv("FAKE_DIFFER", sweep.Unit("vindex", 8, 50, "prefetch-off").variant_spec)
     s = make(tmp_path, tiny_siftsmall, grid=VARIANT_GRID)
-    with pytest.raises(ValueError, match=r"vindex\[prefetch-all\]-M8-efc50: ids at ef64 differ"):
+    with pytest.raises(ValueError, match=r"vindex\[prefetch-off\]-M8-efc50: ids at ef64 differ"):
         s.run(tmp_path / "out")
 
 
@@ -186,7 +186,7 @@ def test_variant_check_needs_every_ef(tiny_siftsmall: Path, tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    "reported", [None, {"links": "flat", "visited": "generation", "prefetch": "off"}]
+    "reported", [None, {"links": "flat", "visited": "generation", "prefetch": "all"}]
 )
 def test_variant_run_must_report_its_variant(
     tiny_siftsmall: Path, tmp_path: Path, reported
@@ -387,11 +387,11 @@ ROUNDS_GRID = {**VARIANT_GRID, "rounds": 3}
 def test_rounds_alternate_order_and_skip_the_closing_default() -> None:
     keys = [u.key for u in sweep.units_for(ROUNDS_GRID, "arm64")]
     assert keys == [
-        "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-all]-M8-efc50",
-        "vindex[prefetch-all]-M8-efc50-round2", "vindex[nested]-M8-efc50-round2",
+        "vindex-M8-efc50", "vindex[nested]-M8-efc50", "vindex[prefetch-off]-M8-efc50",
+        "vindex[prefetch-off]-M8-efc50-round2", "vindex[nested]-M8-efc50-round2",
         "vindex-M8-efc50-round2",
         "vindex-M8-efc50-round3", "vindex[nested]-M8-efc50-round3",
-        "vindex[prefetch-all]-M8-efc50-round3",
+        "vindex[prefetch-off]-M8-efc50-round3",
     ]  # fmt: skip
     with pytest.raises(sweep.GridError, match="only for an ablation"):
         sweep.validate_grid({**GRID, "rounds": 2})

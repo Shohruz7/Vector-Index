@@ -1,0 +1,698 @@
+{
+  "config": {
+    "grid": "siftsmall-smoke",
+    "grid_content": {
+      "builds": {
+        "M": [
+          16
+        ],
+        "ef_construction": [
+          200
+        ]
+      },
+      "drift": {
+        "M": 16,
+        "dataset": "siftsmall",
+        "ef_construction": 200,
+        "ef_search": 64,
+        "threshold": 0.1
+      },
+      "ef_search": [
+        10,
+        16,
+        64
+      ],
+      "k": 10,
+      "libraries": {
+        "faiss": {},
+        "hnswlib-portable": {},
+        "hnswlib-shipped": {},
+        "vindex": {}
+      },
+      "min_sample_seconds": 0.2,
+      "name": "siftsmall-smoke",
+      "runs": 2,
+      "seed": 100,
+      "spread": {
+        "max_reruns": 2,
+        "threshold": 0.1
+      },
+      "warmup": 1
+    },
+    "grid_sha256": "bc13aadd768b765d7a8c596afb952d19b0e50229b71545ec1cc6e421b4f2ce0a"
+  },
+  "dataset": {
+    "dims": 128,
+    "metric": "l2",
+    "n_base": 10000,
+    "n_queries": 100,
+    "name": "siftsmall"
+  },
+  "env": {
+    "arch": "aarch64",
+    "cpu_model": "arm implementer 0x41 part 0xd40",
+    "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+    "git_dirty": false,
+    "hardware_threads": 8,
+    "os": "Linux 7.0.0-1021-aws",
+    "packages": {
+      "faiss-cpu": "1.16.1",
+      "numpy": "2.5.5"
+    },
+    "python": "3.12.3",
+    "timestamp_utc": "2026-12-30T14:14:57Z"
+  },
+  "host": {
+    "cloud": {
+      "ami_id": "ami-0f25669175e4ef175",
+      "availability_zone": "us-east-2a",
+      "instance_type": "c7g.2xlarge",
+      "provider": "aws",
+      "region": "us-east-2"
+    },
+    "governor": "unknown",
+    "kernel": "7.0.0-1021-aws",
+    "low_power_mode": null,
+    "pinning": "taskset:1",
+    "power": "unknown",
+    "smt": "off",
+    "turbo": "unknown"
+  },
+  "kind": "session",
+  "name": "sweep-siftsmall-siftsmall-smoke",
+  "runs": [
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 1.231109007,
+      "build_stats": {
+        "level_counts": [
+          9402,
+          560,
+          33,
+          4,
+          1
+        ],
+        "parent_fallbacks": 0,
+        "size": 10000,
+        "top_level": 4
+      },
+      "config": {
+        "M": 16,
+        "build_threads": 1,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 0.2,
+        "runs": 2,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": "neon",
+      "library": {
+        "build": null,
+        "build_flags": "-O3 -g -DNDEBUG",
+        "name": "vindex",
+        "version": "0.1.0"
+      },
+      "links_bytes": 1458008,
+      "name": "vindex-siftsmall-M16-efc200",
+      "peak_rss_bytes": 54722560,
+      "points": [
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 12.923,
+            "p99": 20.601000000000003,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 10
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 76405.27507960232,
+            "reruns": 0,
+            "samples": [
+              76333.72149113863,
+              76476.82866806601
+            ],
+            "spread": 0.0018730012656624658
+          },
+          "recall_at_k": 0.9350000000000004,
+          "recall_at_k_tie_aware": 0.935,
+          "search_stats": {
+            "distance_computations": 212.33,
+            "hops": 19.33,
+            "hops_per_layer": [
+              11.8,
+              2.61,
+              2.08,
+              1.84,
+              1.0
+            ],
+            "visited": 163.95
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 18.0,
+            "p99": 26.489,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 16
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 55360.07506592607,
+            "reruns": 0,
+            "samples": [
+              55293.83858166343,
+              55426.3115501887
+            ],
+            "spread": 0.0023929333254608326
+          },
+          "recall_at_k": 0.9690000000000003,
+          "recall_at_k_tie_aware": 0.969,
+          "search_stats": {
+            "distance_computations": 272.28,
+            "hops": 24.75,
+            "hops_per_layer": [
+              17.22,
+              2.61,
+              2.08,
+              1.84,
+              1.0
+            ],
+            "visited": 223.9
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 55.325,
+            "p99": 71.583,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 18347.854199236426,
+            "reruns": 0,
+            "samples": [
+              18353.213567338324,
+              18342.494831134525
+            ],
+            "spread": 0.0005841956278595537
+          },
+          "recall_at_k": 0.996,
+          "recall_at_k_tie_aware": 0.996,
+          "search_stats": {
+            "distance_computations": 671.55,
+            "hops": 71.8,
+            "hops_per_layer": [
+              64.27,
+              2.61,
+              2.08,
+              1.84,
+              1.0
+            ],
+            "visited": 623.17
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "build_type": "RelWithDebInfo",
+        "compiler": "clang 18.1.3 (1ubuntu1)",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "library_version": "0.1.0",
+        "os": "Linux 7.0.0-1021-aws",
+        "pinning": "affinity:1",
+        "sanitizers": "",
+        "timestamp_utc": "2026-12-30T14:16:28Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "vindex-M16-efc200",
+      "variant": {
+        "links": "flat",
+        "prefetch": "off",
+        "visited": "generation"
+      }
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 2.3112812690000055,
+      "build_stats": null,
+      "config": {
+        "M": 16,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 0.2,
+        "runs": 2,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": null,
+      "library": {
+        "build": "shipped",
+        "build_flags": "-O3 -march=native",
+        "name": "hnswlib",
+        "version": "0.8.0"
+      },
+      "links_bytes": null,
+      "name": "hnswlib-shipped-siftsmall-M16-efc200",
+      "peak_rss_bytes": 54722560,
+      "points": [
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 30.156999997643652,
+            "p99": 47.113000022136475,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 10
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 36975.25073668099,
+            "reruns": 0,
+            "samples": [
+              36981.183973574065,
+              36969.31749978792
+            ],
+            "spread": 0.0003209301776113506
+          },
+          "recall_at_k": 0.934,
+          "recall_at_k_tie_aware": 0.934,
+          "search_stats": null,
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 39.41200000667777,
+            "p99": 61.22699997490599,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 16
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 27978.951940512346,
+            "reruns": 0,
+            "samples": [
+              28008.42745082852,
+              27949.476430196173
+            ],
+            "spread": 0.002106977443532759
+          },
+          "recall_at_k": 0.963,
+          "recall_at_k_tie_aware": 0.963,
+          "search_stats": null,
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 105.3960000092502,
+            "p99": 138.97400000928428,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 10372.334674163307,
+            "reruns": 0,
+            "samples": [
+              10355.003238749341,
+              10389.666109577272
+            ],
+            "spread": 0.003341858117466446
+          },
+          "recall_at_k": 0.997,
+          "recall_at_k_tie_aware": 0.997,
+          "search_stats": null,
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "os": "Linux 7.0.0-1021-aws",
+        "packages": {
+          "hnswlib": "0.8.0",
+          "numpy": "2.5.5"
+        },
+        "pinning": "affinity:1",
+        "python": "3.12.3",
+        "timestamp_utc": "2026-12-30T14:16:31Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "hnswlib-shipped-M16-efc200"
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 2.3228322060000153,
+      "build_stats": null,
+      "config": {
+        "M": 16,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 0.2,
+        "runs": 2,
+        "seed": 100,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": null,
+      "library": {
+        "build": "portable",
+        "build_flags": "-O3 (HNSWLIB_NO_NATIVE=1)",
+        "name": "hnswlib",
+        "version": "0.8.0"
+      },
+      "links_bytes": null,
+      "name": "hnswlib-portable-siftsmall-M16-efc200",
+      "peak_rss_bytes": 54722560,
+      "points": [
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 30.447999989746677,
+            "p99": 50.96200001730722,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 10
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 36970.06262279159,
+            "reruns": 0,
+            "samples": [
+              36951.808375349836,
+              36988.31687023334
+            ],
+            "spread": 0.0009875150944699633
+          },
+          "recall_at_k": 0.934,
+          "recall_at_k_tie_aware": 0.934,
+          "search_stats": null,
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 39.59299999678478,
+            "p99": 63.78399999107387,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 16
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 27819.010025192805,
+            "reruns": 0,
+            "samples": [
+              27794.66800194868,
+              27843.35204843693
+            ],
+            "spread": 0.0017500280004270415
+          },
+          "recall_at_k": 0.963,
+          "recall_at_k_tie_aware": 0.963,
+          "search_stats": null,
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 105.36400000660251,
+            "p99": 141.47099997785517,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 10451.594199291176,
+            "reruns": 0,
+            "samples": [
+              10435.32265285,
+              10467.865745732352
+            ],
+            "spread": 0.0031136965578474804
+          },
+          "recall_at_k": 0.997,
+          "recall_at_k_tie_aware": 0.997,
+          "search_stats": null,
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "os": "Linux 7.0.0-1021-aws",
+        "packages": {
+          "hnswlib": "0.8.0",
+          "numpy": "2.5.5"
+        },
+        "pinning": "affinity:1",
+        "python": "3.12.3",
+        "timestamp_utc": "2026-12-30T14:16:35Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "hnswlib-portable-M16-efc200"
+    },
+    {
+      "algorithm": "hnsw",
+      "build_seconds": 1.2826647079999987,
+      "build_stats": null,
+      "config": {
+        "M": 16,
+        "ef_construction": 200,
+        "k": 10,
+        "max_queries": null,
+        "max_reruns": 2,
+        "min_sample_seconds": 0.2,
+        "runs": 2,
+        "seed": null,
+        "spread_threshold": 0.1,
+        "threads": 1,
+        "timing": "batch QPS; per-query latency",
+        "warmup": 1
+      },
+      "distance_kernel": null,
+      "library": {
+        "build": null,
+        "build_flags": null,
+        "name": "faiss-cpu",
+        "version": "1.16.1"
+      },
+      "links_bytes": null,
+      "name": "faiss-cpu-siftsmall-M16-efc200",
+      "peak_rss_bytes": 63520768,
+      "points": [
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 17.274000015277124,
+            "p99": 33.86700001328791,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 10
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 91312.7840234235,
+            "reruns": 0,
+            "samples": [
+              91180.31997460898,
+              91445.24807223801
+            ],
+            "spread": 0.002901325378066151
+          },
+          "recall_at_k": 0.917,
+          "recall_at_k_tie_aware": 0.917,
+          "search_stats": {
+            "distance_computations": 214.78,
+            "hops": 18.33,
+            "visited": null
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 21.935999996003375,
+            "p99": 40.855000008832576,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 16
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 65377.36382138441,
+            "reruns": 0,
+            "samples": [
+              65308.865441605456,
+              65445.86220116337
+            ],
+            "spread": 0.0020954769594595385
+          },
+          "recall_at_k": 0.964,
+          "recall_at_k_tie_aware": 0.964,
+          "search_stats": {
+            "distance_computations": 277.66,
+            "hops": 23.95,
+            "visited": null
+          },
+          "unstable": false
+        },
+        {
+          "latency_us": {
+            "n": 200,
+            "p50": 61.13500000992644,
+            "p99": 84.03600000406186,
+            "pooled_over_runs": 2
+          },
+          "params": {
+            "ef_search": 64
+          },
+          "qps": {
+            "earlier_samples": [],
+            "median": 19810.294910826065,
+            "reruns": 0,
+            "samples": [
+              19806.663297266536,
+              19813.9265243856
+            ],
+            "spread": 0.00036663902035572284
+          },
+          "recall_at_k": 0.996,
+          "recall_at_k_tie_aware": 0.996,
+          "search_stats": {
+            "distance_computations": 685.36,
+            "hops": 71.01,
+            "visited": null
+          },
+          "unstable": false
+        }
+      ],
+      "producer_env": {
+        "arch": "aarch64",
+        "cpu_model": "arm implementer 0x41 part 0xd40",
+        "git_commit": "814b15457b5b0704f75e5087cc53e1899f9ca9f2",
+        "git_dirty": false,
+        "hardware_threads": 8,
+        "os": "Linux 7.0.0-1021-aws",
+        "packages": {
+          "faiss-cpu": "1.16.1",
+          "numpy": "2.5.5"
+        },
+        "pinning": "affinity:1",
+        "python": "3.12.3",
+        "timestamp_utc": "2026-12-30T14:16:39Z"
+      },
+      "sweep_round": 1,
+      "sweep_unit": "faiss-M16-efc200"
+    }
+  ],
+  "schema_version": 2,
+  "session": {
+    "complete": true,
+    "drift": {
+      "dataset": "siftsmall",
+      "end": {
+        "faiss": 19804.60398514182,
+        "hnswlib-portable": 10440.698285617118,
+        "hnswlib-shipped": 10420.856695710725,
+        "vindex": 18422.43101133006
+      },
+      "flagged": false,
+      "max_change": 0.041234470984052196,
+      "params": {
+        "M": 16,
+        "ef_construction": 200,
+        "ef_search": 64
+      },
+      "start": {
+        "faiss": 20621.236353517797,
+        "hnswlib-portable": 10403.020147097657,
+        "hnswlib-shipped": 10419.869443000814,
+        "vindex": 18410.502825906806
+      },
+      "threshold": 0.1
+    },
+    "finished_utc": "2026-12-30T14:16:50Z",
+    "hosts": [
+      {
+        "at_utc": "2026-12-30T14:14:57Z",
+        "cloud": {
+          "ami_id": "ami-0f25669175e4ef175",
+          "availability_zone": "us-east-2a",
+          "instance_type": "c7g.2xlarge",
+          "provider": "aws",
+          "region": "us-east-2"
+        },
+        "governor": "unknown",
+        "kernel": "7.0.0-1021-aws",
+        "low_power_mode": null,
+        "pinning": "taskset:1",
+        "power": "unknown",
+        "smt": "off",
+        "turbo": "unknown"
+      }
+    ],
+    "id": "b36e35493008ae28",
+    "resumes": [],
+    "stages": {
+      "drift_end_s": 9.321,
+      "drift_start_s": 9.747,
+      "load_data_s": 0.0063311740000102645,
+      "merge_s": 0.017075268000013466,
+      "setup_s": 82.00949458,
+      "total_s": 113.876311729,
+      "units_s": 12.623000000000001
+    },
+    "started_utc": "2026-12-30T14:14:57Z",
+    "vindex_bench_built_by_sweep": true
+  }
+}

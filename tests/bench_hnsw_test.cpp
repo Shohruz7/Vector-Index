@@ -522,12 +522,12 @@ TEST(BenchVariant, DefaultsAndSuffixes) {
   EXPECT_EQ(parse({"--dataset", "s", "--algorithm", "hnsw"}).variant, Variant{});
   EXPECT_EQ(parse_variant("links=flat"), Variant{});
   EXPECT_EQ(Variant{}.suffix(), "");
-  EXPECT_EQ(Variant{}.str(), "links=flat,visited=generation,prefetch=off");
+  EXPECT_EQ(Variant{}.str(), "links=flat,visited=generation,prefetch=all");
   EXPECT_EQ(parse_variant("links=nested").suffix(), "-nested");
   EXPECT_EQ(parse_variant("visited=unordered").suffix(), "-unordered");
   EXPECT_EQ(parse_variant("visited=bitset,links=flat").suffix(), "-bitset");
   EXPECT_EQ(parse_variant("prefetch=next").suffix(), "-prefetch-next");
-  EXPECT_EQ(parse_variant("prefetch=all,visited=generation").suffix(), "-prefetch-all");
+  EXPECT_EQ(parse_variant("prefetch=off,visited=generation").suffix(), "-prefetch-off");
   // Every supported variant round-trips through its own str().
   for (const Variant& v : vindex::bench::supported_variants()) {
     EXPECT_EQ(parse_variant(v.str()), v) << v.str();
@@ -549,7 +549,7 @@ TEST(BenchVariant, Rejects) {
     (void)parse_variant("links=nested,visited=bitset");
     ADD_FAILURE() << "expected InvalidArgument";
   } catch (const InvalidArgument& e) {
-    EXPECT_NE(std::string(e.what()).find("prefetch=all"), std::string::npos) << e.what();
+    EXPECT_NE(std::string(e.what()).find("prefetch=off"), std::string::npos) << e.what();
   }
   // Brute force has no graph to vary.
   EXPECT_THROW((void)parse({"--dataset", "s", "--variant", "links=nested"}), InvalidArgument);
@@ -559,7 +559,7 @@ TEST_F(BenchHnswRunTest, RunDocumentHasM4Fields) {
   const auto doc = vindex::bench::run_hnsw(args(), vindex::bench::collect_env());
   EXPECT_EQ(doc["variant"]["links"], "flat");
   EXPECT_EQ(doc["variant"]["visited"], "generation");
-  EXPECT_EQ(doc["variant"]["prefetch"], "off");
+  EXPECT_EQ(doc["variant"]["prefetch"], "all");
   EXPECT_GT(doc["links_bytes"].get<std::size_t>(), 300U * 4U);  // >= one word per node
   EXPECT_GT(doc["peak_rss_bytes"].get<std::size_t>(), 0U);
   for (const auto& p : doc["points"]) {

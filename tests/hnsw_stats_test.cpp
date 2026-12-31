@@ -35,7 +35,7 @@ static_assert(std::is_empty_v<NoStats>);
 static_assert(sizeof(HnswGraph<FlatLinkStore, GenerationVisited>) ==
               sizeof(HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>));
 static_assert(sizeof(HnswGraph<FlatLinkStore, GenerationVisited>) ==
-              sizeof(HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>));
+              sizeof(HnswGraph<FlatLinkStore, GenerationVisited, NoPrefetch>));
 
 constexpr GraphParams line_params{.capacity = 6,
                                   .m = 2,

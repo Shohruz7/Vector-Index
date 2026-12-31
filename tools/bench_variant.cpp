@@ -14,12 +14,12 @@ namespace {
 // A function-local static: built on first use, so a failed allocation reaches the caller.
 const std::array<Variant, 6>& supported() {
   static const std::array<Variant, 6> list{{
-      {.links = "flat", .visited = "generation", .prefetch = "off"},
-      {.links = "nested", .visited = "generation", .prefetch = "off"},
-      {.links = "flat", .visited = "unordered", .prefetch = "off"},
-      {.links = "flat", .visited = "bitset", .prefetch = "off"},
-      {.links = "flat", .visited = "generation", .prefetch = "next"},
       {.links = "flat", .visited = "generation", .prefetch = "all"},
+      {.links = "nested", .visited = "generation", .prefetch = "all"},
+      {.links = "flat", .visited = "unordered", .prefetch = "all"},
+      {.links = "flat", .visited = "bitset", .prefetch = "all"},
+      {.links = "flat", .visited = "generation", .prefetch = "next"},
+      {.links = "flat", .visited = "generation", .prefetch = "off"},
   }};
   return list;
 }
@@ -54,7 +54,7 @@ std::string Variant::suffix() const {
   if (visited != "generation") {
     return "-" + visited;
   }
-  if (prefetch != "off") {
+  if (prefetch != "all") {
     return "-prefetch-" + prefetch;
   }
   return "";

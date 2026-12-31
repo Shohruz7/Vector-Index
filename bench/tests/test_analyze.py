@@ -243,7 +243,7 @@ def test_missing_low_power_mode_is_a_note_not_a_refusal(tmp_path: Path) -> None:
     assert "Not citable" not in text
 
 
-def _variant_run(variant: dict | None, qps: list[float], spread: list[float], **kw) -> dict:
+def _variant_run(name: str, qps: list[float], spread: list[float], **kw) -> dict:
     run = {
         "name": "vindex",
         "library": {"name": "vindex", "version": "1", "build": None, "build_flags": None},
@@ -268,8 +268,7 @@ def _variant_run(variant: dict | None, qps: list[float], spread: list[float], **
             for ef, r, q, sp in zip((32, 64), (0.94, 0.97), qps, spread, strict=True)
         ],
     }  # fmt: skip
-    if variant is not None:
-        run["variant"] = {"links": "flat", "visited": "generation", "prefetch": "off", **variant}
+    run["sweep_unit"] = f"vindex[{name}]-M16-efc200" if name else "vindex-M16-efc200"
     return run
 
 
@@ -280,11 +279,11 @@ def _ablation_session(tmp_path: Path) -> dict:
     faiss["points"][0]["search_stats"] = {"distance_computations": 250.0, "visited": None,
                                           "hops": 20.0}  # fmt: skip
     s["runs"] = [
-        _variant_run({}, [1000.0, 500.0], [0.02, 0.02]),
+        _variant_run("", [1000.0, 500.0], [0.02, 0.02]),
         # 10% slower at both ef, spreads 2-3%: a real difference.
-        _variant_run({"links": "nested"}, [900.0, 450.0], [0.03, 0.02], build=110.0),
+        _variant_run("nested", [900.0, 450.0], [0.03, 0.02], build=110.0),
         # 1% and 4% faster with 5% spread: inside the noise.
-        _variant_run({"prefetch": "all"}, [1010.0, 520.0], [0.05, 0.05]),
+        _variant_run("prefetch-all", [1010.0, 520.0], [0.05, 0.05]),
         faiss,
     ]
     return s
@@ -294,7 +293,10 @@ def test_variants_are_labelled_in_the_normal_report(tmp_path: Path) -> None:
     s = _ablation_session(tmp_path)
     keys = [analyze.library_key(r) for r in s["runs"]]
     assert keys == ["vindex", "vindex[nested]", "vindex[prefetch-all]", "faiss"]
-    assert analyze.library_key({**s["runs"][0], "variant": None}) == "vindex"
+    # The default is named by its unit, not its prefetch setting, which was "off" before M12b.
+    for prefetch in ("off", "all"):
+        assert analyze.library_key({**s["runs"][0], "variant": {"prefetch": prefetch}}) == "vindex"
+    assert analyze.library_key({"library": {"name": "vindex"}}) == "vindex"  # M3: no unit
 
 
 def test_ablation_ratios_and_verdicts(tmp_path: Path) -> None:
@@ -321,8 +323,7 @@ def test_noise_floor_and_closing_default(tmp_path: Path) -> None:
     assert data[(16, 200, "floor")] == {"floor": 0.04, "default_drift": None}
     # The default, run again at the end, came back 12% slower: the floor becomes 0.12 and the
     # 10% gap is no longer a measurable difference.
-    end = _variant_run({}, [880.0, 500.0], [0.02, 0.02])
-    end["sweep_unit"] = "vindex[default-end]-M16-efc200"
+    end = _variant_run("default-end", [880.0, 500.0], [0.02, 0.02])
     s["runs"].insert(3, end)
     text, data = analyze.ablation(s)
     assert data[(16, 200, "floor")]["floor"] == pytest.approx(0.12)
@@ -376,7 +377,7 @@ def _rounds_session(tmp_path: Path, nested: list[float], defaults: list[float]) 
     s = _ablation_session(tmp_path)
     runs = []
     for rnd, (scale, d) in enumerate(zip(nested, defaults, strict=True), start=1):
-        for variant, k in (({}, 1.0), ({"links": "nested"}, scale)):
+        for variant, k in (("", 1.0), ("nested", scale)):
             r = _variant_run(variant, [1000.0 * d * k, 500.0 * d * k], [0.01, 0.01],
                              build=100.0 * d * (1.1 if variant else 1.0))  # fmt: skip
             r["sweep_round"] = rnd

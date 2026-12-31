@@ -21,13 +21,13 @@ namespace {
 
 using vindex::Matrix;
 using vindex::Metric;
-using vindex::graph::AllNeighborsPrefetch;
 using vindex::graph::Candidate;
 using vindex::graph::FlatLinkStore;
 using vindex::graph::GenerationVisited;
 using vindex::graph::GraphParams;
 using vindex::graph::HnswGraph;
 using vindex::graph::NextNeighborPrefetch;
+using vindex::graph::NoPrefetch;
 using vindex::graph::SearchCounters;
 using vindex::quant::ScalarQuantizer;
 using Graph = HnswGraph<FlatLinkStore, GenerationVisited>;
@@ -58,8 +58,7 @@ RC_GTEST_PROP(CodeSearch, ExhaustiveEfEqualsBruteForceOverCodes, ()) {
   const auto graph = build<Graph>(params, c.data);
   const auto next =
       build<HnswGraph<FlatLinkStore, GenerationVisited, NextNeighborPrefetch>>(params, c.data);
-  const auto all =
-      build<HnswGraph<FlatLinkStore, GenerationVisited, AllNeighborsPrefetch>>(params, c.data);
+  const auto none = build<HnswGraph<FlatLinkStore, GenerationVisited, NoPrefetch>>(params, c.data);
   const ScalarQuantizer quantizer = ScalarQuantizer::train(c.metric, c.data, c.n);
   const Matrix<std::int8_t> codes = encode_rows(quantizer, c.data);
 
@@ -76,7 +75,7 @@ RC_GTEST_PROP(CodeSearch, ExhaustiveEfEqualsBruteForceOverCodes, ()) {
 
   RC_ASSERT(graph.search(query, c.n, c.n, codes) == expected);
   RC_ASSERT(next.search(query, c.n, c.n, codes) == expected);
-  RC_ASSERT(all.search(query, c.n, c.n, codes) == expected);
+  RC_ASSERT(none.search(query, c.n, c.n, codes) == expected);
   SearchCounters counters;
   RC_ASSERT(graph.search(query, c.n, c.n, codes, counters) == expected);
   RC_ASSERT(counters.visited == c.n);
