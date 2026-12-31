@@ -19,6 +19,29 @@ uv run python analyze.py results/sweep-sift1m-sift1m-full-<date>-<sha>.json --pl
 - **Citable** only when `analyze.py` finds no reason against it. It checks every run, not just the session header: one commit and a clean tree for every run, a `vindex-bench` built by `sweep.py` with no sanitizers, a known CPU model, no invocation on battery or with macOS Low Power Mode on (recorded from M4), unchanged pinning, a complete session, drift not flagged, and no unstable point in an interpolation.
 - **Ablations (M4):** `sweep.py --grid grids/sift1m-ablation.json` runs each vindex variant (link store, visited set, prefetch) as its own unit and fails the merge unless every variant returned the default's ids at every `ef`. `analyze.py --ablation` then compares them at equal `ef` (equal recall, ADR 0010 Amendment 3): QPS ratio to the default with a verdict that counts a difference only beyond both points' spreads, build time, link-store bytes, and mean work per query (distances, visited nodes, hops) next to FAISS's own counters. Counts come from a separate untimed pass, so they never slow the timed ones. A difference counts only beyond both points' spreads and a noise floor: the larger of 0.04 and the default's own change between its run before the variants and a second run after them (the `default-end` unit). Counter definitions match FAISS 1.16.1's `hnsw_stats`, except that vindex also counts the entry-point distance (+1 per query).
 
+## AWS: SIFT1M comparison (M12b)
+Files: `bench/results/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65.json` and `…-c7g.2xlarge-…`, commit 2dd1e65, clean tree, single thread, k = 10, all builds pooled per library. **Both sessions are flagged by the drift check, so neither is citable (ADR 0010).** They are quoted by the owner's decision (ADR 0010, Amendment 6), with the flag beside them.
+
+QPS at recall@10 = 0.95:
+
+| Library | c7i (x86, AVX-512) | c7g (ARM, NEON) |
+|---|---|---|
+| vindex | 7,178 | 5,669 |
+| hnswlib, shipped (`-march=native`) | 6,909 | 2,950 |
+| hnswlib, portable | 5,369 | 2,965 (M16 efC200 only; not used in a ratio) |
+| FAISS `IndexHNSWFlat` | 7,386 | 8,149 |
+| **vindex / hnswlib shipped** | **1.04×** | **1.92×** |
+| vindex / hnswlib portable | 1.34× | |
+
+- **FAISS is faster than vindex on both machines**, slightly on c7i and clearly on c7g (vindex reaches 0.70× of it).
+- **On c7i, read vindex and hnswlib as on par.** The 4% lead is smaller than the difference between sessions: one build of vindex (M16 efC200) in the int8 session reached 7,772 QPS, above the nine pooled builds here. The cause was not investigated, and ratios are never built across files.
+- **hnswlib has no ARM SIMD**, which is most of the c7g ratio.
+- **Drift on c7i** (max change 0.132, limit 0.10): only FAISS moved (−11.7% start to end); vindex −0.03%, hnswlib +0.5% and +0.8%. FAISS's three samples agree within each process and differ between processes. The cause is unknown.
+- **Drift on c7g** (0.102): everything slowed, FAISS −9.3%, hnswlib shipped −5.0%, portable −7.0%, vindex −1.2%. vindex's builds ran first, so a slowdown during the session would flatter the vindex ratios.
+
+![c7i frontier](img/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65-frontier.png)
+![c7g frontier](img/sweep-sift1m-sift1m-full-c7g.2xlarge-20261231-2dd1e65-frontier.png)
+
 ## AWS: int8 quantization (M7, ADR 0004)
 Files: `bench/results/extras-sift1m-c7i.2xlarge-20261231-2dd1e65.json` and `…-c7g.2xlarge-…`. SIFT1M, M = 16, efC = 200, single thread; drift 0.021 (c7i) and 0.023 (c7g). QPS at recall@10 = 0.95, interpolated as in Method; in brackets, the ratio to f32.
 

@@ -110,6 +110,9 @@ Amendments 1 and 2 were approved by the human on 2026-12-10, based on probes rec
    - The int8 step is pinned like every Linux run. The builds are not pinned, the 1-thread baseline included, because a build pinned to one core cannot scale.
    - Build scaling comes from one build per thread count, so it is always labelled indicative.
 
+### Amendment 6 (M12b, 2026-12-31): one exception, approved by the human
+The two `sift1m-full` sessions of 2026-12-31 (`…-c7i.2xlarge-…` and `…-c7g.2xlarge-…`, commit 2dd1e65) were flagged by the drift check. The owner chose not to rerun them and to quote the c7i numbers anyway ("we will skip but still quote", said before c7g had finished). Publishing the c7g numbers the same way, flag beside them, is the agent's reading of that decision; the owner can withdraw it. They stay **not citable**, and every quote says that the drift check flagged them. The rule and its 0.10 limit are unchanged, and this exception covers no other file.
+
 ## Consequences
 - Easier:
   - claims hold up when someone asks how they were measured;
