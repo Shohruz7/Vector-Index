@@ -53,3 +53,7 @@ All in us-east-2. The human gave full permission for these runs on 2026-12-30, a
 | 2026-12-30 | `ServerStack`, first try | Failed before creating anything: CDK found no credentials. An `aws login` token lasts 15 minutes; the AWS CLI renews it, and CDK seems not to. Any AWS CLI call right before CDK helps |
 | 2026-12-30 19:36 | `ServerStack` and its checks | All pass; the stack was deleted afterwards |
 | 2026-12-30 19:43 | Ablation, first try | Never started: another `cdk` command was still running in the same folder. Nothing was created |
+| 2026-12-30 | Ablation, 4-hour limit, commit `814b154` | Stopped by the agent after about 40 minutes: the limit was too short for c7g |
+| 2026-12-30 | Ablation, 7-hour limit, commit `814b154` | Citable on both machines |
+| 2026-12-31 | int8 and build scaling, commit `2dd1e65` | Passed on both |
+| 2026-12-31 05:56 | Full SIFT1M comparison, 20-hour limit, commit `2dd1e65` | Both flagged for drift; `BenchStack` deleted. Not rerun |

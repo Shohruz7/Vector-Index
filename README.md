@@ -28,7 +28,7 @@ SIFT1M, recall@10 = 0.95, single thread. Method, tables and files: [`docs/benchm
 | FAISS QPS † | 7,386 | 8,149 |
 | int8 QPS at equal recall, against f32 | 1.50× | 2.02× |
 
-† **not citable: drift check flagged** on both machines (quoted under ADR 0010, Amendment 6). FAISS is faster than vindex on both; hnswlib has no ARM SIMD.
+† **not citable: drift check flagged** on both machines (quoted under ADR 0010, Amendment 6). FAISS is faster than vindex on both; hnswlib has no ARM SIMD. Compare within a column, not across machines. The int8 ratios come from a separate session with its own f32 speeds (7,772 and 6,001 QPS), so do not multiply them into the row above.
 
 int8 cuts vector storage 4× (vectors and graph links together: 2.40×). The HTTP server on c7i answered 15,276 searches/s at 5.56 ms p99 (64 clients, recall 0.963) and, measured separately, 4,978 durable single writes/s; it was measured before prefetching became the default ([details](docs/progress/M11-server/results.md)).
 
