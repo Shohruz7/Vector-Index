@@ -62,3 +62,22 @@ Why: layer 0 carries nearly all the traffic, and a fixed block per id is the che
 
 ## Amendment 1 (M6, 2026-12-23): fixed upper-layer blocks
 For concurrent readers (ADR 0003), a node's upper-layer lists are no longer growable vectors. Each node with level ≥ 1 owns one block of `level × (1 + M)` words, allocated when the node is added and never moved. Level-0 nodes now pay an 8 B pointer instead of a 4 B slot: 4 MB more per million vectors.
+
+## Amendment 2 (M12b, 2026-12-30): prefetch every neighbour by default
+The SIFT1M ablation ran on both cloud machines (M = 16, efC = 200, three paired rounds, no drift flagged). QPS against no prefetch at equal `ef`, over ef 32 to 128, with identical ids:
+
+| Change from flat, generation, no prefetch | c7i (AVX-512) | c7g (NEON) |
+|---|---|---|
+| Prefetch all neighbours | 1.001 to 1.056 | 1.298 to 1.360 |
+| Prefetch the next neighbour | 0.999 to 1.045 | 1.297 to 1.352 |
+| Bitset visited set | 0.980 to 1.041 | 0.984 to 1.010 |
+| Unordered visited set | 0.625 to 0.660 | 0.729 to 0.814 |
+| Nested links | 0.848 to 0.899 | 0.889 to 0.907 |
+
+Build time with all neighbours prefetched: 0.99× on c7i, 0.78× on c7g.
+
+- **Prefetch: all neighbours is the new default.** It is much faster on c7g and not measurably different on c7i. It never changes results. Results from commit `814b154` and earlier were measured without it.
+- **Visited set: generation stays.** The bitset is no faster beyond the noise at most settings.
+- **Links: flat stays.**
+
+Files: `bench/results/sweep-sift1m-sift1m-ablation-c7i.2xlarge-20261230-814b154.json` and `bench/results/sweep-sift1m-sift1m-ablation-c7g.2xlarge-20261230-814b154.json`.

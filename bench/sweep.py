@@ -62,14 +62,14 @@ EXIT_UNIT_FAILED, EXIT_BAD_ARGS, EXIT_DRIFT, EXIT_NOT_RESUMABLE = 1, 2, 3, 4
 # default). Each changes one thing; mirrors supported_variants() in tools/bench_variant.cpp, except
 # "kernel" (M5, M12b): runs the default graph with VINDEX_KERNEL set. Its ids match the default's
 # only on integer data such as SIFT, where L2² is exact in float (ADR 0010, Amendment 4).
-BASELINE = {"links": "flat", "visited": "generation", "prefetch": "off", "kernel": "auto"}
+BASELINE = {"links": "flat", "visited": "generation", "prefetch": "all", "kernel": "auto"}
 VARIANTS = {
     "": BASELINE,
     "nested": {**BASELINE, "links": "nested"},
     "unordered": {**BASELINE, "visited": "unordered"},
     "bitset": {**BASELINE, "visited": "bitset"},
     "prefetch-next": {**BASELINE, "prefetch": "next"},
-    "prefetch-all": {**BASELINE, "prefetch": "all"},
+    "prefetch-off": {**BASELINE, "prefetch": "off"},
     "scalar": {**BASELINE, "kernel": "scalar"},
     "avx2": {**BASELINE, "kernel": "avx2"},  # x86 only: skipped on ARM
 }

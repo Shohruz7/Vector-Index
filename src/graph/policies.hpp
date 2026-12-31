@@ -3,7 +3,8 @@
 // The policy interfaces of HnswGraph:
 //  - ADR 0001: where neighbour lists live (LinkStore) and how a traversal remembers visited nodes
 //    (VisitedSet). Defaults: FlatLinkStore + GenerationVisited.
-//  - M4: whether search_layer prefetches neighbour vectors (PrefetchPolicy). Default: NoPrefetch.
+//  - M4: whether search_layer prefetches neighbour vectors (PrefetchPolicy). Default:
+//    AllNeighborsPrefetch (ADR 0001, Amendment 2).
 //  - M4: per-search counters (SearchStatsPolicy), a parameter of the search *functions*, not of
 //    the graph, so plain search() is compiled with NoStats and contains no counting code.
 //  - M9: which nodes a search may return (AcceptPolicy), also a parameter of the search functions.
@@ -82,7 +83,7 @@ concept PrefetchPolicy = requires(std::span<const std::uint32_t> list, std::size
   { P::before_visit(list, i, codes) } noexcept;
 };
 
-/// Today's behaviour: no software prefetch.
+/// No software prefetch (the default until M12b).
 struct NoPrefetch {
   static void before_scan(const NeighborRange auto& /*list*/,
                           const RowSource auto& /*vectors*/) noexcept {}
@@ -92,12 +93,10 @@ struct NoPrefetch {
 
 /// SPEC §6.1: while scanning a list, prefetch the next neighbour's vector (as hnswlib does).
 struct NextNeighborPrefetch {
-  template <class T>
   static void before_scan(const NeighborRange auto& /*list*/,
-                          const Matrix<T>& /*vectors*/) noexcept {}
-  template <class T>
+                          const RowSource auto& /*vectors*/) noexcept {}
   static void before_visit(const NeighborRange auto& list, std::size_t i,
-                           const Matrix<T>& vectors) noexcept {
+                           const RowSource auto& vectors) noexcept {
     if (i + 1 < list.size()) {
       distance::prefetch_row(vectors, id_at(list, i + 1));
     }
@@ -107,15 +106,11 @@ struct NextNeighborPrefetch {
 /// Prefetch every neighbour's vector before the first distance of the list is computed, so the
 /// loads overlap each other instead of one load per distance.
 struct AllNeighborsPrefetch {
-  template <class T>
-  static void before_scan(const NeighborRange auto& list, const Matrix<T>& vectors) noexcept {
-    for (const std::uint32_t id : list) {
-      distance::prefetch_row(vectors, id);
-    }
+  static void before_scan(const NeighborRange auto& list, const RowSource auto& vectors) noexcept {
+    distance::prefetch_rows(vectors, list);
   }
-  template <class T>
   static void before_visit(const NeighborRange auto& /*list*/, std::size_t /*i*/,
-                           const Matrix<T>& /*vectors*/) noexcept {}
+                           const RowSource auto& /*vectors*/) noexcept {}
 };
 
 // ---- per-search counters (M4, SPEC §9) ---------------------------------------------------------

@@ -32,6 +32,7 @@ import argparse
 import itertools
 import json
 import math
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,21 +72,10 @@ class Point:
 
 
 def variant_name(run: dict) -> str:
-    """ "" for the default vindex graph (or a run without a variant field); else the one thing
-    the variant changes, as in sweep.py's unit keys: nested, unordered, bitset, prefetch-next."""
-    if run.get("sweep_unit", "").startswith("vindex[default-end]"):
-        return CLOSING  # the default, run again after the variants
-    for kernel in ("scalar", "avx2"):  # the default graph on a named kernel
-        if run.get("sweep_unit", "").startswith(f"vindex[{kernel}]"):
-            return kernel
-    v = run.get("variant") or {}
-    if v.get("links", "flat") != "flat":
-        return v["links"]
-    if v.get("visited", "generation") != "generation":
-        return v["visited"]
-    if v.get("prefetch", "off") != "off":
-        return f"prefetch-{v['prefetch']}"
-    return ""
+    """The name in the run's sweep.py unit key: "vindex[nested]-M16-efc200" -> "nested"; "" for
+    the default. Not read from run["variant"]: the default prefetch changed in M12b."""
+    name = re.match(r"vindex\[(.+?)\]", run.get("sweep_unit", ""))
+    return name[1] if name else ""
 
 
 def library_key(run: dict) -> str:

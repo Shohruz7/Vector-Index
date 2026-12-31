@@ -754,8 +754,8 @@ nlohmann::json run_hnsw(const BenchArgs& args, const nlohmann::json& env) {
   if (v.prefetch == "next") {
     return run_hnsw_with<IndexCore<detail::NextPrefetchGraph>>(args, env);
   }
-  if (v.prefetch == "all") {
-    return run_hnsw_with<IndexCore<detail::AllPrefetchGraph>>(args, env);
+  if (v.prefetch == "off") {
+    return run_hnsw_with<IndexCore<detail::NoPrefetchGraph>>(args, env);
   }
   return run_hnsw_with<IndexCore<DefaultGraph>>(args, env);
 }

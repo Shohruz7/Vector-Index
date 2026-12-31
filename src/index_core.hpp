@@ -774,15 +774,15 @@ using UnorderedGraph = graph::HnswGraph<graph::FlatLinkStore, graph::UnorderedSe
 using BitsetGraph = graph::HnswGraph<graph::FlatLinkStore, graph::BitsetVisited>;
 using NextPrefetchGraph =
     graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited, graph::NextNeighborPrefetch>;
-using AllPrefetchGraph =
-    graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited, graph::AllNeighborsPrefetch>;
+using NoPrefetchGraph =
+    graph::HnswGraph<graph::FlatLinkStore, graph::GenerationVisited, graph::NoPrefetch>;
 
 extern template class IndexCore<DefaultGraph>;
 extern template class IndexCore<NestedGraph>;
 extern template class IndexCore<UnorderedGraph>;
 extern template class IndexCore<BitsetGraph>;
 extern template class IndexCore<NextPrefetchGraph>;
-extern template class IndexCore<AllPrefetchGraph>;
+extern template class IndexCore<NoPrefetchGraph>;
 
 }  // namespace detail
 }  // namespace vindex

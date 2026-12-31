@@ -108,6 +108,6 @@ template class IndexCore<NestedGraph>;
 template class IndexCore<UnorderedGraph>;
 template class IndexCore<BitsetGraph>;
 template class IndexCore<NextPrefetchGraph>;
-template class IndexCore<AllPrefetchGraph>;
+template class IndexCore<NoPrefetchGraph>;
 
 }  // namespace vindex::detail
