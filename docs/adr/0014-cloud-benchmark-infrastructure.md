@@ -91,6 +91,7 @@ M12a also updates SPEC §8.1: two stacks, and about $10 per full session.
 - To verify in M12b, on the first siftsmall run:
   - deleting the stack works when its instances have already terminated themselves;
   - the time cap really terminates a machine.
+  - **Both verified on 2026-12-30:** two idle machines with a 1-hour cap terminated themselves, and the stack deleted cleanly, then and after every run.
 - Revisit if:
   - measured sessions come close to 14 hours, or cost more than $10;
   - drift checks fail often (ADR 0010 then moves to a dedicated host or `.metal`, which changes the cost);

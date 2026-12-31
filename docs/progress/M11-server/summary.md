@@ -39,7 +39,7 @@ Branch `task/M11-server` · task `docs/tasks/M11.md` · plan `docs/tasks/M11a-pl
 
 # M11b: what was built (HTTP server)
 
-Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **code complete, not merged.** The CI run and everything on AWS are still to come.
+Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **merged (PR #26) and checked on AWS** (2026-12-30).
 
 ## The pieces
 | Piece | Where | What it does |
@@ -69,6 +69,6 @@ Plan `docs/tasks/M11b-plan.md` · ADRs 0016 and 0017 · status: **code complete,
 | 200 kills over HTTP | `ServerProcessTest.AKillLosesNoAcknowledgedWrite`; [results](results.md). The nightly job is set up and starts after the merge |
 | Tokens not in logs | `HttpServerTest.TokensAndBodiesAreNotLogged`, `Settings.NeverQuotesAToken` |
 | Uploads, restore | `UploaderTest.*`, `ServerProcessTest.Uploads*` |
-| Image | the ARM image is built and passes the smoke test on the Mac; both architectures in CI: open |
+| Image | the ARM image is built and passes the smoke test on the Mac; both architectures passed in the `release` workflow |
 | Local benchmark | [results](results.md) |
-| AWS, CI | open |
+| AWS | server benchmark on c7i and c7g, and a deployed server with S3 restore; [results](results.md), [log](aws.md) |
