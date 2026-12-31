@@ -30,7 +30,13 @@ SIFT1M, recall@10 = 0.95, single thread. Method, tables and files: [`docs/benchm
 
 † The drift check (10% limit) flagged both sessions; see [the details](docs/benchmarks.md#aws-sift1m-comparison-m12b). FAISS is faster than vindex on both; hnswlib has no ARM SIMD. Compare within a column, not across machines. The int8 ratios come from a separate session with its own f32 speeds (7,772 and 6,001 QPS), so do not multiply them into the row above.
 
+![Recall against queries per second on c7i, SIFT1M](docs/img/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65-frontier.png)
+
+*c7i, each library's best builds; flagged by the drift check, see † above.*
+
 int8 cuts vector storage 4× (vectors and graph links together: 2.40×). The HTTP server on c7i answered 15,276 searches/s at 5.56 ms p99 (64 clients, recall 0.963) and, measured separately, 4,978 durable single writes/s; it was measured before prefetching became the default ([details](docs/progress/M11-server/results.md)).
+
+**Crash safety:** no acknowledged write was lost in 200 random `SIGKILL`s of the server (on a Mac), or in 5 more on the AWS deployment.
 
 ## Setup
 Requires a C++20 compiler (Xcode command line tools on macOS, or GCC 13+ / Clang 16+ on Linux, for `std::format`), CMake 3.25+, Ninja and uv. clang-format and clang-tidy are fetched automatically, pinned, through uv.
@@ -45,7 +51,8 @@ brew install cmake ninja uv
 ```
 make setup      # configures the dev (ASan/UBSan) and release builds, installs the bench env
 make test       # sanitizer build + release build
-make dev        # release build + sweep on siftsmall (after M2)
+make data       # downloads siftsmall, SIFT1M and GloVe-100 into data/
+make dev        # release build + sweep on siftsmall (needs make data)
 ```
 
 ## Python
@@ -84,6 +91,23 @@ Finds the passages in `SPEC.md`, `docs/adr/` and `docs/progress/` that best answ
 uv run --with ./python examples/rag_demo.py "How do searches avoid locks?"
 uv run --with ./python examples/rag_demo.py --check    # 8 fixed questions: is the expected file in the top 5?
 ```
+
+## Server
+An HTTP server with named collections, a write-ahead log and snapshots. With Docker:
+```
+docker build -t vindex-server .
+export VINDEX_READ_TOKEN=$(openssl rand -hex 32) VINDEX_WRITE_TOKEN=$(openssl rand -hex 32)
+docker run -d --name vindex -p 127.0.0.1:8080:8080 -v vindex:/data \
+  -e VINDEX_READ_TOKEN -e VINDEX_WRITE_TOKEN vindex-server
+
+curl -X PUT localhost:8080/collections/demo -H "Authorization: Bearer $VINDEX_WRITE_TOKEN" \
+  -d '{"dims": 3, "capacity": 1000, "metric": "cosine"}'
+curl -X POST localhost:8080/collections/demo/points -H "Authorization: Bearer $VINDEX_WRITE_TOKEN" \
+  -d '{"points": [{"id": 1, "vector": [1, 0, 0]}, {"id": 2, "vector": [0, 1, 0]}]}'
+curl -X POST localhost:8080/collections/demo/search -H "Authorization: Bearer $VINDEX_READ_TOKEN" \
+  -d '{"vector": [0.9, 0.1, 0], "k": 1}'
+```
+There is no TLS, so keep the port on localhost. S3 copies, restore and the AWS deployment are in the [runbook](docs/runbooks/server.md).
 
 ## Design decisions
 See `docs/adr/`.

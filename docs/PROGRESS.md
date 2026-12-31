@@ -1,6 +1,6 @@
 # Progress: Vector-Index
 
-**Active tasks:** M12b, the write-up of the AWS runs (`docs/aws-results`, on top of `task/M12b-ssm-role`). Next: push, PR, CI.
+**Active tasks:** none. M12b merged in PR #27.
 
 Details per milestone: [`docs/progress/`](progress/README.md).
 
@@ -26,8 +26,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M12b** (2026-12-30 and 31): SIFT1M ablation, int8, build scaling and the full comparison on c7i and c7g. Prefetching every neighbour is now the default (ADR 0001, Amendment 2); AVX-512 stays first (ADR 0002). The full comparisons are cited although the drift check flagged them (ADR 0010, Amendment 6). See [`benchmarks.md`](benchmarks.md).
 
 ## Next
-1. Push `docs/aws-results`, open the PR, and decide on the callgrind gate (below).
-2. Fill the resume from the table below.
+1. Fill the resume from the table below.
 
 **Tier cut line:** Tier 1 (M1–M7) is everything the resume bullet needs. See SPEC §14.
 
@@ -71,7 +70,6 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-31 | The two full comparisons are cited despite the drift flag, without a rerun | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 6) |
 
 ## Open questions for the human
-- **M12b, callgrind gate:** prefetching by default costs 5.24% more instructions on insert (limit 5%, measured on ARM in a container), though builds are faster on c7g. CI measures x86 and has not run. Accept, or make inserts skip the prefetch?
 - **M12b, drift checks:** three result files have been flagged (the siftsmall trial on c7i and both full comparisons). ADR 0014 says to revisit if this happens often; the FAISS reference point differs between processes on c7i for unknown reasons.
 - **M7:** re-ranking 20 matched f32 on SIFT1M. ADR 0004's suggestion stays 50 as margin; lower it after more datasets? (Assumed: keep 50.)
 - **M10:** confirm the MIT licence, the name in it, and the package name `vindex-hnsw` before the first release tag.
