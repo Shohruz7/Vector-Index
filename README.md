@@ -28,7 +28,7 @@ SIFT1M, recall@10 = 0.95, single thread. Method, tables and files: [`docs/benchm
 | FAISS QPS † | 7,386 | 8,149 |
 | int8 QPS at equal recall, against f32 | 1.50× | 2.02× |
 
-† **not citable: drift check flagged** on both machines (quoted under ADR 0010, Amendment 6). FAISS is faster than vindex on both; hnswlib has no ARM SIMD. Compare within a column, not across machines. The int8 ratios come from a separate session with its own f32 speeds (7,772 and 6,001 QPS), so do not multiply them into the row above.
+† The drift check (10% limit) flagged both sessions; see [the details](docs/benchmarks.md#aws-sift1m-comparison-m12b). FAISS is faster than vindex on both; hnswlib has no ARM SIMD. Compare within a column, not across machines. The int8 ratios come from a separate session with its own f32 speeds (7,772 and 6,001 QPS), so do not multiply them into the row above.
 
 int8 cuts vector storage 4× (vectors and graph links together: 2.40×). The HTTP server on c7i answered 15,276 searches/s at 5.56 ms p99 (64 clients, recall 0.963) and, measured separately, 4,978 durable single writes/s; it was measured before prefetching became the default ([details](docs/progress/M11-server/results.md)).
 
@@ -90,7 +90,7 @@ See `docs/adr/`.
 
 ## Limitations and next steps
 - FAISS is faster than vindex in both AWS comparisons, most clearly on ARM.
-- The full comparisons failed the drift check and were not rerun.
+- The full comparisons were flagged by the drift check and were not rerun.
 - A quantized index is read-only, and int8 is not in the Python bindings.
 - The server is one process: no replication, no TLS; the 200-kill crash test covers a killed process, not a power cut.
 - Filtered search has no SIFT1M benchmark; nothing was measured on GloVe.

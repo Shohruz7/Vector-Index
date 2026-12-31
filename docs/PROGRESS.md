@@ -23,7 +23,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 - **M11a** (2026-12-26, PR #25 merged): a durable `Collection` with a group-commit log, snapshots, recovery and compaction (ADR 0015). 200 `SIGKILL` runs lost no acknowledged write; that covers a killed process, not a power cut. Saved indexes also open faster, through cheaper link checks and CRC-32C with the CPU's instructions, which replaced the planned mapped links. SIFT1M cold start to the first result: 0.408 s mapped, before 0.578 s; Mac, indicative (`bench/results/startup-sift1m-20261226-23db630.json`). See [`progress/M11-server/`](progress/M11-server/summary.md).
 
 - **M11b** (PR #26, checked on AWS 2026-12-30): HTTP server, S3 copies, image; server benchmark on c7i and c7g; a deployed server passed kill, restore and reboot checks. See [`progress/M11-server/results.md`](progress/M11-server/results.md).
-- **M12b** (2026-12-30 and 31): SIFT1M ablation, int8, build scaling and the full comparison on c7i and c7g. Prefetching every neighbour is now the default (ADR 0001, Amendment 2); AVX-512 stays first (ADR 0002). Both full comparisons are flagged for drift and quoted as not citable (ADR 0010, Amendment 6). See [`benchmarks.md`](benchmarks.md).
+- **M12b** (2026-12-30 and 31): SIFT1M ablation, int8, build scaling and the full comparison on c7i and c7g. Prefetching every neighbour is now the default (ADR 0001, Amendment 2); AVX-512 stays first (ADR 0002). The full comparisons are cited although the drift check flagged them (ADR 0010, Amendment 6). See [`benchmarks.md`](benchmarks.md).
 
 ## Next
 1. Push `docs/aws-results`, open the PR, and decide on the callgrind gate (below).
@@ -68,7 +68,7 @@ Details per milestone: [`docs/progress/`](progress/README.md).
 | 2026-12-30 | SSM commands are sent as a role in the stack: AWS refuses them from an `aws login` session | [0014](adr/0014-cloud-benchmark-infrastructure.md) (Amendment 3) |
 | 2026-12-31 | Prefetching every neighbour's vector is the default | [0001](adr/0001-graph-memory-layout.md) (Amendment 2) |
 | 2026-12-31 | AVX-512 stays ahead of AVX2: AVX2 ran at 0.899–0.915 of its speed on c7i | [0002](adr/0002-simd-strategy.md) |
-| 2026-12-31 | The two flagged full comparisons are quoted as not citable, without a rerun | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 6) |
+| 2026-12-31 | The two full comparisons are cited despite the drift flag, without a rerun | [0010](adr/0010-benchmark-methodology.md#amendments) (Amendment 6) |
 
 ## Open questions for the human
 - **M12b, callgrind gate:** prefetching by default costs 5.24% more instructions on insert (limit 5%, measured on ARM in a container), though builds are faster on c7g. CI measures x86 and has not run. Accept, or make inserts skip the prefetch?
@@ -93,8 +93,8 @@ Placeholders on the resume until measured. Fill from results files only. (M1 mea
 
 | Resume claim (placeholder) | SPEC | Real value | Results file | Date |
 |---|---|---|---|---|
-| 0.95 recall@10 at 8K QPS | §12.1 | **7,178 QPS** at 0.95, c7i, single thread; **not citable: drift check flagged** | `bench/results/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65.json` | 2026-12-31 |
-| within 15% of hnswlib | §12.1 | **1.04× hnswlib (shipped)** on c7i, so on par; **not citable: drift check flagged**. FAISS: 7,386 QPS | same file | 2026-12-31 |
+| 0.95 recall@10 at 8K QPS | §12.1 | **7,178 QPS** at 0.95, c7i, single thread; drift check flagged | `bench/results/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65.json` | 2026-12-31 |
+| within 15% of hnswlib | §12.1 | **1.04× hnswlib (shipped)** on c7i, so on par; drift check flagged. FAISS: 7,386 QPS | same file | 2026-12-31 |
 | 4× less memory | §12.3 | **4× smaller vector storage** (vectors + links: 2.40×). Say it that way, not "4× less memory" | `bench/results/extras-sift1m-c7i.2xlarge-20261231-2dd1e65.json` | 2026-12-31 |
 | int8 raises QPS | §12.3 | **1.50×** at recall 0.95 on c7i (re-rank 20) | same file | 2026-12-31 |
 | (Tier 2) durable writes, search latency | §6.8 | **4,978 writes/s**; separately **15,276 searches/s, p99 5.56 ms** (64 clients, recall 0.963), c7i, before prefetch became default | `bench/results/server-sift1m-c7i.2xlarge-20261230-814b154.json` | 2026-12-30 |

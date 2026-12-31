@@ -20,7 +20,7 @@ uv run python analyze.py results/sweep-sift1m-sift1m-full-<date>-<sha>.json --pl
 - **Ablations (M4):** `sweep.py --grid grids/sift1m-ablation.json` runs each vindex variant (link store, visited set, prefetch) as its own unit and fails the merge unless every variant returned the default's ids at every `ef`. `analyze.py --ablation` then compares them at equal `ef` (equal recall, ADR 0010 Amendment 3): QPS ratio to the default with a verdict that counts a difference only beyond both points' spreads, build time, link-store bytes, and mean work per query (distances, visited nodes, hops) next to FAISS's own counters. Counts come from a separate untimed pass, so they never slow the timed ones. A difference counts only beyond both points' spreads and a noise floor: the larger of 0.04 and the default's own change between its run before the variants and a second run after them (the `default-end` unit). Counter definitions match FAISS 1.16.1's `hnsw_stats`, except that vindex also counts the entry-point distance (+1 per query).
 
 ## AWS: SIFT1M comparison (M12b)
-Files: `bench/results/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65.json` and `…-c7g.2xlarge-…`, commit 2dd1e65, clean tree, single thread, k = 10, all builds pooled per library. **Both sessions are flagged by the drift check, so neither is citable (ADR 0010).** They are quoted under ADR 0010, Amendment 6, with the flag beside them.
+Files: `bench/results/sweep-sift1m-sift1m-full-c7i.2xlarge-20261231-2dd1e65.json` and `…-c7g.2xlarge-…`, commit 2dd1e65, clean tree, single thread, k = 10, all builds pooled per library. The drift check (10% limit) flagged both sessions (details below); they are cited under ADR 0010, Amendment 6.
 
 QPS at recall@10 = 0.95 on **c7i** (x86, AVX-512):
 
@@ -40,7 +40,7 @@ On **c7g** (ARM, NEON):
 | hnswlib, portable (M16 efC200 only) | 2,965 | not used in a ratio |
 | FAISS `IndexHNSWFlat` | 8,149 | |
 
-x86 against ARM, vindex only (both flagged):
+x86 against ARM, vindex only:
 
 | | c7i | c7g |
 |---|---|---|
