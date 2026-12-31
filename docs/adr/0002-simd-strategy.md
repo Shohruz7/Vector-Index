@@ -66,6 +66,9 @@ The rules:
   - AVX-512 is slower than AVX2 end to end on c7i in M12 (then change the preference order);
   - more targets such as SVE are needed (then reconsider Highway).
 
+## Measured on c7i (M12b, 2026-12-30)
+AVX-512 stays first. In the SIFT1M ablation on a c7i.2xlarge, AVX2 ran at 0.899 to 0.915 times the AVX-512 QPS at equal recall (ef 32 to 128, three paired rounds) and built 1.08× slower; the scalar kernels ran at 0.587 to 0.626 times. File: `bench/results/sweep-sift1m-sift1m-ablation-c7i.2xlarge-20261230-814b154.json`. On Graviton3, scalar ran at 0.942 to 0.959 times NEON (`…-c7g.2xlarge-…`), so hand-written NEON gains little there but still measurably: `neon.cpp` stays.
+
 ## Interview angle
 - **Q: How does the runtime dispatch work, and why not compile with `-march=native`?**
   A: Each kernel file is compiled for its own instruction set, and on first use we ask the CPU what it supports and store pointers to the best kernels. `-march=native` ties the whole binary to the build machine's CPU, so a wheel built on an AVX-512 machine would crash with an illegal instruction on an older one.
